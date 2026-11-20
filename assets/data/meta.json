@@ -1,7 +1,7 @@
 {
- "built": "2026-11-20 06:18",
- "commit": "5574fda",
- "bundle_kB": 384,
+ "built": "2026-11-20 15:21",
+ "commit": "4d59728",
+ "bundle_kB": 397,
  "files": [
   "lapsim/__init__.py",
   "lapsim/__main__.py",
@@ -27,6 +27,7 @@
   "lapsim/studies/__init__.py",
   "lapsim/studies/adjust.py",
   "lapsim/studies/optimize.py",
+  "lapsim/studies/topology.py",
   "lapsim/subsystems/__init__.py",
   "lapsim/subsystems/aero.py",
   "lapsim/subsystems/brakes.py",

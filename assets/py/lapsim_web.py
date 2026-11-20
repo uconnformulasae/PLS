@@ -1647,3 +1647,60 @@ def transient(car, overrides=None, events=TRANSIENT_EVENTS, driver_level=0.98):
         out["notes"] += [str(n) for n in r.notes if "ESTIMATED" in n and str(n) not in out["notes"]]
     out["solve_s"] = _num(time.time() - t_start, 3)
     return out
+
+
+# --------------------------------------------------------------------------- topology optimisation
+TOPOLOGY_EVENTS = ("acceleration", "skidpad", "autocross")
+
+
+def topology(car, overrides=None, part="rocker", axle="front", volfrac=0.3, thickness_mm=6.35, material="al7075-t6",
+             resolution=60, baseline_mass=None, bump_factor=2.5, margin=1.0, lap_effect=True):
+    """lapsim.studies.topology: the lightest stiff 2-D shape of a rocker or an upright for the loads the lap puts on its
+    corner (SIMP, plane stress), and what the new part's mass does to the lap. Plain numpy / scipy: runs in the browser."""
+    from lapsim.studies import topology as T
+    t_start = time.time()
+    car = car.lower()
+    objs = _load(car, overrides)
+    _progress("Topology: running the events for the corner loads…")
+    res = _run_events(car, objs, TOPOLOGY_EVENTS)
+    loads = T.corner_loads(res, axle)
+    cases = T.load_cases(loads, bump_factor=float(bump_factor), margin=float(margin))
+    p = T.make_part(objs["vehicle"], cases, part, axle)
+
+    def prog(it, c, change):
+        if it % 5 == 0:
+            _progress(f"Topology: iteration {it}, density change {change:.3f}…")
+    d = T.optimise(p, volfrac=float(volfrac), thickness=float(thickness_mm) / 1e3, material=material,
+                   resolution=int(resolution), progress=prog)
+    k = int(np.argmax([s["p99"] for s in d.stress]))
+    vm = d.stress[k]["field"].reshape(d.x.shape) / 1e6
+    out = {"car": car, "part": part, "axle": axle, "name": p.name, "axes": list(p.axes),
+           "summary": _j(d.summary()), "notes": list(p.notes),
+           "x_mm": _j(d.xc * 1e3, 5), "y_mm": _j(d.yc * 1e3, 5), "h_mm": _num(d.h * 1e3),
+           "density": [[_num(v, 3) for v in row] for row in d.x],
+           "stress_case": p.cases[k]["name"],
+           "stress_MPa": [[(_num(v, 3) if d.x[j, i] > 0.5 else None) for i, v in enumerate(row)] for j, row in enumerate(vm)],
+           "pickups": [{"name": q.name, "x_mm": _num(q.xy[0] * 1e3), "y_mm": _num(q.xy[1] * 1e3), "hole_mm": _num(q.hole * 1e3),
+                        "boss_mm": _num(q.boss * 1e3), "fixed": bool(q.fixed)} for q in p.pickups],
+           "cases": [{**{kk: _j(v) for kk, v in c.items()},
+                      "part_forces": {n: _j(np.asarray(f)) for n, f in pc["forces"].items()},
+                      "part_moments": {n: _num(m) for n, m in pc.get("moments", {}).items()},
+                      "info": _j(pc.get("info", {})), "compliance_J": _num(d.compliance[i]),
+                      "max_von_mises_MPa": _num(d.stress[i]["p99"] / 1e6)}
+                     for i, (c, pc) in enumerate(zip(cases, p.cases))],
+           "history": _table(pd.DataFrame(d.history), index=False), "lap": None}
+    if lap_effect:
+        _progress("Topology: re-running the events with the new part…")
+        bm = float(baseline_mass) if baseline_mass not in (None, "", 0) else None
+        old = bm if bm is not None else d.mass + 1.0 / p.count
+        objs2 = dict(objs)
+        objs2["vehicle"] = T.swap_part(objs["vehicle"], p, d.mass, old)
+        r2 = _run_events(car, objs2, TOPOLOGY_EVENTS)
+        out["lap"] = {"baseline_mass_kg": bm, "new_mass_kg": _num(d.mass), "count": p.count, "per_kg": bm is None,
+                      "mass_change_kg": _num((d.mass - old) * p.count),
+                      "events": {e: {"baseline_s": _num(res.times.get(e), 6), "time_s": _num(r2.times.get(e), 6),
+                                     "delta_ms": _num(1e3 * (r2.times[e] - res.times[e]), 4) if e in r2.times and e in res.times else None,
+                                     "baseline_points": _num(res.points.get(e)), "points": _num(r2.points.get(e))}
+                                 for e in TOPOLOGY_EVENTS}}
+    out["solve_s"] = _num(time.time() - t_start, 3)
+    return out

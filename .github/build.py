@@ -12,6 +12,7 @@ What it writes (everything under assets/):
                                   py/wing_sections.json) as bridge/: what the browser runs (Pyodide)
     data/ic.json, data/ev.json    baseline inputs + results of each car (shown the moment the page opens)
     data/mb/transient_<car>.json  baseline transient check (Multibody page)
+    data/topology_<car>.json      baseline topology optimisation, front rocker (Topology page)
     data/meta.json                build time, main's commit, the bundle's file list
 and stamps index.html's scripts and style sheet with ?v=<hash of their contents>.
 
@@ -80,6 +81,9 @@ for car in ("ic", "ev"):
     tr = w.transient(car)
     json.dump(tr, open(f"{out}/mb/transient_{car}.json", "w"), allow_nan=False, separators=(",", ":"))
     print(f"  {car} transient: " + ", ".join(f"{e} {v['summary']['time_s']} s" for e, v in tr["events"].items() if "summary" in v))
+    tp = w.topology(car)
+    json.dump(tp, open(f"{out}/topology_{car}.json", "w"), allow_nan=False, separators=(",", ":"))
+    print(f"  {car} topology: {tp['name']} {tp['summary']['mass_kg']:.3f} kg in {tp['solve_s']} s")
 """
 
 
@@ -96,7 +100,7 @@ def baseline(zip_path: Path, studies=True):
 def stamp_assets():
     """index.html asks for its scripts and style sheet with ?v=<hash of their contents>, so a browser never runs an
     old cached copy of one file against a new copy of another."""
-    names = ["css/app.css"] + [f"js/{n}.js" for n in ("app", "editors", "tunnel", "wings", "workbench", "multibody", "worker")]
+    names = ["css/app.css"] + [f"js/{n}.js" for n in ("app", "editors", "tunnel", "wings", "workbench", "multibody", "topology", "worker")]
     h = hashlib.sha1(b"".join((ASSETS / n).read_bytes() for n in names)).hexdigest()[:10]
     f = SITE / "index.html"
     f.write_text(re.sub(r'(assets/(?:%s))(\?v=\w+)?"' % "|".join(re.escape(n) for n in names), r'\1?v=%s"' % h, f.read_text()))

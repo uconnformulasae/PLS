@@ -527,6 +527,7 @@ function about() {
     ["aero", "Downforce, drag and balance, where the loads act, and each wing element modelled on its own."],
     ["brakes", "Balance, rotor temperatures, pad friction and the corner hardware."],
     ["chassis", "Move, add or remove frame joints, change tube sizes and materials, and see mass and stiffness."],
+    ["topology", "Topology-optimise a rocker or upright for the loads the lap puts on it, and see what its mass does to the lap."],
     ["studies", "Sweep any input and see what it does to each event."],
     ["optimise", "Set the prediction against the built car's logged runs, find what matters, and search for a better set-up."],
     ["data", "Export hard points, the frame and inputs for CAD and the config files; import geometry and test results."],

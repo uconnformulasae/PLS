@@ -19,7 +19,7 @@ python .github/build.py --lapsim ../PLS-main --serve                            
 
 | piece | what it does |
 |---|---|
-| `index.html`, `assets/css/`, `assets/js/`, `assets/img/` | The page: `app.js` (pages, visuals, running), `editors.js`, `tunnel.js`, `wings.js`, `workbench.js` (team publishing, import / export, optimisation), `multibody.js`, and `worker.js` (Pyodide). |
+| `index.html`, `assets/css/`, `assets/js/`, `assets/img/` | The page: `app.js` (pages, visuals, running), `editors.js`, `tunnel.js`, `wings.js`, `workbench.js` (team publishing, import / export, optimisation), `multibody.js`, `topology.js`, and `worker.js` (Pyodide). |
 | `assets/py/lapsim_web.py` | The bridge: calls `lapsim` and returns JSON (inputs, event results, every lap channel, subsystem data, sweeps). |
 | `.github/build.py` | Zips `lapsim/`, `cars/` and `tracks/` from a checkout of `main`, with the bridge, into `assets/py/lapsim.zip`, then runs both cars **from that zip** to write the baseline `assets/data/*.json`. |
 | `assets/data/` | What the page reads: baseline results, drivers, pre-computed multibody and CFD runs, the team's published designs (`team/`). |
@@ -128,6 +128,16 @@ The **Multibody** page (`assets/js/multibody.js`) shows the car as a multibody s
   the car driven in the time domain along the quasi-steady speed profile. `.github/build.py` writes the baseline
   (`assets/data/mb/transient_<car>.json`); **Run transient check** runs it in the browser on the car with the inputs as
   they stand (`transient()` in the bridge), both cars, about 20 s.
+
+## Topology
+
+The **Topology** page (`assets/js/topology.js`) runs `lapsim/studies/topology.py` on `main`: the lightest stiff 2-D
+shape of a rocker or an upright (front or side view), front or rear, for the loads the lap puts on its corner.
+Acceleration, skidpad and autocross give each corner's contact-patch forces; their envelope plus a bump case are the
+load cases, applied at the part's pickups from the hard-point file. SIMP topology optimisation (plane stress, density
+filter, optimality criteria) finds the shape; the new part's mass goes back into the car and the events are re-run.
+`.github/build.py` writes the baseline (front rocker, `assets/data/topology_<car>.json`); **Optimise** runs it in the
+browser with the inputs as they stand (`topology()` in the bridge), about 10 s at resolution 60.
 
 ## Pre-computed data
 
