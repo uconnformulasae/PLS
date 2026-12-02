@@ -271,3 +271,13 @@ table.edit th { white-space: nowrap; }
 .headchips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .ctl > label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .ctl select, .card select { max-width: 100%; }
+
+/* what an input does to the simulation (assets/data/input_effects.json): tag beside its name */
+.etag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font: 600 10px/16px var(--sans, inherit); letter-spacing: .02em; vertical-align: 1px; white-space: nowrap; cursor: help; }
+.etag.e-unused, .etag.e-estimator { background: #eceef2; color: #5b6475; }
+.etag.e-display, .etag.e-transient { background: #fdeed3; color: #7a4a00; }
+.field.eff .n { color: var(--ink-3); }
+
+/* embedded in the workspace (index.html?embed=1): the workspace has the title bar, car switch, page list and Run */
+body.embed header.top, body.embed nav.tabs, body.embed footer.foot, body.embed .runbar, body.embed #reset { display: none !important; }
+body.embed main { padding-bottom: 24px; }

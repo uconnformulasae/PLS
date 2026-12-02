@@ -190,7 +190,7 @@ const QUICK = {
 };
 function quickPanel(pageId) {
   const q = QUICK[pageId]; if (!q) return null;
-  const defs = (q.all || []).concat(q[S.car] || []).filter((d) => inputOf(d[0]));
+  const defs = (q.all || []).concat(q[S.car] || []).filter((d) => inputOf(d[0]) && !ignored(inputOf(d[0])));   // no slider for an input the lap does not read
   if (!defs.length) return null;
   const rows = defs.map(([key, label, unit, k, lo, hi, step, dflt]) => {
     const inp = inputOf(key), baseSI = inp.value ?? dflt, shown = (si) => +(si * k).toFixed(6);
@@ -199,7 +199,7 @@ function quickPanel(pageId) {
     const box = el("input", { type: "number", step, "aria-label": label + " value" });
     const reset = el("button", { class: "qreset", title: "Back to the baseline value", onclick: () => { setOv(key, inp.value); } }, "↺");
     const row = el("div", { class: "quick", "data-quick": key, title: [inp.note, inp.source && "source: " + inp.source].filter(Boolean).join(" · ") },
-      el("div", { class: "qlabel" }, el("span", {}, label), el("span", { class: "qbase" }, inp.value == null ? "not set in the config" : `baseline ${shown(baseSI).toFixed(dec)} ${unit}`)),
+      el("div", { class: "qlabel" }, el("span", {}, label, effectTag(inp)), el("span", { class: "qbase" }, inp.value == null ? "not set in the config" : `baseline ${shown(baseSI).toFixed(dec)} ${unit}`)),
       range, el("div", { class: "qval" }, box, el("span", { class: "u" }, unit), reset));
     row._sync = () => {
       const c = cur(key), v = shown(typeof c === "number" ? c : baseSI ?? (lo + hi) / 2 / k);

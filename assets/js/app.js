@@ -15,6 +15,11 @@ const S = {
   explorer: { x: "s", channels: ["v", "ax", "ay"], color: "v" },
   busy: false, meta: {},
 };
+/* Embedded in the workspace (workspace.html, Subsystems workspace) as index.html?embed=1 in an iframe. The page then
+   works on the workspace's document: S.overrides IS the workspace's inputs, edits go into its undo history, Run
+   simulation is the workspace's run, and every engine call goes to the workspace's single Pyodide worker. */
+const HOST = (() => { try { return new URLSearchParams(location.search).has("embed") && window.parent !== window ? window.parent.lapsimHost || null : null; } catch (e) { return null; } })();
+if (HOST) Object.defineProperty(S, "overrides", { get: () => HOST.overrides(), enumerable: true });
 const PAL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#8a9099"];
 const NAVY = "#000E2F";
 const SEQ = [[0, "#d6e4f7"], [0.5, "#5b93dc"], [1, "#0B2152"]];           // one hue, light -> dark
@@ -167,6 +172,24 @@ function limitShare(ev) {
 const VISUALS = [];
 const V = (page, id, title, sub, draw, opt = {}) => VISUALS.push(Object.assign({ page, id, title, sub, draw }, opt));
 const need = (d) => { if (!d) throw new Error("not available in this run"); if (d.error) throw new Error(d.error); return d; };
+
+/* What each input does to the simulation, from assets/data/input_effects.json (fsae_lapsim/web/export_input_effects.py).
+   An input with no effect tag changes lap times. "hide" ones are left out of the inputs lists, sliders and studies
+   unless the visitor asks to see them. */
+const EFFECT = {
+  unused: { label: "not used", hide: true },
+  estimator: { label: "BMS estimator", hide: true },
+  display: { label: "no lap-time effect" },
+  transient: { label: "transient check only" },
+};
+const effectOf = (i) => (i && i.effect && EFFECT[i.effect] ? i.effect : null);
+const ignored = (i) => !!(effectOf(i) && EFFECT[i.effect].hide);
+const effectTag = (i) => { const e = effectOf(i); return e ? el("span", { class: "etag e-" + e, title: i.why || "" }, EFFECT[e].label) : null; };
+S.showIgnored = localStorage.getItem("lapsim.showIgnored") === "1";
+function tagInputs(car) {
+  const t = (S.effects && S.effects.cars && S.effects.cars[car]) || {};
+  for (const i of S.data[car].schema.inputs) { const e = t[i.key]; i.effect = e ? e.effect : null; i.why = e ? e.why : ""; }
+}
 
 // ---- overview
 V("overview", "kpi", "Event results", "Times and points for the inputs on screen.", (b) => {
@@ -395,7 +418,7 @@ V("brakes", "brk_hw", "Corner hardware", "What the caliper, pads and rotor in th
 // ---- chassis
 // ---- studies
 V("studies", "sweep", "Sweep one input", "Runs acceleration, skidpad and autocross at each value.", (b) => {
-  const inputs = S.data[S.car].schema.inputs.filter((i) => i.kind === "number" && i.value != null);
+  const inputs = S.data[S.car].schema.inputs.filter((i) => i.kind === "number" && i.value != null && !effectOf(i));   // the sweep reports event times
   const sel = el("select", {}, inputs.map((i) => el("option", { value: i.key }, i.key.split(":")[1] + (i.unit ? ` [${i.unit}]` : ""))));
   sel.value = "vehicle:mass.cg_height";
   const lo = el("input", { type: "number", step: "any", style: "width:96px" }), hi = el("input", { type: "number", step: "any", style: "width:96px" }), n = el("input", { type: "number", min: 2, max: 15, value: 5, style: "width:64px" });
@@ -437,7 +460,9 @@ V("studies", "gsweep", "Reduction ratio", "Baseline car. Acceleration, autocross
 
 // ------------------------------------------------------------------ inputs panel
 function inputsPanel(groups, open = false) {
-  const car = S.car, all = S.data[car].schema.inputs.filter((i) => !groups || groups.includes(i.group));
+  const car = S.car, every = S.data[car].schema.inputs.filter((i) => !groups || groups.includes(i.group));
+  const nIgnored = every.filter(ignored).length;
+  const all = S.showIgnored ? every : every.filter((i) => !ignored(i) || i.key in S.overrides[car]);
   if (!all.length) return null;
   const bySec = new Map();
   for (const i of all) { const k = i.key.split(":")[0] + " · " + i.section; if (!bySec.has(k)) bySec.set(k, []); bySec.get(k).push(i); }
@@ -453,8 +478,8 @@ function inputsPanel(groups, open = false) {
         if (JSON.stringify(v) === JSON.stringify(i.value) || (v == null && i.value == null)) delete ov[i.key]; else ov[i.key] = v;
         row.classList.toggle("changed", i.key in ov); pending();
       } });
-    const row = el("div", { class: "field" + (isList ? " list" : "") + (i.key in ov ? " changed" : ""), "data-k": (i.key + " " + i.note).toLowerCase() },
-      el("label", { title: [i.note, i.source && "source: " + i.source].filter(Boolean).join(" · ") }, el("span", { class: "n" }, leaf), el("span", { class: "h" }, i.note || i.source || "")),
+    const row = el("div", { class: "field" + (isList ? " list" : "") + (i.key in ov ? " changed" : "") + (effectOf(i) ? " eff" : ""), "data-k": (i.key + " " + i.note).toLowerCase() },
+      el("label", { title: [i.note, i.source && "source: " + i.source, i.why].filter(Boolean).join(" · ") }, el("span", { class: "n" }, leaf, effectTag(i)), el("span", { class: "h" }, i.note || i.source || "")),
       el("div", { class: "in" }, inp, el("span", { class: "u" }, i.unit || "")));
     return row;
   };
@@ -464,11 +489,14 @@ function inputsPanel(groups, open = false) {
     const q = search.value.trim().toLowerCase();
     for (const s of secs) { let any = false; for (const f of s.querySelectorAll(".field")) { const hit = !q || f.dataset.k.includes(q); f.hidden = !hit; any = any || hit; } s.hidden = !any; if (q) s.open = true; }
   } });
-  const tools = el("div", { class: "inputs-tools" }, search,
+  const showIg = nIgnored ? el("button", { class: "btn small", "aria-pressed": String(S.showIgnored), title: "Inputs the lap simulation does not read, and battery-estimator settings. They stay in the model so saved designs still load.",
+    onclick: () => { S.showIgnored = !S.showIgnored; localStorage.setItem("lapsim.showIgnored", S.showIgnored ? "1" : "0"); render(); } },
+    S.showIgnored ? `Hide the ${nIgnored} not used` : `Show ${nIgnored} not used`) : null;
+  const tools = el("div", { class: "inputs-tools" }, search, showIg,
     el("button", { class: "btn small", onclick: () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ car, overrides: S.overrides[car] }, null, 1)], { type: "application/json" })), download: `lapsim_${car}_inputs.json` }); a.click(); } }, "Export changes"),
     el("label", { class: "btn small" }, "Import", el("input", { type: "file", accept: ".json", hidden: true, onchange: async (e) => {
       try { const j = JSON.parse(await e.target.files[0].text()); Object.assign(S.overrides[car], j.overrides || j); render(); pending(); } catch (err) { alert("Could not read that file: " + err.message); } } })));
-  return el("details", { class: "inputs", open }, el("summary", {}, "Inputs", el("span", { class: "count" }, `${all.length} values · edit, then Run simulation`)), el("div", { class: "inputs-body" }, tools, secs));
+  return el("details", { class: "inputs", open }, el("summary", {}, "Inputs", el("span", { class: "count" }, `${all.length} values` + (nIgnored && !S.showIgnored ? ` (${nIgnored} not used are hidden)` : "") + " · edit, then Run simulation")), el("div", { class: "inputs-body" }, tools, secs));
 }
 
 // ------------------------------------------------------------------ live preview
@@ -568,6 +596,7 @@ function render() {
   document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.car === car));
   if (!S.data[car]) { main.replaceChildren(el("div", { class: "muted" }, "Loading…")); return; }
   const head = el("div", { class: "page-head" }, el("div", {}, el("h1", {}, val(page.label)), page.intro ? el("p", {}, val(page.intro)) : null));
+  if (HOST) HOST.pageShown(S.page);
   if (page.id === "about") return main.replaceChildren(head, el("div", { class: "grid" }, about()));
   if (page.id !== "drivers" && typeof driverBanner === "function") { const chips = el("div", { class: "headchips" }, driverBanner()); if (typeof teamBanner === "function") { const t = teamBanner(); if (t) chips.prepend(t); } head.append(chips); }
   if (page.id === "inputs") return main.replaceChildren(head, inputsPanel(null, true));
@@ -614,7 +643,7 @@ const makeWorker = async () => new Worker("assets/js/worker.js");
 
 // ------------------------------------------------------------------ engine (Pyodide worker)
 let worker = null, seq = 0; const waiting = new Map();
-function setStatus(text, state = "") { $("#status").textContent = text; $("#dot").className = "dot " + state; }
+function setStatus(text, state = "") { $("#status").textContent = text; $("#dot").className = "dot " + state; if (HOST) HOST.status(text, state); }
 let starting = null;
 function startWorker() {
   return (starting = starting || (async () => {
@@ -639,6 +668,7 @@ function engineFailed(why) {
   if (worker) worker.terminate(); worker = null; starting = null;
 }
 function call(fn, args) {
+  if (HOST) return HOST.call(fn, args);              // the workspace's engine: one Python runtime for both
   return new Promise((resolve, reject) => {
     const id = ++seq; waiting.set(id, { resolve, reject });
     startWorker().then((w) => w.postMessage({ id, fn, args }), (e) => { waiting.delete(id); starting = null; reject(e); });
@@ -653,8 +683,42 @@ function pending() {
   $("#runbar-text").textContent = n ? `${n} input${n === 1 ? "" : "s"} changed, results not updated` : "Inputs reset, results not updated";
   const lv = $("#live"); if (lv) { lv.classList.toggle("on", S.live); lv.setAttribute("aria-pressed", S.live); }
   schedulePreview();
+  if (HOST) hostSync();
 }
+
+/* ---- embedded: hand this page's edits to the workspace as undoable steps. Sliders fire many times a second, so the
+   edits of one burst (400 ms) become one step. SNAP is the inputs as the workspace last saw them. */
+const SNAP = { ic: null, ev: null };
+let syncTimer = null;
+const hostSnap = () => { for (const c of ["ic", "ev"]) SNAP[c] = JSON.stringify(S.overrides[c]); };
+function hostSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    for (const c of ["ic", "ev"]) {
+      const now = JSON.stringify(S.overrides[c]);
+      if (SNAP[c] != null && now !== SNAP[c]) { const pg = PAGES.find((p) => p.id === S.page); HOST.edited(c, JSON.parse(SNAP[c]), JSON.parse(now), pg ? val(pg.label) : S.page); }
+      SNAP[c] = now;
+    }
+  }, 400);
+}
+const lapsimEmbed = HOST && {
+  pages: () => PAGES.map((p) => ({ id: p.id, label: val(p.label) })),
+  page: () => S.page,
+  show(id) { if (id === S.page || !PAGES.some((p) => p.id === id)) return; S.page = id; history.replaceState(null, "", `#${S.car}/${id}`); render(); window.scrollTo(0, 0); },
+  /* the workspace changed the inputs (property panel, undo, reset): redraw on them */
+  refresh() {
+    clearTimeout(syncTimer); hostSnap();
+    if (typeof FR !== "undefined" && !("geom:frame" in S.overrides[S.car])) delete FR._w[S.car];
+    if (S.data[S.car]) { render(); pending(); }
+  },
+  async setCar(car) { if (car === S.car) return; history.replaceState(null, "", `#${car}/${S.page}`); await setCar(car); lapsimEmbed.lastRun(car); hostSnap(); },
+  /* a run the workspace made: show it, as if this page had run it */
+  result(car, res, ov) { if (!S.data[car]) return; S.data[car].result = res; S.applied[car] = JSON.parse(JSON.stringify(ov)); BLOCK_OV[car] = {}; if (S.car === car) render(); pending(); },
+  lastRun(car) { const r = HOST.lastResult(car); if (r) lapsimEmbed.result(car, r.result, r.inputs); },
+  resize() { document.querySelectorAll(".js-plotly-plot").forEach((n) => { if (n.offsetParent) Plotly.Plots.resize(n); }); },
+};
 async function runSim() {
+  if (HOST) return HOST.runSim();                     // the workspace runs it, keeps the run and sends the result back
   if (S.busy) return;
   const car = S.car, ov = Object.assign({}, S.overrides[car]), t0 = performance.now();
   S.busy = true; $("#run").disabled = $("#run2").disabled = true; pending(); setStatus("Starting the simulation engine…", "busy");
@@ -671,6 +735,8 @@ async function runSim() {
 
 async function loadCar(car) {
   if (!S.data[car]) { S.data[car] = await getJSON(`assets/data/${car}.json`); S.base[car] = S.data[car].result; }
+  if (S.effects === undefined) { try { S.effects = await getJSON("assets/data/input_effects.json"); } catch (e) { S.effects = null; } }
+  tagInputs(car);
   setStatus(Object.keys(S.applied[car]).length ? "Showing your last run" : "Showing the baseline (pre-computed). Change inputs and run to simulate in your browser.", "ok");
 }
 async function setCar(car) {
@@ -687,6 +753,7 @@ async function setCar(car) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  if (HOST) document.body.classList.add("embed");
   const [c, p] = location.hash.slice(1).split("/");
   if (c === "ic" || c === "ev") S.car = c; if (PAGES.some((x) => x.id === p)) S.page = p;
   document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { location.hash = `${b.dataset.car}/${S.page}`; setCar(b.dataset.car); }));
@@ -697,6 +764,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   try { S.driverFile = await getJSON("assets/data/drivers.json"); } catch (e) { S.driverFile = null; }
   $("#buildinfo").textContent = "© Haley Harper" + (S.meta.built ? `, Built ${S.meta.built}` : "");
   await setCar(S.car);
+  if (HOST) { lapsimEmbed.lastRun(S.car); hostSnap(); HOST.frameReady(lapsimEmbed); }
   window.addEventListener("hashchange", () => {
     const [c, p] = location.hash.slice(1).split("/"), car = c === "ic" || c === "ev" ? c : S.car, page = PAGES.some((x) => x.id === p) ? p : S.page;
     if (car === S.car && page === S.page) return;

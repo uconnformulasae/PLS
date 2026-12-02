@@ -1,0 +1,1666 @@
+{
+ "built": "2026-12-01",
+ "cars": {
+  "ev": {
+   "ev:accumulator.soc_min": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "ev:differential.coast_ramp_deg": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.efficiency": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.friction_faces": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.friction_radius": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.inertia": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.plate_mu": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.preload_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.ramp_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:differential.ramp_radius": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:drivetrain.chain_pitch": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "ev:drivetrain.ratio_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:motor.continuous_torque": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:regen.fade_speed": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:regen.min_speed": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:scoring.ef_max": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:scoring.ef_min": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "ev:wheels.bearing_drag": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:balance.balance_current": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:balance.min_delta_soc": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:cell.t_max": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:channels.cell_temp": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.cell_voltage": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.inverter_current": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.lap_marker": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.pack_current": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.pack_temp": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.pack_voltage": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:channels.speed": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.align_delay": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.cell_v_range": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.current_range": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.enabled": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.hampel_floor_v": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.hampel_sigma": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.hampel_window": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.max_delay": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.max_gap": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.stuck_window": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:clean.temp_range": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.adaptive_forgetting": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.adaptive_r": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.capacity_std": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.capacity_walk": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.estimate_bias": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.estimate_capacity": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.estimate_r0": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.gate_probability": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.hyst_walk": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.iekf_iterations": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.init_hypotheses": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.initial_soc": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.initial_soc_std": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.max_rejections": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.method": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.model_error": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.model_error_tau": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.r0_mult_std": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.r0_walk": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.smoother_iterations": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.soc_walk": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.thermal_coupling": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.ukf_alpha": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.ukf_beta": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.ukf_kappa": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:filter.v_rc_walk": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:limits.cell_t_min_charge": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.i_dis_cont": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.max_pack_voltage": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.max_segment_energy": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.max_segment_voltage": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.min_temp_monitor_fraction": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.power_avg_window": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.power_window": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.soc_max": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:limits.soc_min": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:pack.segments": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:report.lap_times": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:report.track_length": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.cell_voltage_noise": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.current_bias_std": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.current_bias_walk": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.current_gain_error": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.current_noise": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.current_offset": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.current_sign": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.pack_voltage_noise": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sensors.voltage_delay": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sop.horizons": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sop.soc_sigma_margin": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:sop.voltage_margin": {
+    "effect": "estimator",
+    "why": "Battery state-estimator setting, used on logged data in fsae_ev_bms; it does not change a lap."
+   },
+   "pack:thermal.core_fraction": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:thermal.dt": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:thermal.entropic_heat": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:thermal.gradient_uncertainty": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:thermal.model_walk": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:thermal.neighbour_conductance": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pack:thermal.sensor_noise": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:adjustability.arb_blades": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.arb_can_disconnect": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.camber_shim_range": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.pressure_range": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.shim_thicknesses": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.spring_rates": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:aero.ambient_pressure": {
+    "effect": "unused",
+    "why": "The aero model uses the air density (aero.rho) directly."
+   },
+   "vehicle:aero.ambient_temperature_C": {
+    "effect": "unused",
+    "why": "The aero model uses the air density (aero.rho) directly."
+   },
+   "vehicle:aero.components.front_wing.mass": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:aero.components.rear_wing.drs_cd_ratio": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.components.rear_wing.drs_cl_ratio": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.components.rear_wing.mass": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:aero.drs.max_ay": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.ref_downforce_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.ref_downforce_rear": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.ref_speed": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.reference_area": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:anti.anti_dive": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:anti.anti_lift": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:anti.anti_squat": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:brakes.pad_area_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.rear_pressure_offset": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rear_pressure_ratio": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_area_front": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_emissivity": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_heat_fraction": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_mass_front": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_outer_radius_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.rotor_radius_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.rotor_specific_heat": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_thickness_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.torque_per_bar_front": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.torque_per_bar_rear": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:front.caster_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.damper_static_length": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.damper_stroke_available": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.damping_ratio_bump": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:front.damping_ratio_rebound": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:front.fvsa_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.kpi_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.mechanical_trail": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.ride_height": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.rocker_alpha_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_beta_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_force_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_ld": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_lp": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_E": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_angle_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_id": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_od": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.roll_center_height": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.scrub_radius": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.spring_preload": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.static_toe_deg": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.svsa_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.use_hardpoint_motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:mass.left_weight_fraction": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.caster_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.damper_static_length": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.damping_ratio_bump": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:rear.damping_ratio_rebound": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:rear.fvsa_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.kpi_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.ride_height": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.rocker_alpha_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_beta_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_force_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_ld": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_lp": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_E": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_angle_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_id": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_od": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.roll_center_height": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.spring_preload": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.static_toe_deg": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.use_hardpoint_motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:sim.load_transfer_iterations": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:steering.pinion_radius": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.rack_efficiency": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.steer_ratio": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:steering.steering_arm": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.ujoint_angle_deg": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.ujoint_efficiency": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.wheel_radius": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:tire_dynamics.ambient_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.area_air": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.carcass_kx": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.carcass_ky": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.carcass_pressure_exponent": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.g_carcass_air": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.g_surface_carcass": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.grip_temp_loss": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.grip_temp_min": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.h_air_0": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.h_air_v": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.h_road": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.heat_cap_carcass": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.heat_cap_surface": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.heat_to_tire_fraction": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.hysteresis_coef": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.optimum_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.patch_length_factor": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.patch_width_fraction": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.pressure_ref_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.relaxation_min": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.rolling_radius_fraction": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.sliding_friction_ratio": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.slip_stiffness_per_load": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.start_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.temp_window_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.thermal": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.track_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.wheel_inertia_front": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.wheel_inertia_rear": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tires.fz0": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.gamma_opt_deg": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.k_gamma": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.lambda_mu_model_ratio.axle": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.lambda_mu_model_ratio.corner": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.mu0": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.mu_fz": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.mux_over_muy": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.width": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   }
+  },
+  "ic": {
+   "pt:clutch.torque_capacity": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:cooling.fan_off_temp": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:cooling.oil_to_coolant_ua": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:cooling.pump_flow": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:cooling.pump_flow_per_krpm": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:cooling.thermal_mass_coolant": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:cooling.thermal_mass_oil": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:cooling.thermostat_full": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:differential.friction_faces": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:differential.friction_radius": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:differential.plate_mu": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:differential.preload_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:differential.ramp_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:differential.ramp_radius": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:electrical.alternator_full_rpm": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:electrical.battery_capacity_ah": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:electrical.battery_voltage": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:electrical.start_soc": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:engine.bore": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.compression_ratio": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.cylinders": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.derate_per_degC": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.dyno_pressure": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.dyno_temperature": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.exhaust_event_duration": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.hub_dyno_power": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.hub_dyno_rpm": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:engine.idle_rpm": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:engine.min_drive_rpm": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:engine.overrun_fuel_cut": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:engine.tuning_amplitude": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:final_drive.centre_distance": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:final_drive.chain_mass_per_m": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:final_drive.chain_pitch": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:final_drive.chain_tensile_strength": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:final_drive.front_sprocket_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:final_drive.rear_sprocket_options": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:fuel.endurance_fuel_endurance_tune": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:fuel.endurance_fuel_normal": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:fuel.endurance_tune_fuel_scale": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:fuel.start_fill": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:fuel.tank_volume": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:gearbox.downshift_time": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:gearbox.gear_channel_offset": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:gearbox.lowest_running_gear": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:halfshaft.damping": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:halfshaft.id": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:halfshaft.od": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:halfshaft.torsional_stiffness": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:intake.loss_coef": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:intake.plenum_volume": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:resistance.assumed_CdA": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:scoring.co2_min_per_lap": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "pt:scoring.ef_max": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "pt:scoring.ef_min": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:adjustability.arb_blades": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.arb_can_disconnect": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.camber_shim_range": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.pressure_range": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.shim_thicknesses": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:adjustability.spring_rates": {
+    "effect": "display",
+    "why": "Used only by the trackside-adjustment search on the Optimization page, not by a single lap."
+   },
+   "vehicle:aero.ambient_pressure": {
+    "effect": "unused",
+    "why": "The aero model uses the air density (aero.rho) directly."
+   },
+   "vehicle:aero.ambient_temperature_C": {
+    "effect": "unused",
+    "why": "The aero model uses the air density (aero.rho) directly."
+   },
+   "vehicle:aero.components.front_wing.mass": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:aero.components.rear_wing.drs_cd_ratio": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.components.rear_wing.drs_cl_ratio": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.components.rear_wing.mass": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:aero.drs.max_ay": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.ref_downforce_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.ref_downforce_rear": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.ref_speed": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:aero.reference_area": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:anti.anti_dive": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:anti.anti_lift": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:anti.anti_squat": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:brakes.pad_area_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.rear_pressure_offset": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rear_pressure_ratio": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_area_front": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_emissivity": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_heat_fraction": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_mass_front": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_outer_radius_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.rotor_radius_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.rotor_specific_heat": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.rotor_thickness_front": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:brakes.torque_per_bar_front": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:brakes.torque_per_bar_rear": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:events.tmin_accel": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:events.tmin_autocross": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:events.tmin_endurance": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:events.tmin_skidpad": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:front.caster_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.damper_static_length": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.damper_stroke_available": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.damping_ratio_bump": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:front.damping_ratio_rebound": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:front.fvsa_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.kpi_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.mechanical_trail": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.ride_height": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.rocker_alpha_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_beta_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_force_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_ld": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rocker_lp": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_E": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_angle_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_id": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.rod_od": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.roll_center_height": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.scrub_radius": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.spring_preload": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.static_toe_deg": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:front.svsa_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:front.use_hardpoint_anti": {
+    "effect": "display",
+    "why": "Does not change event times; changes other results or this page's plots."
+   },
+   "vehicle:front.use_hardpoint_motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:mass.left_weight_fraction": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.caster_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.damper_static_length": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.damping_ratio_bump": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:rear.damping_ratio_rebound": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:rear.fvsa_length": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.kpi_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.ride_height": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.rocker_alpha_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_beta_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_force_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_ld": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rocker_lp": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_E": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_angle_deg": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_id": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.rod_od": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.roll_center_height": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:rear.spring_preload": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.static_toe_deg": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:rear.use_hardpoint_motion_ratio": {
+    "effect": "unused",
+    "why": "Suspension geometry comes from the hard points; edit them on the Suspension page instead."
+   },
+   "vehicle:sim.load_transfer_iterations": {
+    "effect": "unused",
+    "why": "The lap model does not read this value."
+   },
+   "vehicle:steering.pinion_radius": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.rack_efficiency": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.steer_ratio": {
+    "effect": "transient",
+    "why": "Changes only the transient check on the Multibody page, not the lap times."
+   },
+   "vehicle:steering.steering_arm": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.ujoint_angle_deg": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.ujoint_efficiency": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:steering.wheel_radius": {
+    "effect": "unused",
+    "why": "The lap model has no steering system; only Ackermann is used."
+   },
+   "vehicle:tire_dynamics.ambient_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.area_air": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.carcass_kx": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.carcass_ky": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.carcass_pressure_exponent": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.g_carcass_air": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.g_surface_carcass": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.grip_temp_loss": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.grip_temp_min": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.h_air_0": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.h_air_v": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.h_road": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.heat_cap_carcass": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.heat_cap_surface": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.heat_to_tire_fraction": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.hysteresis_coef": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.optimum_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.patch_length_factor": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.patch_width_fraction": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.pressure_ref_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.relaxation_min": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.rolling_radius_fraction": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.sliding_friction_ratio": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.slip_stiffness_per_load": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.start_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.temp_window_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.thermal": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.track_temp_C": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.wheel_inertia_front": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tire_dynamics.wheel_inertia_rear": {
+    "effect": "unused",
+    "why": "Tire temperature and carcass dynamics are not in the lap model."
+   },
+   "vehicle:tires.fz0": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.gamma_opt_deg": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.k_gamma": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.lambda_mu_model_ratio.axle": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.lambda_mu_model_ratio.corner": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.mu0": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.mu_fz": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.mux_over_muy": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   },
+   "vehicle:tires.width": {
+    "effect": "unused",
+    "why": "The car runs the MF 6.1 tire file (tires.model = mf61), which ignores this simple-model value."
+   }
+  }
+ },
+ "method": "export_input_effects.py: each input changed alone (+10 %, then x0.6 and x1.5), lap times, results, page data and transient compared"
+}

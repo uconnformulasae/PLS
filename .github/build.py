@@ -1,15 +1,17 @@
 #!/usr/bin/env python
-"""Build the website's simulation bundle and baseline results from a checkout of the main branch.
+"""Build the website's simulation bundle and baseline results from the lap simulation on main (IC/, ev/, web/).
 
-    python .github/build.py --lapsim ../PLS-main            # bundle + baseline results
-    python .github/build.py --lapsim ../PLS-main --serve    # ... then serve the site at http://localhost:8000
-    python .github/build.py --serve                         # serve the site as it is (no rebuild)
+    python .github/build.py --lapsim ../PLS-main               # bundle + baseline results
+    python .github/build.py --lapsim ../PLS-main --serve       # ... then serve the site at http://localhost:8000
+    python .github/build.py --serve                            # serve the site as it is (no rebuild)
 
---lapsim is a checkout of main (the lapsim package, cars/, tracks/). Without it nothing is rebuilt.
+--lapsim is a checkout of main (IC/ = fsae_vd, fsae_pt, fsae_frame; ev/ = fsae_ev, fsae_ev_bms; web/bridge/ =
+lapsim_web.py, the JSON bridge). Without it nothing is rebuilt. The bridge's single source is
+main's web/bridge/; the build copies it to assets/py/ so this branch shows what the browser runs.
 
 What it writes (everything under assets/):
-    py/lapsim.zip                 lapsim/, cars/, tracks/ from main + the bridge (py/lapsim_web.py,
-                                  py/wing_sections.json) as bridge/: what the browser runs (Pyodide)
+    py/lapsim.zip                 IC/ and ev/ code, configs, hard points, dyno, frame tubes, tracks and the fitted
+                                  .tir tire file + bridge/ (lapsim_web.py, wing_sections.json): what the browser runs
     data/ic.json, data/ev.json    baseline inputs + results of each car (shown the moment the page opens)
     data/mb/transient_<car>.json  baseline transient check (Multibody page)
     data/topology_<car>.json      baseline topology optimisation, front rocker (Topology page)
@@ -41,25 +43,45 @@ SITE = Path(__file__).resolve().parents[1]          # the website branch's root 
 ASSETS = SITE / "assets"
 BRIDGE = ASSETS / "py"
 
-# (folder in the main checkout, glob patterns)
-FROM_MAIN = [
-    ("lapsim", ["**/*.py"]),
-    ("cars", ["**/*.yaml", "**/*.csv"]),
-    ("tracks", ["**/*.csv"]),
+# (folder in the main checkout, glob patterns). Only these go on the public site: no raw TTC data, logs, CAD or results.
+FROM_LAPSIM = [
+    ("IC/fsae_vd", ["*.py"]),
+    ("IC/fsae_pt", ["*.py"]),
+    ("IC/fsae_frame", ["*.py"]),
+    ("IC/configs", ["ct17_baseline.yaml", "ct17_powertrain.yaml", "ct17_cfd.yaml"]),
+    ("IC/configs/tracks", ["*.yaml"]),
+    ("IC/data/hardpoints", ["*.csv"]),
+    ("IC/data/dyno", ["*.csv"]),
+    ("IC/data/frame", ["*.csv"]),
+    ("IC/data/ttc", ["*.tir"]),                   # the fitted MF 6.1 coefficients the IC config uses (not the raw data)
+    ("IC/data/tracks/ic_tracks2026", ["*.csv"]),
+    ("IC/data/tracks", ["*.csv"]),
+    ("ev/fsae_ev", ["*.py"]),
+    ("ev/configs", ["*.yaml"]),
+    ("ev/configs/tracks", ["*.yaml"]),
+    ("ev/fsae_ev_bms/fsae_ev_bms", ["*.py"]),
+    ("ev/fsae_ev_bms/configs", ["*.yaml"]),
 ]
-FROM_SITE = ["lapsim_web.py", "wing_sections.json"]   # in assets/py/, zipped as bridge/
+# modules that need packages the browser cannot load (CasADi / IPOPT, ipywidgets): left out of the bundle
+EXCLUDE = {"ocp.py", "chassis_sym.py", "chassis_corner_sym.py", "mf61_sym.py", "powertrain_sym.py", "validate_mb.py",
+           "mb_panel.py", "mb_study.py", "plots_mb.py"}
+BRIDGE_FILES = ["lapsim_web.py", "wing_sections.json"]   # main's web/bridge/ -> assets/py/ and bridge/ in the zip
 
 
-def bundle(main: Path, out: Path):
+def bundle(root: Path, out: Path):
+    if not (root / "IC" / "fsae_vd").is_dir():
+        sys.exit(f"{root} has no IC/fsae_vd: pass a checkout of main (IC/, ev/, web/) with --lapsim")
+    for n in BRIDGE_FILES:                        # the bridge's single source is main's web/bridge/
+        src = root / "web" / "bridge" / n
+        if src.exists():
+            (BRIDGE / n).write_bytes(src.read_bytes())
     files = []
-    for folder, patterns in FROM_MAIN:
+    for folder, patterns in FROM_LAPSIM:
         for pat in patterns:
-            for f in sorted((main / folder).glob(pat)):
-                if f.is_file() and "__pycache__" not in f.parts and ".ipynb_checkpoints" not in f.parts:
-                    files.append((str(f.relative_to(main)).replace(os.sep, "/"), f))
-    if not files:
-        sys.exit(f"{main} has no lapsim/: pass a checkout of the main branch with --lapsim")
-    files += [(f"bridge/{n}", BRIDGE / n) for n in FROM_SITE if (BRIDGE / n).exists()]
+            for f in sorted((root / folder).glob(pat)):
+                if f.is_file() and f.name not in EXCLUDE:
+                    files.append((str(f.relative_to(root)).replace(os.sep, "/"), f))
+    files += [(f"bridge/{n}", BRIDGE / n) for n in BRIDGE_FILES if (BRIDGE / n).exists()]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, f in files:
             info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))    # fixed timestamp: the zip changes only with its contents
@@ -104,6 +126,13 @@ def stamp_assets():
     h = hashlib.sha1(b"".join((ASSETS / n).read_bytes() for n in names)).hexdigest()[:10]
     f = SITE / "index.html"
     f.write_text(re.sub(r'(assets/(?:%s))(\?v=\w+)?"' % "|".join(re.escape(n) for n in names), r'\1?v=%s"' % h, f.read_text()))
+    # the workspace page: its style sheet and entry module (the modules it imports are not stamped yet)
+    ws = sorted((ASSETS / "ws").rglob("*.js")) + [ASSETS / "ws" / "workspace.css"]
+    if all(p.exists() for p in ws):
+        h = hashlib.sha1(b"".join(p.read_bytes() for p in ws)).hexdigest()[:10]
+        f = SITE / "workspace.html"
+        if f.exists():
+            f.write_text(re.sub(r'(assets/ws/(?:workspace\.css|main\.js))(\?v=\w+)?"', r'\1?v=%s"' % h, f.read_text()))
 
 
 def git_commit(repo: Path):
@@ -115,7 +144,7 @@ def git_commit(repo: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--lapsim", type=Path, help="a checkout of the main branch (lapsim/, cars/, tracks/)")
+    ap.add_argument("--lapsim", type=Path, help="a checkout of main (IC/, ev/, web/bridge/)")
     ap.add_argument("--no-studies", action="store_true", help="skip the EV power-limit / gearing studies (faster)")
     ap.add_argument("--bundle-only", action="store_true", help="only rebuild assets/py/lapsim.zip")
     ap.add_argument("--serve", action="store_true", help="serve the site at http://localhost:PORT")
@@ -123,7 +152,7 @@ def main():
     a = ap.parse_args()
 
     if a.lapsim:
-        main_dir = a.lapsim.resolve()
+        main_dir = a.lapsim.resolve()          # the main checkout
         z = BRIDGE / "lapsim.zip"
         files = bundle(main_dir, z)
         print(f"bundle: {len(files)} files, {z.stat().st_size / 1e3:.0f} kB -> {z}")

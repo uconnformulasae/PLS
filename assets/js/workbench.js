@@ -345,7 +345,7 @@ V("optimise", "opt_log", "Predicted against measured: a logged run", "Open a run
 
 // ------------------------------------------------------------------ optimization: what matters, and a better set-up
 const OPT_DEFAULT = ["vehicle:mass.cg_height", "vehicle:mass.mass_no_driver", "vehicle:mass.front_weight_fraction", "vehicle:front.spring_rate", "vehicle:rear.spring_rate", "vehicle:front.static_camber_deg", "vehicle:rear.static_camber_deg", "vehicle:aero.calib_ClA", "vehicle:aero.calib_CdA", "vehicle:brakes.front_bias"];
-const optInputs = () => S.data[S.car].schema.inputs.filter((i) => i.key.startsWith("vehicle:") && i.kind === "number" && i.value != null && i.value !== 0 && !/\.components\.|adjustab|^vehicle:(sim|events)\./.test(i.key));
+const optInputs = () => S.data[S.car].schema.inputs.filter((i) => !effectOf(i) && i.key.startsWith("vehicle:") && i.kind === "number" && i.value != null && i.value !== 0 && !/\.components\.|adjustab|^vehicle:(sim|events)\./.test(i.key));
 function optPicker(picked, max) {
   const all = optInputs(), box = el("div", { class: "channels" }), filt = el("input", { type: "search", placeholder: `Filter ${all.length} inputs…`, style: "max-width:260px" });
   const draw = () => box.replaceChildren(...all.filter((i) => !filt.value.trim() || i.key.includes(filt.value.trim()) || picked.includes(i.key)).map((i) => el("button", { class: "chip" + (picked.includes(i.key) ? " on" : ""), title: i.note, onclick: (e) => {

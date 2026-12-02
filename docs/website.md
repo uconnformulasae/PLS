@@ -8,11 +8,13 @@ A static website for the CT-17 IC and CT-17 EV predictive lap simulation, publis
 `web/lapsim-site` branch. It is a second way to use the simulation, next to the notebooks and the `lapsim`
 command on `main`; it runs the same `lapsim` package and the same car files.
 
+> **Since 2026-12-01** the site is built from the lap sim on `main` (`IC/`, `ev/`, and the bridge's single source in
+> `web/bridge/`), checked out next to this one as `../PLS-main`. It replaced the earlier `lapsim` package.
+> Parts of this page still describe the `lapsim` package layout.
+
 ```bash
-git clone -b main https://github.com/uconnformulasae/PLS.git PLS-main          # the simulation
-git clone -b web/lapsim-site https://github.com/uconnformulasae/PLS.git PLS-site # the website
-cd PLS-site
-python .github/build.py --lapsim ../PLS-main --serve                            # build, then open http://localhost:8000
+cd PLS                                                       # this branch, next to PLS-main/ (main)
+python .github/build.py --lapsim ../PLS-main --serve         # build, then open http://localhost:8000
 ```
 
 ## How it works
@@ -143,13 +145,36 @@ browser with the inputs as they stand (`topology()` in the bridge), about 10 s a
 
 Three parts of the site come from tools that need software or files this repository does not hold (CasADi with
 IPOPT, the CFD solver, the CAD). Their output is committed here and the build leaves it alone; the tools
-(`export_mb.py`, `export_cfd.py`, `export_wings.py`) live in the team's research folder, `fsae_lapsim/web/`:
+(`export_mb.py`, `export_cfd.py`, `export_wings.py`) live on `main` in `web/`:
 
 | file | what | tool |
 |---|---|---|
 | `assets/data/mb/ic.json` | minimum-lap-time runs of the IC car | `export_mb.py` (CasADi + IPOPT) |
 | `assets/data/cfd/*.json` | 3-D CFD flow replay | `export_cfd.py` (the CFD solver, numba, wing STL files) |
 | `assets/py/wing_sections.json` | wing sections cut from the CAD | `export_wings.py` (the CFD geometry tools, wing STL files) |
+| `assets/data/input_effects.json` | which inputs change the simulation (see "Inputs the simulation ignores") | `export_input_effects.py` (runs every input through the bridge, about an hour per car) |
+
+## The workspace
+
+`workspace.html` is the SolidWorks / RaceStudio / ANSYS-style front end (Design, Data, Subsystems, Simulate; see
+`assets/ws/README.md`). Its Subsystems workspace shows every page of this site, embedded (`index.html?embed=1`), working
+on the workspace's inputs, undo history, runs and engine. The Simulate toolbox and schematic open the page where each
+analysis runs.
+
+## Inputs the simulation ignores
+
+Every field of the car's config files is an input on the site, but the lap model does not read all of them.
+`assets/data/input_effects.json` tags each input that does not change lap times; both pages read it when a car loads:
+
+| effect | meaning | on the site |
+|---|---|---|
+| `unused` | changes nothing: lap times, results, page data or the transient check | hidden from Inputs, Quick adjust, sweeps and the optimiser; "Show … not used" brings them back |
+| `estimator` | a BMS state-estimator setting (`pack:filter`, `sensors`, `clean`, ...), used on logged data only | hidden, as above |
+| `display` | no change to event times; changes other results or the page's plots (brake temperatures, tables, points) | shown, tagged "no lap-time effect" |
+| `transient` | changes only the transient check on the Multibody page | shown, tagged "transient check only" |
+
+An edited input is always shown, so saved designs keep working. Re-run `web/export_input_effects.py` (on `main`)
+after a change to the model or a config: an input the model starts reading must lose its tag.
 
 ## Adding a visual
 

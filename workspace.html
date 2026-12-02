@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000E2F">
+<meta name="description" content="UConn Formula SAE lap simulation: engineering workspace (model tree, 3-D, data analysis, simulation project).">
+<title>UConn FSAE · Lap Sim Workspace</title>
+<link rel="icon" href="assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="assets/ws/workspace.css?v=2305aad088">
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
+<script type="module" src="assets/ws/main.js?v=2305aad088"></script>
+</head>
+<body>
+<div id="ws" class="ws">
+  <header class="ws-title">
+    <a class="ws-brand" href="index.html" title="Back to the lap-sim site"><img src="assets/img/logo.png" alt="UConn Formula SAE" height="22"></a>
+    <span class="ws-product">Lap Sim Workspace</span>
+    <nav class="ws-switch" aria-label="Workspace"></nav>
+    <span class="spacer"></span>
+    <button id="ws-search" class="ws-search" title="Search commands (Ctrl/⌘ K)">Search commands… <kbd>⌘K</kbd></button>
+    <select id="ws-car" aria-label="Car"><option value="ic">CT-17 IC</option><option value="ev">CT-17 EV</option></select>
+  </header>
+  <div class="ribbon" role="toolbar" aria-label="Commands"></div>
+  <div class="ws-body"></div>
+  <footer class="ws-status">
+    <span id="ws-dot" class="dot"></span><span id="ws-status">Loading…</span>
+    <span class="spacer"></span>
+    <span id="ws-build" class="muted"></span>
+    <span class="muted">Runs in your browser. Nothing you enter leaves this device.</span>
+  </footer>
+</div>
+</body>
+</html>
