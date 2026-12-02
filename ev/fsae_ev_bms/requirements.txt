@@ -1,0 +1,9 @@
+numpy>=1.24
+scipy>=1.11
+pandas>=2.0
+matplotlib>=3.7
+pyyaml>=6.0
+pytest
+# optional
+python-can   # live CAN input
+libxrk       # AiM .xrk/.xrz logs

@@ -1,0 +1,109 @@
+# =====================================================================
+#  UConn FSAE CT-17EV — electric powertrain configuration
+#  motor, inverter, accumulator link, reduction, differential, regen, LV, strategy
+#
+#  EVERY VALUE BELOW IS A PLACEHOLDER (a generic single-motor rear-drive FSAE EV:
+#  ~230 N m axial-flux-class motor, chain reduction, limited-slip diff) until its
+#  dotted key is added to `confirmed`. Lap times and energies from placeholders
+#  show the SHAPE of the outputs, not the car.
+#
+#  When you enter a real value, add its key to `confirmed`, e.g.
+#    confirmed: [motor.peak_torque, motor.max_rpm, drivetrain.front_sprocket]
+#  Values may be SI numbers or strings with units ("230 N*m", "80 kW", "12 mOhm").
+#  Temperatures are degC, motor speeds rpm.
+#
+#  The accumulator (cells, series/parallel, resistances, limits, thermal) is NOT
+#  repeated here: it is read from the fsae_ev_bms config named in `accumulator.config_file`,
+#  so the lap simulation and the BMS analysis always use the same pack.
+# =====================================================================
+name: CT17EV_powertrain
+
+confirmed: []
+
+motor:
+  name: PLACEHOLDER axial-flux PMSM
+  peak_torque: 230                  # N m at the shaft (short-time rating)
+  continuous_torque: 120            # N m (thermal check only: rms torque over the endurance)
+  peak_power: 100 kW                # mechanical; the 80 kW accumulator limit usually binds first
+  max_rpm: 6500                     # mechanical / inverter speed limit
+  corner_rpm: 4500                  # speed up to which peak torque is available AT rated_voltage
+  rated_voltage: 520                # V dc for corner_rpm; the corner speed scales with pack voltage (sag, SOC)
+  kt: 0.60                          # N m per A rms phase current (torque constant)
+  phase_resistance: 12 mOhm         # per phase at 20 degC -> copper loss 3 I^2 R
+  iron_loss_1: 1.2                  # W per rad/s  (hysteresis + bearing friction)
+  iron_loss_2: 0.0035               # W per (rad/s)^2 (eddy currents + windage)
+  rotor_inertia: 0.042              # kg m^2
+  torque_curve_file: null           # optional .csv (rpm, torque_Nm) of the peak-torque envelope; replaces peak_torque/corner_rpm
+  # lumped winding temperature (copper + iron loss -> thermal mass -> coolant)
+  thermal_mass: 6000                # J/K
+  ua_coolant: 60                    # W/K winding to coolant
+  coolant_temp: 40                  # degC
+  start_temp: 40                    # degC at the start of a run
+  derate_start_temp: 110            # degC torque derating starts ...
+  derate_end_temp: 130              # ... and reaches zero torque
+
+inverter:
+  name: PLACEHOLDER
+  max_phase_current: 400            # A rms -> torque limit kt * I
+  max_dc_current: 250               # A dc
+  min_dc_voltage: 300               # V dc under-voltage limit
+  loss_const: 150                   # W switching + control, whenever enabled
+  loss_per_amp: 2.2                 # W per A rms phase current (conduction)
+
+accumulator:
+  config_file: ../fsae_ev_bms/configs/ev_accumulator.yaml   # pack definition shared with the BMS tools
+  start_soc: 0.98                   # at the start of each event
+  soc_min: 0.05                     # the simulation flags the lap where SOC falls below this
+  start_temp: 25                    # degC cell temperature at the start
+  sag_branches: r0+r1               # resistance used for the instantaneous power limit: 'r0', 'r0+r1' or 'r0+r1+r2'
+
+drivetrain:
+  type: chain                       # 'chain' or 'gear' (text only; the losses are in `efficiency`)
+  front_sprocket: 12                # teeth (motor)  -> ratio = rear / front
+  rear_sprocket: 42                 # teeth (differential)
+  ratio: null                       # give the overall ratio directly instead of sprockets (gearbox)
+  efficiency: 0.96                  # motor shaft -> wheels (chain, diff, CV joints, bearings)
+  inertia: 0.03                     # kg m^2 at the axle: rear sprocket + diff + halfshafts
+  ratio_options: [3.0, 3.25, 3.5, 3.75, 4.0, 4.25]   # for the gearing sweep
+
+differential:                       # same model as the IC car (fsae_pt.drivetrain.Differential)
+  type: drexler                     # 'drexler' | 'open' | 'spool' | 'ideal'
+  preload: 43                       # N m
+  drive_ramp_deg: 60
+  coast_ramp_deg: 45
+  lockup_at_45deg: 0.51
+
+wheels:
+  rolling_radius_factor: 0.975      # effective rolling radius / unloaded radius (IC car value)
+  rear_corner_inertia: 0.20         # kg m^2
+  front_corner_inertia: 0.18        # kg m^2
+  slip_stiffness_per_load: 25       # tire longitudinal slip stiffness / Fz
+
+regen:
+  enabled: true
+  max_torque: 80                    # N m at the motor shaft
+  max_power: 30 kW                  # into the accumulator (the cells' charge-current limit also applies)
+  min_speed: 5 kph                  # no regen below this ...
+  fade_speed: 15 kph                # ... full regen above this
+  rear_brake_share: 1.0             # share of the REAR axle's braking force the motor may supply (blended with friction brakes)
+  max_soc: 0.97                     # no regen above this SOC
+
+lv:
+  aux_power: 350                    # W taken from the accumulator through the DC/DC: pumps, fans, controllers
+  dcdc_efficiency: 0.90
+
+strategy:
+  power_limit: null                 # kW at the accumulator; null = the rules limit in the accumulator config (80 kW)
+  endurance_power_limit: null       # kW for the endurance only; null = same as power_limit
+  torque_limit: null                # N m driver torque map limit; null = motor peak
+  max_speed: null                   # speed limiter
+
+endurance:
+  driver_change_s: 180              # tractive system idle at half distance
+
+scoring:
+  # FSAE efficiency: EF = (Tmin/T) * (Emin/E) per lap. ASSUMED constants - check the rules year.
+  energy_min_per_lap: null          # kWh per lap of the most efficient EV team; null = efficiency not scored
+  t_min_lap: null                   # s; null -> events.tmin_endurance / laps
+  ef_min: 0.10
+  ef_max: 0.85

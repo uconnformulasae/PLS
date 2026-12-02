@@ -1,0 +1,54 @@
+# =====================================================================
+#  Example: FSAE EV accumulator with a BMS (per-cell voltages and
+#  temperatures on CAN) and a pack current sensor. Copy and edit for a real
+#  pack; every value here is ASSUMED.
+#  140s4p Molicel P42A-class NMC 21700 (~588 V max, 16.8 Ah).
+# =====================================================================
+name: EV_accumulator_example
+
+pack:
+  series: 140
+  parallel: 4
+  interconnect_resistance: 30 mOhm  # busbars, fuses, contactors, MSD between the terminals
+
+cell:
+  chemistry: nmc
+  capacity_ah: 4.2                  # per physical cell
+  r0: 14 mOhm                       # per physical cell at 25 degC
+  r1: 6 mOhm
+  tau1: 5
+  r2: 8 mOhm
+  tau2: 80
+  v_min: 2.5
+  v_max: 4.2
+  t_max: 60                         # FSAE rules: cells must stay below 60 degC
+
+sensors:
+  cell_voltage_noise: 2 mV          # BMS ADC (LTC6811/6813 class: ~1.2 mV TME + noise)
+  pack_voltage_noise: 0.2 V
+  current_noise: 0.3 A              # IVT-S / LEM shunt-class sensor
+  current_offset: 0 A               # set from fb.io.offset_from_window(data, t0, t1) with the TS off
+  current_bias_std: 0.3 A
+  current_bias_walk: 0.001
+  voltage_delay: 0.0                # s; set if the BMS timestamps lag the current sensor
+
+filter:
+  method: iekf
+  smoother_iterations: 2
+
+channels:                           # names in the logger / live recorder
+  pack_current: pack_current
+  pack_voltage: pack_voltage
+  cell_voltage: "re:^cell_v(?:oltage)?_(\\d+)$"
+  cell_temp: "re:^cell_t(?:emp)?_(\\d+)$"
+
+current_model:
+  enabled: false
+
+# CAN signal map for fb.live.CANSource (read with fb.live.load_can_spec).
+# Replace ids/bit positions with the ones in your BMS / current-sensor DBC.
+can_signals:
+  - {id: 0x521, start: 16, length: 32, scale: 0.001, signed: true, endian: big, kind: current}   # IVT-S I (mA)
+  - {id: 0x522, start: 16, length: 32, scale: 0.001, signed: true, endian: big, kind: pack_voltage}
+  - {id: 0x300, start: 0, length: 16, scale: 0.0001, kind: cell_voltage, count: 4, mux_byte: 7}   # 4 cells/frame
+  - {id: 0x340, start: 0, length: 8, scale: 1.0, offset: -40, kind: cell_temp, count: 7, mux_byte: 7}

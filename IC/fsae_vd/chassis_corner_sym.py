@@ -1,0 +1,592 @@
+"""Corner-level multibody chassis as smooth CasADi equations (step 2 of the multibody lap simulation).
+
+``chassis_sym.ChassisModel`` (step 1) is the lumped-axle transient model: axle springs and roll
+stiffnesses, fixed roll centres, linear camber gain and a fixed-relaxation lateral slip. This model
+resolves each corner, so the load transfer comes out of the suspension instead of being imposed:
+
+Sprung mass ``ms`` (heave z + down, pitch theta + nose down, roll phi + right side down), about its
+own CG; the planar motion (u, v, r) is the whole car.
+
+Per corner (fl, fr, rl, rr):
+    unsprung heave   zu (+ down) and rate; mass ``mass.unsprung_mass_*``
+    suspension       wheel travel t = (body drop at the corner) - zu, + bump
+                     spring force at the wheel  (F_pre + k_spring (L0 - L(t))) * MR(t)
+                     damper force  c(t_dot) MR(t)^2 t_dot  (bump / rebound blended smoothly)
+                     anti-roll bar  K_arb / track^2 * (t_left - t_right)
+                     L(t), MR(t) = -dL/dt, camber(t), toe(t) and roll-centre height(t) are cubic
+                     fits to the hardpoint linkage solution (``KinematicMaps``; falls back to the
+                     config summary values when there is no hardpoint file)
+    link forces      lateral: the tire's lateral force minus the unsprung inertia, acting at the
+                     roll-centre height, plus the jacking force -F_y h_rc(t) / y_i;
+                     longitudinal: anti-dive / anti-lift / anti-squat jacking (blended on
+                     drive / brake torque), equal in total to ``Chassis``'s axle anti forces
+    tire vertical    F_z(tire deflection) fitted to the measured load-deflection table
+                     (``TireStructure``), smooth lift-off at zero load, plus damping
+    wheel spin       I w_dot = T_drive - F_x R_loaded - (T_brake + rolling resistance) tanh(w / w_eps)
+    carcass slip     the stretched-string states of ``tire_dynamic.CornerTire``:
+                     u_x_dot = w R_e - v_x - |v_x| / sigma_x u_x,  u_y_dot = -v_y - |v_x| / sigma_y u_y
+                     kappa = u_x / sigma_x, alpha = atan(u_y / sigma_y)
+    tire forces      combined slip: the similarity method of ``tire_dynamic.SteadyForces``
+                     ('pacejka_simple'), or full MF 6.1 combined slip (``mf61_sym``) for 'mf61'
+
+Inputs u: steer delta [rad] (bump steer from the toe curve is added per wheel), drive torque
+T_drive [N m] at the rear axle (split by the diff: load-proportional or open; negative = engine
+braking / regen), total brake torque T_brake [N m] (split by the fixed bias). The powertrain
+(``powertrain_sym``, step 3) bounds T_drive between T_min(omega) and T_max(omega) of the rear-axle
+speed, adds the driveline's reflected inertia to the rear wheels and gives the power drawn from
+the fuel or the accumulator (``energy_rate``). Algebraic z: ax, ay (only the small unsprung-inertia
+terms need them). States x: see ``X_NAMES``.
+
+Not modelled (yet): tire temperature (fixed grip factor and pressure at ``tire_temp_C``), track
+change / scrub velocity, compliance steer, anti variation with travel, Ackermann, DRS, crosswind,
+road bumps, crests and dips (the road is a plane tilted by the local grade and banking); gear shifts
+(continuous best gear), diff locking torque.
+"""
+from __future__ import annotations
+
+import dataclasses as dc
+import math
+
+import casadi as ca
+import numpy as np
+from scipy import optimize
+
+from .chassis_sym import ROAD_FLAT, aero_from_fit, fit_aero, road_functions, road_gravity
+from .units import G0
+
+CORNERS = ("fl", "fr", "rl", "rr")
+X_NAMES = (("n", "xi", "u", "v", "r", "z", "zd", "theta", "thetad", "phi", "phid")
+           + tuple(f"zu_{c}" for c in CORNERS) + tuple(f"zud_{c}" for c in CORNERS)
+           + tuple(f"ux_{c}" for c in CORNERS) + tuple(f"uy_{c}" for c in CORNERS)
+           + tuple(f"omega_{c}" for c in CORNERS))
+U_NAMES = ("delta", "T_drive", "T_brake")
+Z_NAMES = ("ax", "ay")
+I_ZU, I_ZUD, I_UX, I_UY, I_OM = 11, 15, 19, 23, 27
+
+
+@dc.dataclass
+class CornerSmoothing:
+    force: float = 5.0          # N: lift-off, |F|
+    ratio: float = 1e-2         # -: clamps on ratios
+    angle: float = 1e-3         # rad: sign of the slip angle
+    speed: float = 0.05         # m/s: speed floors
+    wheel_speed: float = 0.5    # rad/s: brake / rolling-resistance direction (Coulomb smoothing)
+    damper_speed: float = 0.01  # m/s: bump / rebound blend
+    slip: float = 1e-3          # -: combined-slip magnitude floor
+
+
+def _smax(a, b, e):
+    return 0.5 * (a + b + ca.sqrt((a - b) ** 2 + e * e))
+
+
+def _smin(a, b, e):
+    return 0.5 * (a + b - ca.sqrt((a - b) ** 2 + e * e))
+
+
+def _sabs(x, e):
+    return ca.sqrt(x * x + e * e)
+
+
+def _sclip(x, lo, hi, e):
+    return _smin(_smax(x, lo, e), hi, e)
+
+
+def _poly(c, t):
+    """Evaluate np.polyfit coefficients (highest power first) with Horner's rule (symbolic-safe)."""
+    out = 0.0
+    for ci in c:
+        out = out * t + float(ci)
+    return out
+
+
+# =========================================================================== kinematic maps
+class KinematicMaps:
+    """Cubic fits versus wheel travel t [m, + bump, relative to static ride] for one axle:
+    camber change [deg, + top outboard], toe [deg, + toe-in], roll-centre height [m] and damper
+    length [m] (motion ratio = -dL/dt). Built from ``vehicle.AxleModel`` so the hardpoint linkage
+    solution (or the config summary values) is used exactly as in the quasi-steady model."""
+
+    def __init__(self, axle, mr_static, t_range=0.045, deg=3):
+        self.which = axle.which
+        lo = -t_range - axle.z_static
+        hi = t_range - axle.z_static
+        t = np.linspace(lo, hi, 31)
+        self.t_range = (lo, hi)
+        cam = np.asarray(axle.dcamber(t), float)
+        toe = np.broadcast_to(np.asarray(axle.toe(t), float), t.shape)
+        rc = np.broadcast_to(np.asarray(axle.rc(t), float), t.shape)
+        if axle.k is not None:
+            dl = np.interp(axle.z_static + t, axle.k.travel, axle.k.damper_len)
+        else:
+            dl = 0.2 - mr_static * t          # nominal damper length; only differences matter
+        self.source = "hardpoints" if axle.k is not None else "config"
+        self.data = {"camber": cam, "toe": toe, "rc": rc, "damper_len": dl, "t": t}
+        self.coef, self.err = {}, {}
+        for key, y in (("camber", cam), ("toe", toe), ("rc", rc), ("damper_len", dl)):
+            c = np.polyfit(t, y, deg)
+            self.coef[key] = c
+            span = max(float(np.ptp(y)), 1e-9)
+            self.err[key] = float(np.max(np.abs(np.polyval(c, t) - y)) / span)
+        # static values taken from the fits themselves, so t = 0 is exactly the static ride
+        self.coef["camber"][-1] -= np.polyval(self.coef["camber"], 0.0)
+        self.toe0 = float(np.polyval(self.coef["toe"], 0.0))
+        self.L0 = float(np.polyval(self.coef["damper_len"], 0.0))
+        self.coef["mr"] = -np.polyder(self.coef["damper_len"])
+        self.mr0 = float(np.polyval(self.coef["mr"], 0.0))
+
+    def camber(self, t):
+        return _poly(self.coef["camber"], t)
+
+    def toe(self, t):
+        return _poly(self.coef["toe"], t)
+
+    def rc(self, t):
+        return _poly(self.coef["rc"], t)
+
+    def damper_len(self, t):
+        return _poly(self.coef["damper_len"], t)
+
+    def mr(self, t):
+        return _poly(self.coef["mr"], t)
+
+
+# =========================================================================== tire forces
+class _SimilarityTire:
+    """Smooth version of ``tire_dynamic.SteadyForces`` for the simple tire (or an MF 6.1 tire fitted
+    without a longitudinal curve, using its peak factors and stiffness)."""
+    CX, CY = 1.65, 1.40
+
+    def __init__(self, veh, sm: CornerSmoothing, mf=None):
+        tp, td = veh.cfg.tires, veh.cfg.tire_dynamics
+        self.sm = sm
+        self.mf = mf
+        self.r_slide = td.sliding_friction_ratio
+        self.kpl = td.slip_stiffness_per_load
+        if mf is None:
+            self.cpl = tp.cornering_stiffness_per_load
+            self.tp = (tp.lambda_mu, tp.mu0, tp.mu_fz, tp.fz0, tp.gamma_opt_deg, tp.k_gamma, tp.mux_over_muy)
+        else:
+            self.mux_over_muy = tp.mux_over_muy
+
+    def _mu_y(self, fz, gam):
+        lam, mu0, mufz, fz0, gopt, kg, _ = self.tp
+        mu = lam * (mu0 + mufz * (fz - fz0))
+        if gopt is not None and kg is not None:
+            mu = mu * _smax(1.0 - kg * (gam - gopt) ** 2, 0.3, self.sm.ratio)
+        return _smax(mu, 0.05, self.sm.ratio)
+
+    def stiffness(self, fz):
+        fz = _smax(fz, 1.0, 1.0)
+        if self.mf is None:
+            return self.kpl * fz, self.cpl * fz
+        return self.kpl * fz, self.mf.m.stiffness(fz)[1]
+
+    def peaks(self, fz, gam, p):
+        fz = _smax(fz, 1.0, 1.0)
+        if self.mf is None:
+            dy = self._mu_y(fz, gam) * fz
+            return self.tp[6] * dy, dy
+        g = self.mf.gamma_mf(gam, 1.0)
+        _, dy = self.mf.m.peaks(fz, g, p)
+        return self.mux_over_muy * dy, dy
+
+    def forces(self, kappa, alpha, fz, gam, p, mu_s):
+        Dx, Dy = self.peaks(fz, gam, p)
+        Dx, Dy = Dx * mu_s, Dy * mu_s
+        Ck, Ca = self.stiffness(fz)
+        sx, sy = Ck * kappa / Dx, Ca * alpha / Dy
+        e = self.sm.slip
+        s2 = sx * sx + sy * sy + e * e
+        s = ca.sqrt(s2)
+        C = (self.CX * sx * sx + self.CY * sy * sy + 0.5 * (self.CX + self.CY) * e * e) / s2
+        s_pk = C * ca.tan(math.pi / (2 * C))
+        z = (s - s_pk) / s_pk
+        f = ca.if_else(s <= s_pk, ca.sin(C * ca.atan(s / C)),
+                       1.0 - (1.0 - self.r_slide) * (1.0 - ca.exp(-z * z)))
+        return Dx * f * sx / s, Dy * f * sy / s, Dx, Dy, Ck, Ca
+
+
+class _MFTire:
+    """Full MF 6.1 combined slip (``mf61_sym``), scaled by the grip factor ``mu_s``."""
+
+    def __init__(self, veh, sm: CornerSmoothing):
+        from .mf61_sym import MF61TireSym
+        self.t = MF61TireSym(veh.tire, eps_sign=sm.angle, eps_ratio=sm.ratio)
+        self.sm = sm
+
+    def forces(self, kappa, alpha, fz, gam, p, mu_s):
+        fx, fy = self.t.forces(kappa, alpha, fz, gam, p)
+        g = self.t.gamma_mf(gam, 1.0)
+        Dx, Dy = self.t.m.peaks(fz, g, p)
+        Ck, Ca = self.t.m.stiffness(fz, g, p)
+        return mu_s * fx, mu_s * fy, mu_s * Dx, mu_s * Dy, Ck, Ca
+
+    def stiffness(self, fz):
+        return self.t.m.stiffness(fz)
+
+
+# =========================================================================== model
+class CornerChassisModel:
+    """Corner-level CasADi chassis (see module docstring).
+
+    Functions (CasADi ``Function``; call with numbers or symbols):
+        f_time(x, u, z, kappa)  -> (xdot, g)
+        f_space(x, u, z, kappa) -> (dxds, dtds, g)
+        outputs(x, u, z, kappa) -> named per-corner channels (Fz, Fx, Fy, slip_ratio, slip_angle, travel,
+                                   lean, util, vxw, vyw, ...) plus s_dot, downforce, drag and the
+                                   powertrain channels (omega_axle, T_drive, T_drive_max/min, P_source)
+        h_path(x, u, z, kappa)  -> [T_drive - T_max, T_min - T_drive]  (<= 0 when within the powertrain)
+        energy_rate(x, u, z, kappa) -> (P_source [W], dE/ds [J/m]) fuel or accumulator energy per metre
+    ``kappa`` is the centreline curvature [1/m, + left]. These are on a flat road with grip 1; each
+    has a ``<name>_road(x, u, z, kappa, road)`` twin with ``road`` = (grade dz/ds, bank [rad, + left
+    edge lower], surface grip multiplier) at the current s (``chassis_sym.road_gravity``)."""
+
+    nx, nu, nz = len(X_NAMES), len(U_NAMES), len(Z_NAMES)
+    x_names, u_names, z_names = X_NAMES, U_NAMES, Z_NAMES
+
+    def __init__(self, veh, smoothing: CornerSmoothing | None = None, tire_temp_C=None, tire_damping=150.0,
+                 chassis=None, aero_fit=None, powertrain="auto", saturate_drive=True):
+        """``tire_temp_C``: tire temperature for the (fixed) grip factor and hot pressure; default
+        the optimum temperature (warm tires). ``tire_damping`` [N s/m] is ASSUMED.
+
+        ``powertrain``: a ``powertrain_sym.PowertrainSym``, "auto" (built from the vehicle type:
+        fsae_vd simple powertrain, fsae_pt IC car or fsae_ev EV) or None (no drive limit, no
+        driveline inertia). ``saturate_drive``: the dynamics use the drive torque smoothly clipped
+        to [T_min, T_max] (a forward simulation can never exceed the powertrain); an optimiser may
+        instead set False and impose ``h_path(...) <= 0`` as a constraint."""
+        from .multibody import Chassis
+        from .tire_dynamic import TireStructure, TireThermal
+        self.veh = veh
+        c = veh.cfg
+        self.sm = sm = smoothing or CornerSmoothing()
+        self.ch = ch = chassis if chassis is not None else Chassis(veh)
+        self.aero_fit = aero_fit or fit_aero(ch)
+        self.notes = list(ch.notes)
+        # ---- mass properties
+        self.m, self.ms = veh.m, veh.ms
+        self.mu = (veh.mu_f, veh.mu_f, veh.mu_r, veh.mu_r)
+        self.a, self.b, self.L = veh.a, veh.b, veh.L
+        self.a_s = (veh.m * veh.a - 2 * veh.mu_r * veh.L) / veh.ms         # sprung CG from the front axle
+        self.b_s = self.L - self.a_s
+        self.hs, self.hu = veh.hs, veh.hu
+        self.Iz, self.Ix, self.Iy = ch.Iz, ch.Ix, ch.Iy
+        self.tf, self.tr = veh.tf, veh.tr
+        self.pos = ((self.a, self.tf / 2), (self.a, -self.tf / 2), (-self.b, self.tr / 2), (-self.b, -self.tr / 2))
+        self.pos_s = ((self.a_s, self.tf / 2), (self.a_s, -self.tf / 2), (-self.b_s, self.tr / 2), (-self.b_s, -self.tr / 2))
+        # ---- suspension
+        self.km = (KinematicMaps(veh.Af, veh.mrf), KinematicMaps(veh.Ar, veh.mrr))
+        self.k_spring = (float(c.front.spring_rate), float(c.rear.spring_rate))
+        self.cam0 = tuple(float(v) for v in veh.cam0)
+        Ws_axle = (self.ms * G0 * self.b_s / self.L, self.ms * G0 * self.a_s / self.L)
+        self.W_s = (Ws_axle[0] / 2, Ws_axle[0] / 2, Ws_axle[1] / 2, Ws_axle[1] / 2)
+        self.F_pre = tuple(self.W_s[i] / self.km[i // 2].mr0 for i in range(4))     # spring preload at the damper
+        self.k_arb = (veh.Rf.roll_stiffness_arb / self.tf ** 2, veh.Rr.roll_stiffness_arb / self.tr ** 2)
+        self.c_damp = []
+        for R, ax_ in ((veh.Rf, c.front), (veh.Rr, c.rear)):
+            cb, cr = R.damping_bump, R.damping_rebound
+            if cb is None or cr is None:
+                mr = veh.mrf if ax_ is c.front else self.km[1].mr0
+                crit = 2 * math.sqrt(R.ride_rate * R.sprung_corner_mass) / mr ** 2
+                cb = cb if cb is not None else 0.7 * crit
+                cr = cr if cr is not None else 0.7 * crit
+                self.notes.append("corner model: damping ratio missing - 0.7 used")
+            self.c_damp.append((float(cb), float(cr)))
+        bias = ch.bias
+        k_h = veh.h / self.L
+        an = veh.anti
+        self.tan_dive = an["anti_dive"] * k_h / bias
+        self.tan_lift = an["anti_lift"] * k_h / max(1 - bias, 1e-6)
+        self.tan_squat = an["anti_squat"] * k_h
+        self.bias = bias
+        self.diff_load = c.powertrain.diff == "load_proportional"
+        # ---- tires
+        td = c.tire_dynamics
+        self.S = S = TireStructure(c)
+        Th = TireThermal(td)
+        T = td.optimum_temp_C if tire_temp_C is None else tire_temp_C
+        self.tire_temp_C = T
+        self.mu_T = float(Th.grip_factor(T))
+        pf = Th.pressure(veh.p_f if veh.p_f is not None else S.p_nom, T)
+        pr = Th.pressure(veh.p_r if veh.p_r is not None else S.p_nom, T)
+        self.p = (pf, pf, pr, pr)
+        self.inertia = (td.wheel_inertia_front, td.wheel_inertia_front, td.wheel_inertia_rear, td.wheel_inertia_rear)
+        self.crr = veh.crr
+        self.Fz0 = tuple(self.W_s[i] + self.mu[i] * G0 for i in range(4))
+        self.dz0, self.fz_coef, self.fz_err = [], [], []
+        for i in range(4):
+            fz = np.linspace(0.0, 4 * self.Fz0[i], 60)
+            dz = S.deflection_vec(fz, self.p[i])
+            cf = np.polyfit(dz, fz, 3)
+            cf[-1] = 0.0                                           # zero load at zero deflection
+            self.fz_coef.append(cf)
+            self.fz_err.append(float(np.max(np.abs(np.polyval(cf, dz) - fz)) / fz[-1]))
+            # static deflection from the fit itself, so the static state is an exact equilibrium
+            d_tab = float(S.deflection(self.Fz0[i], self.p[i]))
+            self.dz0.append(float(optimize.brentq(lambda d: np.polyval(cf, d) - self.Fz0[i], 0.2 * d_tab, 3 * d_tab)))
+        self.kt_static = tuple(float(np.polyval(np.polyder(self.fz_coef[i]), self.dz0[i])) for i in range(4))
+        self.c_tire = float(tire_damping)
+        self.kxy = tuple(S.carcass_stiffness(self.p[i]) for i in range(4))     # carcass (kx, ky) per corner
+        self.relax_min = td.relaxation_min
+        self.rr_frac = td.rolling_radius_fraction
+        if c.tires.model == "mf61":
+            if getattr(veh.tire, "no_longitudinal", False):
+                from .mf61_sym import MF61TireSym
+                self.tire = _SimilarityTire(veh, sm, mf=MF61TireSym(veh.tire, sm.angle, sm.ratio))
+                self.notes.append("corner model: .tir has no longitudinal curve - similarity method on MF peaks")
+            else:
+                self.tire = _MFTire(veh, sm)
+        else:
+            if c.tires.cornering_stiffness_per_load is None:
+                raise NotImplementedError("pacejka_simple tire needs tires.cornering_stiffness_per_load")
+            self.tire = _SimilarityTire(veh, sm)
+        self.notes += [f"corner model: fixed tire grip factor {self.mu_T:.3f} at {T:.0f} C (no thermal states)",
+                       f"corner model: tire damping {self.c_tire:.0f} N s/m ASSUMED",
+                       "corner model: aero DRS closed, no crosswind; anti geometry fixed at static"]
+        self.notes += [f"kinematics {km.which}: {km.source}" for km in self.km]
+        # ---- powertrain
+        if isinstance(powertrain, str) and powertrain == "auto":
+            from .powertrain_sym import PowertrainSym
+            powertrain = PowertrainSym.from_vehicle(veh)
+            if powertrain is None:
+                self.notes.append("corner model: no powertrain data - drive torque unlimited")
+        self.pt = powertrain
+        self.saturate = bool(saturate_drive) and powertrain is not None
+        if powertrain is not None:
+            self.notes += powertrain.notes
+        # ---- functions
+        x = ca.SX.sym("x", self.nx)
+        u = ca.SX.sym("u", self.nu)
+        z = ca.SX.sym("z", self.nz)
+        k = ca.SX.sym("kappa")
+        road = ca.SX.sym("road", 3)
+        xd, g, out = self._equations(x, u, z, k, road)
+        sdot = out["s_dot"]
+        h = ca.vertcat(u[1] - out["T_drive_max"], out["T_drive_min"] - u[1])
+        road_functions(self, x, u, z, k, road, {
+            "f_time": ([xd, g], ["xdot", "g"]),
+            "f_space": ([xd / sdot, 1 / sdot, g], ["dxds", "dtds", "g"]),
+            "outputs": (list(out.values()), list(out)),
+            "h_path": ([h], ["h"]),
+            "energy_rate": ([out["P_source"], out["P_source"] / sdot], ["P_source", "dEds"])})
+        self._g = ca.Function("g", [z, ca.vertcat(x, u, k, road)], [g])
+        self._root = ca.rootfinder("alg", "newton", self._g, {"abstol": 1e-9})
+
+    # ------------------------------------------------------------------ helpers
+    def static_state(self, u0, kappa=0.0):
+        """State at constant speed u0 on the static ride with free-rolling wheels (no slip)."""
+        x = np.zeros(self.nx)
+        x[2] = u0
+        x[4] = u0 * kappa
+        for i in range(4):
+            Re = self.S.R0 - self.rr_frac * self.dz0[i]
+            x[I_OM + i] = u0 / Re
+        return x
+
+    def solve_algebraic(self, x, u, kappa=0.0, z0=(0.0, 0.0), road=ROAD_FLAT):
+        return np.asarray(self._root(list(z0), ca.vertcat(ca.DM(x), ca.DM(u), kappa, ca.DM(road)))).ravel()
+
+    def tire_fz(self, i, dz):
+        return _smax(_poly(self.fz_coef[i], dz), 0.0, self.sm.force)
+
+    def channels(self, x, u, z=None, kappa=0.0, road=ROAD_FLAT):
+        """Numeric outputs as a dict of numpy arrays."""
+        if z is None:
+            z = self.solve_algebraic(x, u, kappa, road=road)
+        vals = self.outputs_road(x, u, z, kappa, ca.DM(road))
+        return {nm: np.asarray(v).ravel() for nm, v in zip(self.outputs.name_out(), vals)}
+
+    # ------------------------------------------------------------------ equations
+    def _equations(self, x, uin, zalg, kc, road):
+        sm = self.sm
+        gx, gy, gz, grip = road_gravity(road, x[1])
+        eF = sm.force
+        n, xi, u, v, r = x[0], x[1], x[2], x[3], x[4]
+        zh, zd, th, thd, ph, phd = x[5], x[6], x[7], x[8], x[9], x[10]
+        zu = [x[I_ZU + i] for i in range(4)]
+        zud = [x[I_ZUD + i] for i in range(4)]
+        ux = [x[I_UX + i] for i in range(4)]
+        uy = [x[I_UY + i] for i in range(4)]
+        om = [x[I_OM + i] for i in range(4)]
+        delta, Td_in, Tb_in = uin[0], uin[1], uin[2]
+        ax_a, ay_a = zalg[0], zalg[1]
+        us = _smax(u, 0.5, sm.speed)
+
+        # ---- suspension travel and kinematics
+        trav, travd, cam, toe, rc, mr = [], [], [], [], [], []
+        for i in range(4):
+            xs, ys = self.pos_s[i]
+            zs = zh + xs * th - ys * ph
+            zsd = zd + xs * thd - ys * phd
+            km = self.km[i // 2]
+            t = zs - zu[i]
+            trav.append(t)
+            travd.append(zsd - zud[i])
+            cam.append(self.cam0[i // 2] + km.camber(t))
+            toe.append(km.toe(t) - km.toe0)
+            rc.append(km.rc(t))
+            mr.append(km.mr(t))
+        # suspension forces pushing the body up (spring + damper + ARB)
+        F_up = []
+        for i in range(4):
+            km = self.km[i // 2]
+            cb, cr = self.c_damp[i // 2]
+            F_spr = (self.F_pre[i] + self.k_spring[i // 2] * (km.L0 - km.damper_len(trav[i]))) * mr[i]
+            w_b = 0.5 * (1 + ca.tanh(travd[i] / sm.damper_speed))
+            F_dmp = (cr + (cb - cr) * w_b) * mr[i] ** 2 * travd[i]
+            F_up.append(F_spr + F_dmp)
+        for j, (il, ir) in enumerate(((0, 1), (2, 3))):
+            f_arb = self.k_arb[j] * (trav[il] - trav[ir])
+            F_up[il] = F_up[il] + f_arb
+            F_up[ir] = F_up[ir] - f_arb
+
+        # ---- tire vertical load (deflection) + unsprung inertia moments (as Chassis)
+        Fz_defl, Fz = [], []
+        for i in range(4):
+            dz = self.dz0[i] + zu[i]
+            Fz_defl.append(self.tire_fz(i, dz) + self.c_tire * zud[i])
+        dWu = 2 * (self.mu[0] + self.mu[2]) * ax_a * self.hu / self.L / 2
+        for i in range(4):
+            xi_, yi = self.pos[i]
+            sgn_x = -1.0 if i < 2 else 1.0
+            lat = self.mu[i] * ay_a * self.hu / yi
+            Fz.append(_smax(Fz_defl[i] + sgn_x * dWu - lat, 0.0, eF))
+
+        # ---- wheel torques
+        Tb = [Tb_in * self.bias / 2, Tb_in * self.bias / 2, Tb_in * (1 - self.bias) / 2, Tb_in * (1 - self.bias) / 2]
+        w_axle = 0.5 * (om[2] + om[3])
+        if self.pt is not None:
+            w_pos = _smax(w_axle, 0.0, sm.wheel_speed)                # the fits hold for forward rotation
+            T_hi = self.pt.T_max(w_pos)
+            T_lo = self.pt.T_min(w_pos) * ca.tanh(w_pos / 2.0)       # no engine braking / regen at standstill
+            I_dl = self.pt.I_driveline(w_pos)
+            T_ax = _smin(_smax(Td_in, T_lo, 1.0), T_hi, 1.0) if self.saturate else Td_in
+            P_src = self.pt.P_source(w_axle, T_ax)
+        else:
+            T_hi, T_lo, I_dl, T_ax = 1e5, -1e5, 0.0, Td_in
+            P_src = T_ax * w_axle
+        sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if self.diff_load else 0.5
+        Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
+        inertia = [self.inertia[0], self.inertia[1], self.inertia[2] + I_dl / 2, self.inertia[3] + I_dl / 2]
+
+        # ---- tires: carcass slip, wheel spin, forces
+        Fxb = Fyb = Mz = 0
+        fxb_w, fyb_w = [], []
+        d_ux, d_uy, d_om = [], [], []
+        ch_out = {k: [] for k in ("Fx", "Fy", "slip_ratio", "slip_angle", "lean", "util", "vxw", "vyw", "R_loaded", "steer")}
+        for i in range(4):
+            xi_, yi = self.pos[i]
+            side = 1.0 if yi > 0 else -1.0
+            st = (delta if i < 2 else 0.0) - side * toe[i] * (math.pi / 180.0)
+            cs, ss = ca.cos(st), ca.sin(st)
+            vx0, vy0 = us - r * yi, v + r * xi_
+            vxw, vyw = vx0 * cs + vy0 * ss, -vx0 * ss + vy0 * cs
+            lean = (cam[i] if yi > 0 else -cam[i]) - ph * (180.0 / math.pi)
+            dz = _smax(self.dz0[i] + zu[i], 0.0, 1e-4)
+            Rl, Re = self.S.R0 - dz, self.S.R0 - self.rr_frac * dz
+            Ck, Ca = self.tire.stiffness(Fz[i])
+            sx_ = _sclip(Ck / self.kxy[i][0], self.relax_min, 1.0, 1e-3)
+            sy_ = _sclip(Ca / self.kxy[i][1], self.relax_min, 1.5, 1e-3)
+            avx = _smax(_sabs(vxw, sm.speed), 1.5, 0.05)
+            kap = _sclip(ux[i] / sx_, -1.0, 3.0, sm.slip)
+            alp = ca.atan(uy[i] / sy_)
+            gam = -lean * ca.tanh(alp / sm.angle)
+            fx, fy, Dx, Dy, _, _ = self.tire.forces(kap, alp, Fz[i], gam, self.p[i], self.mu_T * grip)
+            wdir = ca.tanh(om[i] / sm.wheel_speed)
+            d_om.append((Td[i] - fx * Rl - (Tb[i] + self.crr * Fz[i] * Rl) * wdir) / inertia[i])
+            d_ux.append(om[i] * Re - vxw - avx / sx_ * ux[i])
+            d_uy.append(-vyw - avx / sy_ * uy[i])
+            fbx, fby = fx * cs - fy * ss, fx * ss + fy * cs
+            Fxb, Fyb = Fxb + fbx, Fyb + fby
+            Mz = Mz + xi_ * fby - yi * fbx
+            fxb_w.append(fbx); fyb_w.append(fby)
+            for key, val in (("Fx", fx), ("Fy", fy), ("slip_ratio", kap), ("slip_angle", alp), ("lean", lean),
+                             ("util", ca.sqrt((fx / Dx) ** 2 + (fy / Dy) ** 2)), ("vxw", vxw), ("vyw", vyw),
+                             ("R_loaded", Rl), ("steer", st)):
+                ch_out[key].append(val)
+
+        # ---- link forces on the body
+        Jy, Jx, Fy_link, Fx_link = [], [], [], []
+        for i in range(4):
+            xi_, yi = self.pos[i]
+            fyl = fyb_w[i] - self.mu[i] * ay_a
+            fxl = fxb_w[i] - self.mu[i] * ax_a
+            Fy_link.append(fyl); Fx_link.append(fxl)
+            Jy.append(-fyl * rc[i] / yi)                                   # lateral jacking (+ up on the body)
+            if i < 2:
+                Jx.append(-fxl * self.tan_dive)
+            else:
+                td_pos = _smax(Td[i], 0.0, 1.0)
+                w_d = td_pos / (td_pos + Tb[i] + 1.0)                      # drive (inboard) vs brake (outboard)
+                Jx.append(fxl * (w_d * self.tan_squat + (1 - w_d) * self.tan_lift))
+
+        # ---- aero
+        zf_ax = zh + self.a_s * th
+        zr_ax = zh - self.b_s * th
+        D, Fya, Mza, Mxa, Mcg, Dz, Fa = aero_from_fit(self.aero_fit, self.veh.aero_model.rho, u, v, r,
+                                                      zf_ax, zr_ax, ph, sm.speed)
+        rc_f = 0.5 * (rc[0] + rc[1])
+        rc_r = 0.5 * (rc[2] + rc[3])
+        h_ra = rc_f + (rc_r - rc_f) * self.a_s / self.L
+
+        # ---- equations of motion
+        # road slope: gravity along (gx) and across (gy) the road moves the car, and only gz presses it
+        # on the road. ax_a, ay_a are the specific force (acceleration less gravity): what the unsprung
+        # masses and the links carry
+        du = (Fxb - D) / self.m + v * r + gx
+        dv = (Fyb + Fya) / self.m - us * r + gy
+        dr = (Mz + Mza) / self.Iz
+        F_vert = [F_up[i] + Jy[i] + Jx[i] for i in range(4)]
+        zdd = (self.ms * gz + Fa - sum(F_vert)) / self.ms
+        thdd = (Mcg - (Dz - D * self.hs) - sum(Fx_link) * self.hs
+                - sum(self.pos_s[i][0] * F_vert[i] for i in range(4))) / self.Iy
+        phdd = (sum(Fy_link[i] * (self.hs - rc[i]) for i in range(4))
+                + sum(self.pos_s[i][1] * (F_up[i] + Jx[i]) for i in range(4))
+                + self.ms * gz * (self.hs - h_ra) * ph
+                + Mxa + Fya * (self.hs - h_ra)) / self.Ix
+        zudd = [(self.mu[i] * gz + F_up[i] + Jy[i] + Jx[i] - Fz_defl[i]) / self.mu[i] for i in range(4)]
+        sdot = (u * ca.cos(xi) - v * ca.sin(xi)) / (1 - n * kc)
+        dn = u * ca.sin(xi) + v * ca.cos(xi)
+        dxi = r - kc * sdot
+        xdot = ca.vertcat(dn, dxi, du, dv, dr, zd, zdd, thd, thdd, phd, phdd, *zud, *zudd, *d_ux, *d_uy, *d_om)
+        g = ca.vertcat(ax_a - (du - v * r - gx), ay_a - (dv + us * r - gy))
+        out = {"Fz": ca.vertcat(*Fz), "travel": ca.vertcat(*trav), "F_susp": ca.vertcat(*F_up),
+               "rc_height": ca.vertcat(*rc), "camber": ca.vertcat(*cam), "toe": ca.vertcat(*toe),
+               **{k: ca.vertcat(*v_) for k, v_ in ch_out.items()},
+               "s_dot": sdot, "downforce": Fa, "drag": D, "ax": du - v * r, "ay": dv + us * r,
+               "omega_axle": w_axle, "T_drive": T_ax, "T_drive_max": T_hi, "T_drive_min": T_lo,
+               "I_driveline": I_dl, "P_source": P_src}
+        return xdot, g, out
+
+
+# =========================================================================== time simulation
+def make_stepper(model, dt=0.01, kappa=0.0):
+    """CasADi IDAS integrator over one step dt with the inputs held: call
+    ``step(x0=x, z0=z, p=u)`` -> dict with ``xf``, ``zf``. Stiff-safe (BDF)."""
+    x = ca.SX.sym("x", model.nx)
+    z = ca.SX.sym("z", model.nz)
+    p = ca.SX.sym("p", model.nu)
+    xd, g = model.f_time(x, p, z, kappa)
+    return ca.integrator("step", "idas", {"x": x, "z": z, "p": p, "ode": xd, "alg": g}, 0.0, dt,
+                         {"abstol": 1e-6, "reltol": 1e-6})
+
+
+def simulate(model, x0, controller, t_end, dt=0.01, kappa=0.0):
+    """Integrate the corner model in time. ``controller(t, x, ch) -> u`` is called every dt with
+    the current state and the previous step's output channels. Returns (t, X, U, list of channels)."""
+    step = make_stepper(model, dt, kappa)
+    x = np.asarray(x0, float)
+    z = model.solve_algebraic(x, [0.0, 0.0, 0.0], kappa)
+    ch = model.channels(x, [0.0, 0.0, 0.0], z, kappa)
+    ts, xs, us, chs = [], [], [], []
+    for k in range(int(round(t_end / dt))):
+        t = k * dt
+        u = np.asarray(controller(t, x, ch), float)
+        try:
+            r = step(x0=x, z0=z, p=u)
+        except RuntimeError as e:
+            raise RuntimeError(f"integration failed at t = {t:.3f} s (u = {np.round(u, 3).tolist()}, "
+                               f"speed {x[2]:.2f} m/s): {str(e).splitlines()[-1]}") from e
+        x, z = np.asarray(r["xf"]).ravel(), np.asarray(r["zf"]).ravel()
+        ch = model.channels(x, u, z, kappa)
+        ts.append(t + dt); xs.append(x); us.append(u); chs.append(ch)
+    return np.array(ts), np.array(xs), np.array(us), chs

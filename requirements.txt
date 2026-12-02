@@ -1,0 +1,15 @@
+numpy>=1.24
+scipy>=1.11
+pandas>=2.0
+matplotlib>=3.7
+pyyaml>=6.0
+libxrk>=0.13      # AiM .xrk/.xrz reader
+pyarrow>=14       # used by libxrk
+jupyter
+pytest
+numba>=0.58      # fsae_cfd solver kernels
+plotly>=5.0      # fsae_cfd interactive 3D surface pressure
+nbformat         # notebook generators
+casadi>=3.6      # multibody: symbolic chassis + minimum-time optimal control (IPOPT)
+# optional (EV accumulator tools)
+# python-can     # live CAN input

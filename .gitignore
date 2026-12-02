@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# Jupyter
+.ipynb_checkpoints/
+.virtual_documents/
+
+# Results of runs (written by the notebooks and tools; not versioned)
+results/
+IC/designs/suspension/.work/
+
+# Data that stays on the team's machines (this repository is public):
+#   raw TTC tire data (TTC licence: no redistribution), AiM logs, CAD.
+# What IS committed: hard points, dyno, frame tubes, track CSVs / layouts and the fitted .tir.
+**/data/ttc/*
+!**/data/ttc/*.tir
+**/data/logs/**
+!**/data/logs/.gitkeep
+**/data/cad/**
+!**/data/cad/README.md
+*.xrk
+*.xrz
+*.SLDPRT
+*.SLDASM
+*.STL
+*.stl
+**/data/synthetic/
+**/data/**/*.zip
+
+# Backups and office lock files
+*.bak
+*.bak-*
+*backup*.xlsx
+~$*
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

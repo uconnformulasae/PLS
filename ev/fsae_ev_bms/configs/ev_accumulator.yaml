@@ -1,0 +1,108 @@
+# =====================================================================
+#  FSAE EV accumulator - state estimation and run analysis
+#  140s4p 21700 NMC (Molicel P42A class), 7 segments of 20s, ~588 V max, 16.8 Ah.
+#  EVERY value is ASSUMED until replaced by your pack's data:
+#    cells  -> datasheet + fsae_ev_bms.identify (HPPC / C/20 test)
+#    limits -> the CURRENT FSAE rulebook and your cell datasheet
+#  Values may be SI numbers or strings with units ("14 mOhm", "4.2 Ah", "80 kW").
+# =====================================================================
+name: EV_accumulator
+
+pack:
+  series: 140
+  parallel: 4
+  segments: 7                        # 20 groups each: 84 V, ~4.5 MJ (5 x 28 would be 6.3 MJ > 6 MJ)
+  interconnect_resistance: 30 mOhm   # busbars, fuses, contactors, MSD (cleaning step fits it from the data)
+
+cell:
+  chemistry: nmc                     # nmc | lfp (preset OCV + equivalent circuit)
+  capacity_ah: 4.2                   # per physical cell
+  r0: 14 mOhm                        # per physical cell at t_ref
+  r1: 6 mOhm
+  tau1: 5
+  r2: 8 mOhm
+  tau2: 80
+  t_ref: 25
+  v_min: 2.5
+  v_max: 4.2
+
+sensors:
+  cell_voltage_noise: 2 mV           # BMS ADC (LTC681x class)
+  pack_voltage_noise: 0.2 V
+  current_noise: 0.3 A               # IVT-S / shunt class
+  current_offset: 0 A                # from offset_from_window() with the tractive system off
+  current_bias_std: 0.3 A
+  current_bias_walk: 0.001           # A/sqrt(s)
+  voltage_delay: 0                   # s; estimated from the data when clean.align_delay is true
+  current_sign: 1                    # -1 if the logged current is positive on charge
+
+filter:
+  method: iekf                       # iekf | ukf | ekf
+  smoother_iterations: 2
+  thermal_coupling: true
+
+thermal:
+  ambient: 25                        # degC starting guess; the air/coolant temperature is estimated
+  cell_mass: 0.068                   # kg per cell
+  cell_cp: 1000                      # J/(kg K)
+  r_core_surface: 2.0                # K/W per cell
+  r_surface_ambient: 15.0            # K/W per cell (air cooled; much lower with a cold plate)
+  neighbour_conductance: 0.05        # W/K between adjacent groups
+  sensor_cells: null                 # 1-based group of each thermistor in log order; null = spread evenly
+  sensor_noise: 0.5                  # K
+  gradient_uncertainty: 0.25         # relative uncertainty of the core-to-can gradient
+
+limits:                              # CHECK AGAINST THE CURRENT RULEBOOK AND DATASHEET
+  max_power: 80 kW
+  power_window: 100 ms
+  power_avg_window: 500 ms
+  max_pack_voltage: 600 V
+  max_segment_voltage: 120 V
+  max_segment_energy: 6 MJ
+  cell_t_max: 60                     # degC
+  cell_t_derate: 50                  # degC
+  cell_t_min_charge: 0               # degC
+  min_temp_monitor_fraction: 0.2
+  i_dis_cont: 30 A                   # per physical cell
+  i_dis_peak: 45 A
+  i_chg_peak: 8.4 A
+
+clean:
+  cell_v_range: [1.5, 4.6]
+  temp_range: [-30, 110]
+  current_range: [-1000, 1000]
+  hampel_window: 11
+  hampel_sigma: 6
+  stuck_window: 20                   # s
+  max_gap: 1.0                       # s
+  align_delay: true
+  max_delay: 0.3                     # s
+
+sop:
+  horizons: [2, 10, 30]              # s
+  soc_sigma_margin: 2
+  voltage_margin: 20 mV
+
+balance:
+  balance_current: 0.15 A            # per group
+  min_delta_soc: 0.002
+
+report:
+  lap_times: null                    # [[t_start, t_end], ...] when no lap channel is logged
+  track_length: null                 # m per lap (for Wh/km when speed is not logged)
+
+channels:                            # raw names in your logger / CSV; "re:" = regex, group 1 = 1-based index
+  pack_current: "re:^(?:pack[ _]?(?:i|current)|ivt[ _]?i|hv[ _]?current)$"
+  pack_voltage: "re:^(?:pack[ _]?v(?:olt(?:age)?)?|ivt[ _]?u1|hv[ _]?voltage)$"
+  cell_voltage: "re:^cell[ _]?v(?:olt(?:age)?)?[ _]?(\\d+)$"
+  cell_temp: "re:^(?:cell[ _]?)?t(?:emp)?[ _]?(\\d+)$"
+  inverter_current: null             # inverter DC current, cross-checks the pack sensor
+  speed: null                        # vehicle speed channel (km/h or m/s), for Wh/km
+  lap_marker: null                   # lap counter / beacon channel
+
+# CAN map for the live tools (fsae_ev_bms.live.CANSource). Replace ids / bits from your DBC.
+can_signals:
+  - {id: 0x521, start: 16, length: 32, scale: 0.001, signed: true, endian: big, kind: current}
+  - {id: 0x522, start: 16, length: 32, scale: 0.001, signed: true, endian: big, kind: pack_voltage}
+  - {id: 0x300, start: 0, length: 16, scale: 0.0001, kind: cell_voltage, count: 3, mux_byte: 7}
+  - {id: 0x340, start: 0, length: 8, scale: 1.0, offset: -40, kind: cell_temp, count: 7, mux_byte: 7}

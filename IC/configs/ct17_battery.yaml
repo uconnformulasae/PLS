@@ -1,0 +1,63 @@
+# =====================================================================
+#  UConn FSAE CT17 (CT-17IC) - low-voltage battery, state estimation
+#  4-cell LiFePO4 starter/LV battery (12.8 V nominal), Syvecs S8 logs S8_vbat.
+#  Source tags:  LOG = from the 2026 Michigan logs      PT<n> = powertrain binder page
+#                ASSUMED = generic value, replace from a bench test (fsae_batt.identify)
+#  Values may be SI numbers or strings with units ("6 mOhm", "4.6 Ah", "20 mV").
+#  The car logs NO battery current: current comes from the electrical model
+#  (fsae_pt, rpm -> alternator, loads). Fit a Hall sensor on the battery lead
+#  (e.g. LEM DHAB or an Isabellenhuette IVT shunt on CAN) for real accuracy.
+# =====================================================================
+name: CT17_LV_battery
+
+pack:
+  series: 4                         # LiFePO4 12.8 V nominal
+  parallel: 1
+  interconnect_resistance: 4 mOhm   # ASSUMED  battery leads + kill switch + fuse to the ECU's sense point
+
+cell:
+  chemistry: lfp                    # preset OCV curve + ECM (fsae_batt/chemistry.py)
+  capacity_ah: 4.6                  # ASSUMED  (fsae_pt electrical.battery_capacity_ah)
+  r0: 6 mOhm                        # ASSUMED  per cell; cranking dip 13.1 -> 9.1 V (LOG) supports 5-8 mOhm
+  r1: 3 mOhm                        # ASSUMED
+  tau1: 8                           # ASSUMED  s
+  r2: 4 mOhm                        # ASSUMED
+  tau2: 120                         # ASSUMED  s
+  t_ref: 25
+  v_min: 2.5
+  v_max: 3.65
+  t_max: 60
+
+sensors:
+  pack_voltage_noise: 15 mV         # LOG      S8_vbat 1 mV resolution, ~10 mV ripple from the regulator
+  current_noise: 3 A                # only used with a current sensor
+  current_offset: 0 A
+  current_bias_std: 1 A
+  current_bias_walk: 0.01           # A/sqrt(s)
+  voltage_delay: 0
+
+filter:
+  method: iekf                      # iekf (default) | ukf | ekf
+  smoother_iterations: 2
+  gate_probability: 0.9999
+
+channels:
+  pack_voltage: S8_vbat             # LOG  Syvecs battery voltage, 11 Hz
+  pack_current: null                # not logged on CT17 -> current_model below
+  rpm: S8_RPM                       # LOG  100 Hz
+  cell_voltage: null
+  cell_temp: null
+  pack_temp: null
+
+current_model:                      # battery current = loads - alternator (fsae_pt.electrical)
+  enabled: true
+  noise: 3 A                        # 1-sigma per sample, model error
+  bias_walk: 0.3                    # A/sqrt(s), slow model error absorbed by the offset state
+  charge_voltage: 14.2 V            # ASSUMED  regulator set point
+  charge_resistance: 0.05           # ASSUMED  ohm, regulator + wiring
+
+thermal:
+  ambient: 25                       # ASSUMED  degC (no battery temperature logged)
+  cell_mass: 0.08                   # ASSUMED  kg per cell
+  cell_cp: 1000
+  h_area: 0.08

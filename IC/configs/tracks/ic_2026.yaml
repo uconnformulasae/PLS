@@ -1,0 +1,27 @@
+# Track set: CT-17 IC car, FSAE Michigan 2026.
+# Every notebook reads this through  TRACK_SET = "ic_2026"  (see configs/tracks/README.md).
+name: ic_2026
+description: FSAE Michigan 2026 event tracks for the IC car (team-surveyed .csv files)
+folder: data/tracks/ic_tracks2026          # relative to the project root
+
+events:                                     # file per event, relative to `folder` (or to the project root)
+  acceleration: acceleration_2026.csv       # the acceleration run itself uses events.accel_length (75 m)
+  skidpad: skidpad_fsae_rules.csv           # plotted; the skidpad is simulated on the rules circle
+  autocross: autocross_2026.csv
+  endurance: endurance_2026_full_site.csv   # alternative: endurance_2026_backstretch.csv
+  brake_test: brake_test_runup_2026.csv     # tire notebook: run-up before the brake test
+
+lap_whole_folder: true                      # also lap every other .csv in `folder` (2024 autocross, full-site endurance)
+extra: []                                   # more tracks to lap, from the project root (.csv, or a logged .xrk run)
+
+images:                                     # layout images shown in the vehicle-dynamics notebook
+  - data/tracks/trackpdfs
+
+notes:                                      # file stem -> description (track table)
+  acceleration_2026: 2026 acceleration straight (with run-off)
+  skidpad_fsae_rules: skidpad figure-eight to the FSAE rules (right and left laps)
+  autocross_2026: 2026 Michigan autocross
+  autocross_2024: 2024 autocross (comparison layout)
+  endurance_2026_backstretch: 2026 endurance lap, back-stretch layout (alternative)
+  endurance_2026_full_site: 2026 endurance, full-site layout (used for endurance)
+  brake_test_runup_2026: brake test run-up straight

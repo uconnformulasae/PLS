@@ -1,0 +1,17 @@
+# Track set: CT-17EV.
+# PLACEHOLDER: data/tracks/ev_tracks2026/ is still empty, so this set points at the IC car's
+# Michigan 2026 files. When the EV event tracks are surveyed, put the .csv files in
+# data/tracks/ev_tracks2026/ and change `folder` and the file names below.
+# (Same format as configs/tracks/ic_2026.yaml - see configs/tracks/README.md.)
+name: ev_2026
+description: PLACEHOLDER - IC Michigan 2026 tracks until the EV tracks are in data/tracks/ev_tracks2026
+folder: data/tracks/ic_tracks2026          # relative to the lap-sim project root (fsae_lapsim/)
+
+events:
+  acceleration: acceleration_2026.csv
+  skidpad: skidpad_fsae_rules.csv
+  autocross: autocross_2026.csv
+  endurance: endurance_2026_backstretch.csv
+
+lap_whole_folder: false
+extra: []

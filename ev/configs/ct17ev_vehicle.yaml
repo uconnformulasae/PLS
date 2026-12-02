@@ -1,0 +1,43 @@
+# =====================================================================
+#  UConn FSAE CT-17EV — vehicle configuration (chassis, suspension, tires, aero, brakes)
+#
+#  This file is an OVERLAY on the IC car: every value NOT listed here is
+#  inherited from `base` (configs/ct17_baseline.yaml, the CT-17IC). List only
+#  what is different on the EV. Same keys and units as the IC file
+#  ("240 kg", "11.5 in", "350 lbf/in", ...).
+#
+#  Status of each value (shown in results/<run>/inputs_status.csv):
+#    PLACEHOLDER  = listed here, not yet in `confirmed`  -> an estimate, replace it
+#    confirmed    = listed here AND named in `confirmed` -> a real CT-17EV value
+#    inherited    = not listed here                      -> the CT-17IC value
+#  When you enter a real value, add its dotted key to `confirmed`, e.g.
+#    confirmed: [mass.mass_no_driver, mass.front_weight_fraction]
+# =====================================================================
+name: CT17EV
+base: ../../IC/configs/ct17_baseline.yaml
+
+confirmed: []
+
+mass:
+  mass_no_driver: 240 kg            # PLACEHOLDER  EV with accumulator (IC car: 211.4 kg)
+  front_weight_fraction: 0.47       # PLACEHOLDER  with driver (IC: 0.53)
+  left_weight_fraction: 0.50        # PLACEHOLDER
+  cg_height: 11.5 in                # PLACEHOLDER  (IC: 11 in, physical test)
+
+powertrain:
+  kind: EV
+
+brakes:
+  front_bias: 0.60                  # PLACEHOLDER  hydraulic bias (regen is added on the rear axle, see powertrain file)
+
+events:                             # best times of the EV class for scoring; null = that event is not scored
+  tmin_accel: null                  # MISSING  EV class best time at the competition you simulate
+  tmin_skidpad: null                # MISSING
+  tmin_autocross: null              # MISSING
+  tmin_endurance: null              # MISSING
+
+# Add any other section that differs from the IC car (same keys as configs/ct17_baseline.yaml):
+#   geometry:  wheelbase, track_front, track_rear
+#   tires:     pressures, compound
+#   front: / rear:  springs, ARBs, hardpoint_file (path relative to THIS file), ride_height ...
+#   aero:      calib_ClA, calib_CdA, components (if the EV runs a different package)
