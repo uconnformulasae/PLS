@@ -43,3 +43,7 @@ IC/designs/suspension/.work/
 .DS_Store
 .vscode/
 .idea/
+
+# kept locally, not in the repo
+IC/data/tracks/trackpdfs/
+docs/Multibody Lap Sim Roadmap.xlsx
