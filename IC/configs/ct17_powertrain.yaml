@@ -190,7 +190,7 @@ resistance:                       # used only when the vehicle-dynamics config h
 
 scoring:
   # FSAE efficiency: EF = (Tmin/T) * (CO2min/CO2), per lap. Check against the rules year.
-  co2_min_per_lap: 0.065          # ASSUMED  kg CO2 per lap of the most efficient team
-  t_min_lap: null                 # s; null -> endurance tmin / laps if set
-  ef_min: 0.10                    # ASSUMED  rules: EF of the worst scoring team
-  ef_max: 0.85                    # ASSUMED  rules: best EF at the event
+  co2_min_per_lap: 0.5893         # IC FSAE Michigan 2026 Official (Efficiency Results: min kg CO2 per lap)
+  t_min_lap: null                 # s; null -> endurance tmin / laps if set (= 142.085 s, as on the sheet)
+  ef_min: 0.308                   # IC FSAE Michigan 2026 Official: EF of the worst scoring team
+  ef_max: 0.839                   # IC FSAE Michigan 2026 Official: best EF at the event

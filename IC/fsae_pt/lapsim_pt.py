@@ -399,11 +399,14 @@ def run_events_pt(cfg, pt, tracks=None, events=("acceleration", "skidpad", "auto
     elif "endurance" in events:
         notes.append("endurance: no track (events.endurance_track)")
     pts = {}
+    dnf = end_df is not None and "dnf_lap" in end_df.attrs
     for e, tt in times.items():
         tmin = getattr(ev, f"tmin_{'accel' if e == 'acceleration' else e}")
         if tmin is not None:
-            pts[e] = scoring.points(e, tt, tmin)
-    if end_df is not None:
+            pts[e] = 0.0 if (e == "endurance" and dnf) else scoring.points(e, tt, tmin)
+    if dnf:
+        notes.append("endurance: not finished, so 0 endurance points and no efficiency score (FSAE rules)")
+    if end_df is not None and not dnf:
         sc = pt.scoring
         n = len(end_df)
         t_lap = times["endurance"] / n
@@ -412,7 +415,7 @@ def run_events_pt(cfg, pt, tracks=None, events=("acceleration", "skidpad", "auto
         if t_min_lap:
             ef = efficiency_factor(t_lap, co2_lap, t_min_lap, sc.co2_min_per_lap)
             pts["efficiency"] = efficiency_score(ef, sc.ef_min, sc.ef_max)
-            notes.append(f"efficiency factor {ef:.3f} (scoring constants ASSUMED - check the rules year)")
+            notes.append(f"efficiency factor {ef:.3f} (scoring constants from pt.scoring - check they match the competition)")
     return PTEventResults(times, pts, laps, end_df, tggv, None, veh, T, notes)
 
 

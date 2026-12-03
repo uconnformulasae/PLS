@@ -94,7 +94,7 @@ lv:
 
 strategy:
   power_limit: null                 # kW at the accumulator; null = the rules limit in the accumulator config (80 kW)
-  endurance_power_limit: null       # kW for the endurance only; null = same as power_limit
+  endurance_power_limit: 35 kW      # endurance only (null = same as power_limit). 35 kW: best endurance + efficiency points that still finishes (lapsim_web.endurance_strategy, Michigan 2026 scoring)
   torque_limit: null                # N m driver torque map limit; null = motor peak
   max_speed: null                   # speed limiter
 
@@ -102,8 +102,9 @@ endurance:
   driver_change_s: 180              # tractive system idle at half distance
 
 scoring:
-  # FSAE efficiency: EF = (Tmin/T) * (Emin/E) per lap. ASSUMED constants - check the rules year.
-  energy_min_per_lap: null          # kWh per lap of the most efficient EV team; null = efficiency not scored
-  t_min_lap: null                   # s; null -> events.tmin_endurance / laps
-  ef_min: 0.10
-  ef_max: 0.85
+  # FSAE efficiency: EF = (Tmin/T) * (Emin/E) per lap. Michigan 2026 EV values (Efficiency Results sheet):
+  # min 0.0840 kg CO2 per lap at 0.65 kg CO2/kWh (2.843 kWh / 22 laps), EF range 0.289 - 0.797 -> 0 - 100 pts
+  energy_min_per_lap: 0.1292 kWh    # EV FSAE Michigan 2026 Official: most efficient team's energy per lap
+  t_min_lap: null                   # s; null -> events.tmin_endurance / laps (= 59.649 s, as on the sheet)
+  ef_min: 0.289                     # EV FSAE Michigan 2026 Official
+  ef_max: 0.797                     # EV FSAE Michigan 2026 Official

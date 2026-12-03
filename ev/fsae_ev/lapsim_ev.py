@@ -315,17 +315,20 @@ def run_events_ev(cfg, evc, bcfg, tracks=None, events=("acceleration", "skidpad"
     elif "endurance" in events:
         notes.append("endurance: no track (events.endurance_track)")
     pts = {}
+    dnf = end_df is not None and "dnf_lap" in end_df.attrs
     for e, tt in times.items():
         tmin = getattr(ev, f"tmin_{'accel' if e == 'acceleration' else e}")
         if tmin is not None:
-            pts[e] = scoring.points(e, tt, tmin)
-    if end_df is not None:
+            pts[e] = 0.0 if (e == "endurance" and dnf) else scoring.points(e, tt, tmin)
+    if dnf:
+        notes.append("endurance: not finished, so 0 endurance points and no efficiency score (FSAE rules)")
+    if end_df is not None and not dnf:
         n = len(end_df)
         t_min_lap = evc.scoring.t_min_lap or (ev.tmin_endurance / n if ev.tmin_endurance else None)
         ef, p = efficiency(evc, 3.6e6 * float(end_df["energy_kWh"].sum()) / n, times["endurance"] / n, t_min_lap)
         if ef is not None:
             pts["efficiency"] = p
-            notes.append(f"efficiency factor {ef:.3f} (scoring constants ASSUMED - check the rules year)")
+            notes.append(f"efficiency factor {ef:.3f} (scoring constants from evc.scoring - check they match the competition)")
     return EVEventResults(times, pts, laps, end_df, tggv, veh, T, notes)
 
 

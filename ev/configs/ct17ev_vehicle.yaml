@@ -31,10 +31,10 @@ brakes:
   front_bias: 0.60                  # PLACEHOLDER  hydraulic bias (regen is added on the rear axle, see powertrain file)
 
 events:                             # best times of the EV class for scoring; null = that event is not scored
-  tmin_accel: null                  # MISSING  EV class best time at the competition you simulate
-  tmin_skidpad: null                # MISSING
-  tmin_autocross: null              # MISSING
-  tmin_endurance: null              # MISSING
+  tmin_accel: 3.697 s               # EV FSAE Michigan 2026 Official (Formula SAE Electric 2026 results, Minimum Time)
+  tmin_skidpad: 4.782 s             # EV FSAE Michigan 2026 Official
+  tmin_autocross: 43.937 s          # EV FSAE Michigan 2026 Official
+  tmin_endurance: 1312.281 s        # EV FSAE Michigan 2026 Official (22 laps, penalties included)
 
 # Add any other section that differs from the IC car (same keys as configs/ct17_baseline.yaml):
 #   geometry:  wheelbase, track_front, track_rear

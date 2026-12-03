@@ -1159,7 +1159,7 @@ def _influence(xm, ym, th, x, y, th_j, self_term):
     return k * (sn * F + cs * B), k * (sn * B - cs * F), k * (cs * F - sn * B), k * (sn * F + cs * B)
 
 
-def _panel_multi(bodies, ground=None):
+def _panel_multi(bodies, ground=None, field=None):
     """Hess-Smith panel method for several closed sections in a uniform flow along +x (speed 1): sources on every
     panel, one vortex strength per section, a Kutta condition at every trailing edge. ``ground`` = height of a flat
     ground (the flow's mirror image below it makes the ground a streamline, as a road moving with the air does).
@@ -1210,6 +1210,19 @@ def _panel_multi(bodies, ground=None):
     for b in range(M):
         k = own == b
         out.append({"fx": float((cp[k] * dy[k]).sum()), "fz": float(-(cp[k] * dx[k]).sum()), "x": xm[k], "z": ym[k], "cp": cp[k]})
+    if field is not None:                                                # velocity (u, w) at field points, freestream 1 along +x
+        fx, fz = (np.asarray(a, float).ravel() for a in field)
+        z0 = np.zeros_like(fx)
+        u, w = np.ones_like(fx), np.zeros_like(fx)
+        for b, (x, y) in enumerate(zip(xs, ys)):
+            k = own == b
+            imgs = [(y, 1.0)] + ([(2 * ground - y, -1.0)] if ground is not None else [])
+            for yy, sv in imgs:
+                thj = np.arctan2(np.diff(yy), np.diff(x))
+                an, at, vn, vt = _influence(fx, fz, z0, x, yy, thj, False)
+                u += at @ q[k] + sv * gam[b] * vt.sum(1)
+                w += an @ q[k] + sv * gam[b] * vn.sum(1)
+        return out, (u, w)
     return out
 
 
@@ -1753,3 +1766,374 @@ def topology(car, overrides=None, part="rocker", axle="front", volfrac=0.3, thic
                                  for e in TOPOLOGY_EVENTS}}
     out["solve_s"] = _num(time.time() - t_start, 3)
     return out
+
+
+# --------------------------------------------------------------------------- tires: deformation, slip, temperature
+TIRE_LAP_CH = ("Fz", "Fx", "Fy", "util", "kappa", "alpha_deg", "dz_mm", "R_loaded_mm", "patch_len_mm", "contact_kPa",
+               "carcass_x_mm", "carcass_y_mm", "tread_mm", "slide_pct", "T_surf", "T_carc", "p_kPa", "grip_T")
+TIRE_BRAKE_CH = ("Fz", "Fx", "kappa", "T_brake", "wheel_v", "dz_mm", "patch_len_mm", "carcass_x_mm", "tread_mm", "slide_pct",
+                 "T_surf", "grip_T")
+WHEELS4 = ("fo", "fi", "ro", "ri")
+
+
+def tire_dynamics(car, overrides=None, event="autocross", brake_kph=100.0, ideal_abs=False):
+    """fsae_vd.tire_dynamic: what the tires do while they make the lap's forces (deflection, patch, carcass and
+    tread deformation, sliding, surface / carcass temperature, hot pressure) along one event, and a straight-line
+    stop from ``brake_kph`` with wheel spin and lock-up. Parameters come from cfg.tire_dynamics (many ASSUMED)."""
+    from fsae_vd import tire_dynamic as TD
+    t_start = time.time()
+    car = car.lower()
+    objs = _load(car, overrides)
+    res = _run_events(car, objs, (event,))
+    veh = res.vehicle
+    df = TD.lap_tire_channels(veh, res.laps[event])
+    idx = _pick(len(df), 400)
+    lap = {"s": _j(df["s"].to_numpy()[idx]), "t": _j(df["t"].to_numpy()[idx]), "v": _j(df["v"].to_numpy()[idx])}
+    for c in TIRE_LAP_CH:
+        lap[c] = {k: _j(df[f"{c}_{k}"].to_numpy()[idx]) for k in WHEELS4 if f"{c}_{k}" in df}
+    peaks = {c: {k: _num(float(np.nanmax(np.abs(df[f"{c}_{k}"])))) for k in WHEELS4 if f"{c}_{k}" in df}
+             for c in TIRE_LAP_CH}
+    _progress("Tires: braking from %.0f km/h…" % brake_kph)
+    br = TD.simulate_braking(veh, brake_kph / 3.6, ideal_abs=bool(ideal_abs), dt=1e-3, record_every=4)
+    b = br.df
+    bi = _pick(len(b), 500)
+    stop = {"t": _j(b["t"].to_numpy()[bi]), "v": _j(b["v"].to_numpy()[bi] * 3.6), "ax_g": _j(b["ax_g"].to_numpy()[bi]),
+            "p_f_bar": _j(b["p_f_bar"].to_numpy()[bi])}
+    for c in TIRE_BRAKE_CH:
+        stop[c] = {k: _j(b[f"{c}_{k}"].to_numpy()[bi] * (3.6 if c == "wheel_v" else 1)) for k in WHEELS4 if f"{c}_{k}" in b}
+    td = getattr(veh.cfg, "tire_dynamics", None)
+    params = {}
+    if td is not None:
+        for f in dc.fields(td) if dc.is_dataclass(td) else []:
+            v = getattr(td, f.name)
+            if isinstance(v, (int, float, str, bool)):
+                params[f.name] = _j(v)
+    return {"car": car, "event": event, "time_s": _num(res.times.get(event), 6), "lap": lap, "peaks": peaks,
+            "notes": [str(n) for n in df.attrs.get("notes", [])] + [str(n) for n in br.notes],
+            "braking": {"trace": stop, "summary": _j(br.summary)}, "params": params,
+            "solve_s": _num(time.time() - t_start, 3)}
+
+
+# --------------------------------------------------------------------------- suspension: link loads and tube checks
+def suspension_loads(car, overrides=None, events=("acceleration", "skidpad", "autocross"), load_factor=1.5):
+    """fsae_susp: forces in the six links of each corner (statics: four A-arm legs, tie rod, pull/push rod) along the
+    simulated events, and each tube's yield and Euler-buckling safety factor under the peak x ``load_factor``.
+    Quasi-static lap loads only (no kerbs or bumps); A-arm / tie-rod tube sizes are ASSUMED until measured."""
+    import fsae_susp as FS
+    from fsae_susp import loads as SL
+    t_start = time.time()
+    car = car.lower()
+    objs = _load(car, overrides)
+    res = _run_events(car, objs, tuple(events))
+    veh = res.vehicle
+    design = FS.SuspensionDesign.from_config(objs["vehicle"])
+    infl = {x: SL.Influence(design.axle(x).corner()) for x in ("front", "rear")}
+    peaks = SL.peak_link_loads(veh, res.laps, infl, tuple(events))
+    chk = SL.member_check(design, peaks, load_factor=float(load_factor))
+    trace = {}
+    if "autocross" in res.laps:
+        ll = SL.lap_link_loads(veh, res.laps["autocross"], infl)
+        s = np.asarray(res.laps["autocross"].s, float)
+        idx = _pick(len(s), 600)
+        trace = {"s": _j(s[idx]), "links": SL.LINK_NAMES + ["damper"],
+                 "wheels": {k: [_j(T[idx, j]) for j in range(T.shape[1])] for k, T in ll.items()}}
+    return {"car": car, "load_factor": float(load_factor), "events": list(events),
+            "peaks": _table(peaks.reset_index(), index=False), "check": _table(chk.reset_index(), index=False),
+            "autocross": trace, "solve_s": _num(time.time() - t_start, 3)}
+
+
+# --------------------------------------------------------------------------- which inputs move lap time
+def lap_effect():
+    """fsae_compare/lap_effect.csv: every input of the subsystem-compare catalog, whether changing it moves the
+    lap (checked by web/export_input_effects.py / the compare notebooks) and the largest change it caused."""
+    f = IC / "fsae_compare" / "lap_effect.csv"
+    df = pd.read_csv(f)
+    df["site_key"] = df["key"].str.replace(r"^vd\.", "vehicle:", regex=True).str.replace(r"^pt\.", "pt:", regex=True)
+    return {"rows": _table(df, index=False)}
+
+
+# --------------------------------------------------------------------------- EV endurance strategy
+def endurance_strategy(overrides=None, limits_kW=(80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20)):
+    """fsae_ev.energy_sweep with the efficiency score added: endurance at each accumulator power limit, and the limit
+    that scores the most endurance + efficiency points while finishing above the SOC reserve. That limit goes in
+    ev:strategy.endurance_power_limit [W]."""
+    import fsae_ev as ev
+    from fsae_ev.lapsim_ev import efficiency
+    t_start = time.time()
+    objs = _load("ev", overrides)
+    cfg, evc, bcfg = objs["vehicle"], objs["ev"], objs["pack"]
+    veh = ev.EVVehicle(cfg, evc, bcfg)
+    tggv = veh.traction_ggv()
+    tracks = ev.make_tracks(cfg, cfg.sim.ds)
+    if "endurance" not in tracks:
+        raise ValueError("no endurance track (events.endurance_track)")
+    _progress("Endurance strategy: driving the endurance at %d power limits…" % len(limits_kW))
+    df = ev.energy_sweep(veh, tggv, tracks["endurance"], tuple(limits_kW), cfg.events.endurance_distance, cfg.events.tmin_endurance)
+    n = max(1, int(round(cfg.events.endurance_distance / tracks["endurance"].length)))
+    eff = []
+    for p, r in df.iterrows():
+        if not r["finishes"]:
+            eff.append(np.nan)
+            continue
+        t_min_lap = evc.scoring.t_min_lap or (cfg.events.tmin_endurance / n if cfg.events.tmin_endurance else None)
+        _, pts = efficiency(evc, 3.6e6 * r["energy_kWh"] / n, r["time_s"] / n, t_min_lap)
+        eff.append(np.nan if pts is None else pts)
+    df["efficiency_points"] = eff
+    df["endurance_plus_efficiency"] = df["points"].fillna(0) + df["efficiency_points"].fillna(0)
+    ok = df[df["above_reserve"]]
+    best = None
+    if len(ok):
+        k = ok["endurance_plus_efficiency"].idxmax()
+        best = {"power_limit_kW": _num(k), "time_s": _num(ok.loc[k, "time_s"], 6), "points": _num(ok.loc[k, "points"]),
+                "efficiency_points": _num(ok.loc[k, "efficiency_points"]), "energy_kWh": _num(ok.loc[k, "energy_kWh"]),
+                "key": "ev:strategy.endurance_power_limit", "value_W": float(k) * 1e3}
+    return {"laps": n, "table": _table(df), "best": best, "current_W": _num(veh.ep.power_limit(endurance=True)),
+            "solve_s": _num(time.time() - t_start, 3)}
+
+
+# --------------------------------------------------------------------------- whole-car optimisation (design space)
+PSI, INCH_M, LBF_IN = 6894.757, 0.0254, 175.1268
+# What the team can actually choose, by subsystem. Measured properties (tire grip, engine VE, drag coefficients, mass)
+# are left out: an optimiser only learns "more is better" from them. Bounds are absolute (SI) or a share of the
+# current value ("rel"); "options" are the settings the car has; "int" rounds to whole teeth.
+DESIGN_SPACE = [
+    # set-up: what changes at the track
+    ("Set-up", "vehicle:front.spring_rate", "Front spring rate", {"options_from": "adjustability.spring_rates"}),
+    ("Set-up", "vehicle:rear.spring_rate", "Rear spring rate", {"options_from": "adjustability.spring_rates"}),
+    ("Set-up", "vehicle:front.arb_blade_length", "Front anti-roll bar blade", {"rel": 0.3}),
+    ("Set-up", "vehicle:rear.arb_blade_length", "Rear anti-roll bar blade", {"rel": 0.3}),
+    ("Set-up", "vehicle:front.static_camber_deg", "Front static camber", {"lo": -3.5, "hi": 0.0}),
+    ("Set-up", "vehicle:rear.static_camber_deg", "Rear static camber", {"lo": -3.5, "hi": 0.0}),
+    ("Set-up", "vehicle:tires.pressure_front", "Front tire pressure", {"lo": 8 * PSI, "hi": 14 * PSI}),
+    ("Set-up", "vehicle:tires.pressure_rear", "Rear tire pressure", {"lo": 8 * PSI, "hi": 14 * PSI}),
+    ("Set-up", "vehicle:brakes.front_bias", "Brake bias (front share)", {"lo": 0.50, "hi": 0.75}),
+    ("Set-up", "vehicle:steering.ackermann_fraction", "Ackermann", {"lo": 0.0, "hi": 1.0}),
+    # layout: the next car's package
+    ("Layout", "vehicle:geometry.wheelbase", "Wheelbase", {"lo": 1.525, "hi": 1.70}),          # FSAE minimum 1525 mm
+    ("Layout", "vehicle:geometry.track_front", "Front track", {"rel": 0.08}),
+    ("Layout", "vehicle:geometry.track_rear", "Rear track", {"rel": 0.08}),
+    ("Layout", "vehicle:mass.front_weight_fraction", "Front weight share", {"lo": 0.42, "hi": 0.58}),
+    # aero package placement
+    ("Aero", "vehicle:aero.components.front_wing.x_from_front_axle", "Front wing fore-aft", {"rel": 0.25}),
+    ("Aero", "vehicle:aero.components.front_wing.ground_clearance", "Front wing ground clearance", {"rel": 0.25}),
+    ("Aero", "vehicle:aero.components.rear_wing.x_from_front_axle", "Rear wing fore-aft", {"rel": 0.15}),
+    ("Aero", "vehicle:aero.components.rear_wing.z", "Rear wing height", {"rel": 0.25}),
+    # IC powertrain
+    ("Powertrain", "pt:final_drive.front_sprocket", "Front sprocket", {"lo": 10, "hi": 14, "int": True}),
+    ("Powertrain", "pt:final_drive.rear_sprocket", "Rear sprocket", {"lo": 28, "hi": 44, "int": True}),
+    ("Powertrain", "pt:engine.launch_rpm", "Launch rpm", {"lo": 8000, "hi": 13000}),
+    ("Powertrain", "pt:engine.intake_runner_length", "Intake runner length", {"rel": 0.3}),
+    ("Powertrain", "pt:engine.exhaust_primary_length", "Exhaust primary length", {"rel": 0.3}),
+    ("Powertrain", "pt:differential.preload", "Differential preload", {"options_from": "pt:differential.preload_options"}),
+    ("Powertrain", "pt:differential.drive_ramp_deg", "Differential drive ramp", {"lo": 30, "hi": 85}),
+    ("Powertrain", "pt:differential.coast_ramp_deg", "Differential coast ramp", {"lo": 30, "hi": 85}),
+    # EV powertrain
+    ("Powertrain", "ev:drivetrain.front_sprocket", "Front sprocket", {"lo": 10, "hi": 14, "int": True}),
+    ("Powertrain", "ev:drivetrain.rear_sprocket", "Rear sprocket", {"lo": 30, "hi": 50, "int": True}),
+    ("Powertrain", "ev:strategy.endurance_power_limit", "Endurance power limit", {"lo": 20e3, "hi": 80e3}),
+    ("Powertrain", "ev:regen.max_torque", "Regen torque", {"rel": 0.5}),
+    ("Powertrain", "ev:regen.max_power", "Regen power", {"lo": 5e3, "hi": 60e3}),
+    ("Powertrain", "ev:regen.rear_brake_share", "Regen share of rear braking", {"lo": 0.0, "hi": 1.0}),
+    ("Powertrain", "ev:differential.preload", "Differential preload", {"lo": 5, "hi": 60}),
+    ("Powertrain", "ev:differential.drive_ramp_deg", "Differential drive ramp", {"lo": 30, "hi": 85}),
+]
+
+
+def _get(objs, key):
+    obj, path = key.split(":", 1)
+    o = objs["ev" if obj == "ev" else obj]
+    for part in path.split("."):
+        o = o.get(part) if isinstance(o, dict) else getattr(o, part)
+    return o
+
+
+def design_space(car, overrides=None):
+    """The design choices of this car (DESIGN_SPACE entries that exist and have a number), with current value and
+    bounds: [{group, key, label, value, lo, hi, int, options}]."""
+    car = car.lower()
+    objs = _load(car, overrides)
+    out = []
+    for group, key, label, b in DESIGN_SPACE:
+        if key.split(":")[0] not in objs:
+            continue
+        try:
+            v = _get(objs, key)
+        except (AttributeError, KeyError, TypeError):
+            continue
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            continue
+        item = {"group": group, "key": key, "label": label, "value": _num(float(v), 6), "int": bool(b.get("int")), "options": None}
+        if "options_from" in b:
+            src = b["options_from"]
+            try:
+                opts = _get(objs, src) if ":" in src else _get(objs, "vehicle:" + src)
+            except (AttributeError, KeyError, TypeError):
+                opts = None
+            opts = [float(x) for x in (opts or []) if isinstance(x, (int, float))]
+            if len(opts) >= 2:
+                item["options"] = sorted(set(opts + [float(v)]))
+                item["lo"], item["hi"] = min(item["options"]), max(item["options"])
+            else:
+                b = {"rel": 0.3}
+        if item["options"] is None:
+            if "rel" in b:
+                lo, hi = sorted((v * (1 - b["rel"]), v * (1 + b["rel"]))) if v else (-b["rel"], b["rel"])
+            else:
+                lo, hi = b["lo"], b["hi"]
+            item["lo"], item["hi"] = _num(min(lo, v), 6), _num(max(hi, v), 6)
+        out.append(item)
+    return {"car": car, "inputs": out}
+
+
+def _objective(car, base_ov, cand, events, objective):
+    """(value to maximise, result summary) for the car with base_ov + cand."""
+    ov = dict(base_ov or {})
+    ov.update(cand)
+    objs = _load(car, ov)
+    res = _run_events(car, objs, tuple(events))
+    pts = {e: float(res.points[e]) for e in res.points if res.points.get(e) is not None and np.isfinite(res.points[e])}
+    times = {e: float(res.times[e]) for e in res.times}
+    if objective == "points":
+        val = sum(pts.values())
+    else:                                      # "time": the sum of the chosen events' times, lower is better
+        val = -sum(times.get(e, 1e6) for e in events)
+    if any(not np.isfinite(t) for t in times.values()):
+        val = -1e9
+    return val, {"times": times, "points": pts}
+
+
+def _snap(item, x):
+    if item.get("options"):
+        o = np.asarray(item["options"], float)
+        return float(o[np.argmin(np.abs(o - x))])
+    return float(round(x)) if item.get("int") else float(x)
+
+
+def optimise_screen(car, items, overrides=None, events=("acceleration", "skidpad", "autocross"), objective="points"):
+    """One input at a time at the bottom and top of its range (everything else as the car is): how much each can
+    move the objective. items = design_space entries. Returns the base and a row per input."""
+    t_start = time.time()
+    car = car.lower()
+    base, bsum = _objective(car, overrides, {}, events, objective)
+    rows = []
+    for n, it in enumerate(items):
+        _progress(f"Optimisation: screening {it['label']} ({n + 1} of {len(items)})…")
+        r = {"key": it["key"], "label": it["label"], "group": it.get("group"), "value": it["value"]}
+        for side in ("lo", "hi"):
+            x = _snap(it, it[side])
+            try:
+                v, _ = _objective(car, overrides, {it["key"]: x}, events, objective)
+            except Exception as e:  # noqa: BLE001
+                v = np.nan
+                r["error"] = str(e)
+            r[side], r["d_" + side] = x, _num(v - base, 5)
+        ds = [d for d in (r["d_lo"], r["d_hi"]) if d is not None]
+        r["best_gain"] = _num(max(ds), 5) if ds else None
+        r["swing"] = _num(max(ds) - min(ds), 5) if ds else None
+        rows.append(r)
+    return {"base": _num(base, 6), "base_result": _j(bsum), "rows": rows, "objective": objective, "events": list(events),
+            "simulations": 1 + 2 * len(items), "solve_s": _num(time.time() - t_start, 3)}
+
+
+def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad", "autocross"), objective="points",
+                    maxiter=4, popsize=3, seed=1):
+    """Differential evolution over the chosen inputs inside their ranges (whole teeth and the car's settings kept),
+    then the best set re-run. Returns the best values, the before / after and the search history."""
+    from scipy.optimize import differential_evolution
+    t_start = time.time()
+    car = car.lower()
+    cache, hist, n = {}, [], [0]
+    base, bsum = _objective(car, overrides, {}, events, objective)
+
+    def cand(x):
+        return {it["key"]: _snap(it, xi) for it, xi in zip(items, x)}
+
+    def f(x):
+        c = cand(x)
+        k = tuple(sorted(c.items()))
+        if k not in cache:
+            n[0] += 1
+            if n[0] % 3 == 0:
+                _progress(f"Optimisation: {n[0]} simulations, best so far {max([base] + hist):.2f}…")
+            try:
+                cache[k] = _objective(car, overrides, c, events, objective)[0]
+            except Exception:  # noqa: BLE001
+                cache[k] = -1e9
+            hist.append(cache[k])
+        return -cache[k]
+
+    bounds = [(float(it["lo"]), float(it["hi"])) for it in items]
+    x0 = [min(max(float(it["value"]), lo), hi) for it, (lo, hi) in zip(items, bounds)]
+    r = differential_evolution(f, bounds, maxiter=int(maxiter), popsize=int(popsize), seed=int(seed), x0=x0,
+                               polish=False, tol=1e-4, init="sobol" if len(items) > 1 else "latinhypercube")
+    best_c = cand(r.x)
+    best, best_sum = _objective(car, overrides, best_c, events, objective)
+    if best <= base:                               # nothing better found: keep the car as it is
+        best_c, best, best_sum = {}, base, bsum
+    changes = [{"key": it["key"], "label": it["label"], "group": it.get("group"), "from": it["value"],
+                "to": _num(best_c.get(it["key"], it["value"]), 9), "lo": it["lo"], "hi": it["hi"],
+                "at_bound": bool(it["key"] in best_c and (abs(best_c[it["key"]] - it["lo"]) < 1e-9 or abs(best_c[it["key"]] - it["hi"]) < 1e-9))}
+               for it in items]
+    return {"objective": objective, "events": list(events), "base": _num(base, 6), "best": _num(best, 6),
+            "base_result": _j(bsum), "best_result": _j(best_sum), "best_overrides": _j(best_c, 9), "changes": changes,
+            "history": _j(np.maximum.accumulate(np.array(hist)) if hist else []), "simulations": n[0] + 2,
+            "solve_s": _num(time.time() - t_start, 3)}
+
+
+def wing_flow(names=("R1", "R2", "R3", "R4"), speed=15.0, rho=1.12, ground=True, nx=120, nz=70, pad=0.6, polys=None):
+    """The air around a wing stack for the wing story on the site: the stack solved by the panel method (as
+    wing_stack), then the velocity on a grid around it. Speeds are a ratio to the car's speed. Points inside an
+    element are flagged. Also each element's outline and pressure, and the stack's load per metre of span."""
+    st = wing_stack(list(names), speed=speed, rho=rho, ground=ground, polys=polys)
+    P = [np.asarray(q, float) for q in polys] if polys is not None else _stack_polys(list(names))
+    P = [p[np.r_[True, np.hypot(*np.diff(p, axis=0).T) > 1e-9]] for p in P]      # no zero-length panels
+    allp = np.concatenate(P)
+    c = max(float(np.ptp(allp[:, 0])), float(np.ptp(allp[:, 1])))
+    x0, x1 = float(allp[:, 0].min()) - pad * c, float(allp[:, 0].max()) + pad * c
+    z0 = max(0.0, float(allp[:, 1].min()) - 0.5 * pad * c) if ground else float(allp[:, 1].min()) - 0.5 * pad * c
+    z1 = float(allp[:, 1].max()) + 0.5 * pad * c
+    gx, gz = np.meshgrid(np.linspace(x0, x1, int(nx)), np.linspace(z0, z1, int(nz)))
+    px, pz = gx.ravel(), gz.ravel()
+    inside = np.zeros(px.size, bool)
+    for p in P:                                                          # even-odd ray casting
+        a, b = p, np.roll(p, -1, axis=0)
+        cross = ((a[:, 1][None, :] > pz[:, None]) != (b[:, 1][None, :] > pz[:, None])) & \
+                (px[:, None] < (b[:, 0] - a[:, 0])[None, :] * (pz[:, None] - a[:, 1][None, :]) / np.where(b[:, 1] == a[:, 1], 1e-12, (b[:, 1] - a[:, 1]))[None, :] + a[:, 0][None, :])
+        inside ^= (cross.sum(1) % 2).astype(bool)
+    _, (u, w) = _panel_multi(P, 0.0 if ground else None, field=(gx, gz))
+    u[inside], w[inside] = 0.0, 0.0
+    sp = np.hypot(u, w)
+    cp = 1 - sp ** 2
+    return {"x0": x0, "x1": x1, "z0": z0, "z1": z1, "nx": int(nx), "nz": int(nz),
+            "u": _j(u, 4), "w": _j(w, 4), "cp": _j(np.where(inside, 0.0, cp), 4), "inside": [int(v) for v in inside],
+            "elements": [dict({"name": e["name"], "x": e["x"], "z": e["z"], "cl": e["cl"], "downforce_N_per_m": e["downforce_N_per_m"], "min_cp": e["min_cp"],
+                               "cp_x": e["cp_x"], "cp": e["cp"], "panels": int(len(p) - 1)}, **_profile_drag(p, speed, rho)) for e, p in zip(st["elements"], P)],
+            "downforce_N_per_m": st["downforce_N_per_m"], "drag_N_per_m": st["fx_N_per_m"], "speed": speed, "rho": rho, "ground": bool(ground)}
+
+
+def _profile_drag(poly, speed, rho, nu=1.5e-5):
+    """Skin-friction drag of one section per metre of span, which the inviscid panel method leaves out: turbulent
+    flat-plate friction (0.074 Re^-0.2) on the wetted perimeter, times a thickness form factor 1 + 2 t/c + 60 (t/c)^4
+    (Hoerner / Raymer). An estimate for comparing designs, not a measurement."""
+    p = np.asarray(poly, float)
+    te = p[0]
+    le = p[np.argmax(np.linalg.norm(p - te, axis=1))]
+    c = float(np.linalg.norm(le - te))
+    ex = (te - le) / (c or 1.0)
+    ez = np.array([-ex[1], ex[0]])
+    r = p - le
+    xs, zs = r @ ex, r @ ez
+    t = 0.0
+    for x in np.linspace(0.02, 0.98, 49) * c:                            # thickness: widest cut across the chord line
+        k = np.where(np.diff(np.sign(xs - x)) != 0)[0]
+        if len(k) >= 2:
+            zc = [zs[i] + (zs[i + 1] - zs[i]) * (x - xs[i]) / ((xs[i + 1] - xs[i]) or 1e-12) for i in k]
+            t = max(t, max(zc) - min(zc))
+    per = float(np.sum(np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T)))
+    re = speed * c / nu
+    cf = 0.074 * re ** -0.2
+    tc = t / (c or 1.0)
+    ff = 1 + 2 * tc + 60 * tc ** 4
+    return {"chord_mm": _num(1e3 * c), "thickness_pct": _num(100 * tc, 4), "perimeter_mm": _num(1e3 * per), "reynolds": _num(re, 4),
+            "profile_drag_N_per_m": _num(0.5 * rho * speed ** 2 * cf * ff * per, 4)}
+
