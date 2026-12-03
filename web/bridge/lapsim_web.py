@@ -621,13 +621,18 @@ def hardpoints():
 
 
 def _apply_hardpoints(cfg, edits):
-    """edits = {'front': {point name: [x, y, z] in metres}, 'rear': {...}}. The edited export is written next to
-    the temp files and the car config pointed at it, so every model that reads the hard points sees the change."""
+    """edits = {'front': {point name: [x, y, z] in metres}, 'rear': {...}, 'front_right': {...}, 'rear_right': {...}}.
+    'front' / 'rear' are the left corner (mirrored to the right unless the right is given). '<axle>_right' holds the
+    right corner's points that differ from that mirror, with y as on the left (positive outboard). The edited export
+    is written next to the temp files and the car config pointed at it, so every model that reads the hard points sees
+    the change. The vehicle-dynamics models read the left columns (one corner per axle); the right columns carry the
+    asymmetry into the exports."""
     import hashlib
     import tempfile
     for which in ("front", "rear"):
         ed = {k: v for k, v in ((edits or {}).get(which) or {}).items() if v is not None}
-        if not ed:
+        er = {k: v for k, v in ((edits or {}).get(which + "_right") or {}).items() if v is not None}
+        if not ed and not er:
             continue
         src = Path(_hp_file(which))
         out = []
@@ -635,10 +640,14 @@ def _apply_hardpoints(cfg, edits):
             c = ln.split(",")
             name = c[1].strip() if len(c) > 8 else ""
             key = name[:-2] if name.endswith("_L") else name
-            if key in ed:
-                x, y, z = (1e3 * float(v) for v in ed[key])
-                c[2:5] = [f"{x:.4f}", f"{y:.4f}", f"{z:.4f}"]
-                c[6:9] = [f"{x:.4f}", f"{-y:.4f}", f"{z:.4f}"]
+            if key in ed or key in er:
+                if key in ed:
+                    x, y, z = (1e3 * float(v) for v in ed[key])
+                    c[2:5] = [f"{x:.4f}", f"{y:.4f}", f"{z:.4f}"]
+                    c[6:9] = [f"{x:.4f}", f"{-y:.4f}", f"{z:.4f}"]
+                if key in er:
+                    x, y, z = (1e3 * float(v) for v in er[key])
+                    c[6:9] = [f"{x:.4f}", f"{-y:.4f}", f"{z:.4f}"]
                 ln = ",".join(c)
             out.append(ln)
         text = "\n".join(out) + "\n"
@@ -1360,6 +1369,20 @@ def _car_and_runner(car, overrides):
     return objs, ev.EVVehicle(cfg, objs["ev"], objs["pack"]), (lambda c, events: ev.run_events_ev(c, objs["ev"], objs["pack"], events=tuple(events)))
 
 
+def _right_columns(path):
+    """The right-side columns of an OptimumK export: {point name: (x, y, z) mm}, y as in the file (negative)."""
+    out = {}
+    for ln in Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        c = [v.strip() for v in ln.split(",")] + [""] * 9
+        name = c[1][:-2] if c[1].endswith("_L") else c[1]
+        try:
+            out[name] = (float(c[6]), float(c[7]), float(c[8]))
+            float(c[2])
+        except ValueError:
+            out.pop(name, None)
+    return out
+
+
 def export_files(car, overrides=None):
     """Text files for the changed car: {file name: text}.
 
@@ -1383,12 +1406,13 @@ def export_files(car, overrides=None):
             continue
         out[f"hardpoints_{which}_optimumk.csv"] = Path(f).read_text(encoding="utf-8-sig", errors="replace")
         d = hp.load_optimumk_csv(f)
+        right = _right_columns(f)
         tag = "F" if which == "front" else "R"
         for name, p in d["points"].items():
             x, y, z = (1e3 * float(v) for v in p)
-            for side, sy in (("L", 1.0), ("R", -1.0)):
-                rows.append(f"{which}_{name},{HP_NAMES.get(name, name)},{side},{x:.3f},{sy * y:.3f},{z:.3f}")
-                for ax, v in (("X", x), ("Y", sy * y), ("Z", z)):
+            for side, q in (("L", (x, y, z)), ("R", right.get(name, (x, -y, z)))):
+                rows.append(f"{which}_{name},{HP_NAMES.get(name, name)},{side},{q[0]:.3f},{q[1]:.3f},{q[2]:.3f}")
+                for ax, v in zip("XYZ", q):
                     eqs.append(f'"{tag}{side}_{name}_{ax}"= {v:.3f}mm')
     out["hardpoints_xyz.csv"] = "\n".join(rows) + "\n"
     out["solidworks_equations.txt"] = "\n".join(eqs) + "\n"
