@@ -1,0 +1,73 @@
+# The Garage catalog: adding your team
+
+The Garage holds every team's cars on one vehicle model (UConn's CT-17 IC or CT-17 EV model). A car is a **base
+model plus the inputs that differ from it**. That means any car in the catalog can be opened, run on all four events and
+compared with any other.
+
+## Three ways to add a team
+
+1. **In your browser only.** In the Garage, click **New team**, then **Add car**. Fill in the numbers you have; anything
+   left blank keeps the base model's value. Teams and cars made this way stay in that browser (IndexedDB) until you
+   export them.
+2. **Share a pack file.** Click **Export pack** on your team. You get `<team>.lapsim-pack.json`, or a `.zip` if any
+   CAD or other binary files are attached. Anyone can load it with **Import pack**.
+3. **Put it in the shared catalog** so everyone sees it when they open the site:
+   - **Other teams:** open a pull request on `uconnformulasae/PLS`, branch `web/lapsim-site`. It should add
+     `assets/data/catalog/<team-id>.json` (your exported pack) and one line in `assets/data/catalog/index.json`:
+     `{ "id": "<team-id>", "file": "<team-id>.json" }`.
+   - **People with write access** (signed in on the Team page) can click **Publish** instead. It writes the same two
+     files to the repository directly.
+
+   Only text attachments are published (hard points, frame tubes, dyno CSV, `.tir`, YAML). CAD files stay in the
+   `.zip`.
+
+## Pack format (version 1)
+
+```json
+{
+  "format": "lapsim-team-pack",
+  "version": 1,
+  "team": {
+    "id": "esr", "name": "Example State Racing", "school": "Example State University",
+    "location": "City, Country", "site": "https://…", "colors": { "primary": "#1b2a4a", "accent": "#ee6921" }
+  },
+  "cars": [
+    {
+      "id": "esr-25", "name": "ESR-25", "year": 2025,
+      "base": "ic",                      // "ic" or "ev": which vehicle model it runs on
+      "status": "built",                 // built | design | concept
+      "notes": "Where the numbers come from",
+      "overrides": {                     // model inputs that differ from the base, in SI units
+        "vehicle:mass.mass_no_driver": 225,
+        "vehicle:aero.calib_ClA": 2.4
+      },
+      "wings": null,                     // optional: the wing designer's state (Aero page)
+      "events": { "autocross": { "time_s": 47.01, "points": 60.2 } },   // optional: results of a saved run
+      "files": [                         // optional attachments
+        { "name": "front.csv", "kind": "hardpoints", "text": "…" },     // small text files inline
+        { "name": "rear_wing.stl", "kind": "cad", "path": "files/esr/esr-25/rear_wing.stl" }   // zip only
+      ]
+    }
+  ]
+}
+```
+
+- **`overrides`** use the same keys as the site's **All inputs** page and as `site_changes.json` from **Import & export**.
+  For example, the quick-add form writes `vehicle:mass.mass_no_driver`, `vehicle:mass.front_weight_fraction`,
+  `vehicle:mass.cg_height`, `vehicle:geometry.wheelbase`, `vehicle:geometry.track_front` / `track_rear`,
+  `vehicle:tires.tire_radius`, `vehicle:aero.calib_ClA` / `calib_CdA`, and, by base, `pt:intake.restrictor_diameter`,
+  `pt:final_drive.*_sprocket` (IC) or `ev:motor.peak_torque`, `ev:motor.peak_power`, `ev:motor.max_rpm`,
+  `pack:limits.max_power` (EV).
+- **Geometry** goes in as `geom:hardpoints` and `geom:frame`, the same as on the Import & export page. Clicking
+  **Attach** on a car card with an OptimumK hard-point export or a frame-tube CSV converts it into these overrides.
+- **`events`** are written by **Save results** after you open the car and run the simulation. A car with no
+  `events` shows "run it".
+
+## Limits to know
+
+- Every car runs on UConn's vehicle model. A different engine, tire or aero concept counts only as far as these inputs
+  describe it. Dyno sheets, `.tir` files and CAD files are kept with the car but do not change the model yet; Phase 3
+  (the 3-D builder) adds that.
+- The site has no accounts. Local teams live in one browser until exported.
+- Interface ideas for the Garage follow ModVision 3D (<https://modvision3d.com/drive-and-race-your-build>); see the
+  README.

@@ -15,6 +15,7 @@ What it writes (everything under assets/):
     data/ic.json, data/ev.json    baseline inputs + results of each car (shown the moment the page opens)
     data/mb/transient_<car>.json  baseline transient check (Multibody page)
     data/topology_<car>.json      baseline topology optimisation, front rocker (Topology page)
+    data/wingflow.json            air around the rear and front wing stacks, 2-D panel method (Aero → wing story)
     data/meta.json                build time, main's commit, the bundle's file list
 and stamps index.html's scripts and style sheet with ?v=<hash of their contents>.
 
@@ -48,6 +49,8 @@ FROM_LAPSIM = [
     ("IC/fsae_vd", ["*.py"]),
     ("IC/fsae_pt", ["*.py"]),
     ("IC/fsae_frame", ["*.py"]),
+    ("IC/fsae_susp", ["*.py"]),                   # suspension link loads and tube checks
+    ("IC/fsae_compare", ["lap_effect.csv"]),      # which inputs move the lap (read by lapsim_web.lap_effect)
     ("IC/configs", ["ct17_baseline.yaml", "ct17_powertrain.yaml", "ct17_cfd.yaml"]),
     ("IC/configs/tracks", ["*.yaml"]),
     ("IC/data/hardpoints", ["*.csv"]),
@@ -106,6 +109,19 @@ for car in ("ic", "ev"):
     tp = w.topology(car)
     json.dump(tp, open(f"{out}/topology_{car}.json", "w"), allow_nan=False, separators=(",", ":"))
     print(f"  {car} topology: {tp['name']} {tp['summary']['mass_kg']:.3f} kg in {tp['solve_s']} s")
+wf = {"rear": w.wing_flow(("R1", "R2", "R3", "R4"), nx=170, nz=100, pad=0.95), "front": w.wing_flow(("F1", "F2", "F3"), nx=150, nz=70, pad=0.8)}
+sweep = []
+for dz in [-0.07, -0.06, -0.05, -0.04, -0.03, -0.02, -0.01, 0.0, 0.01, 0.02, 0.035, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3]:
+    try:
+        r = w.wing_stack(["F1", "F2", "F3"], dz=dz)
+        sweep.append({"lowest_mm": r["lowest_point_mm"], "N_per_m": r["downforce_N_per_m"]})
+    except ValueError:
+        pass
+wf["front"]["height_sweep"] = sweep
+wf["front"]["free_air_N_per_m"] = w.wing_stack(["F1", "F2", "F3"], ground=False)["downforce_N_per_m"]
+wf["front"]["lowest_mm"] = w.wing_stack(["F1", "F2", "F3"])["lowest_point_mm"]
+json.dump(wf, open(f"{out}/wingflow.json", "w"), allow_nan=False, separators=(",", ":"))
+print(f"  wing flow: rear {wf['rear']['downforce_N_per_m']} N/m, front {wf['front']['downforce_N_per_m']} N/m at 15 m/s (2-D panel method)")
 """
 
 
@@ -122,7 +138,7 @@ def baseline(zip_path: Path, studies=True):
 def stamp_assets():
     """index.html asks for its scripts and style sheet with ?v=<hash of their contents>, so a browser never runs an
     old cached copy of one file against a new copy of another."""
-    names = ["css/app.css"] + [f"js/{n}.js" for n in ("app", "editors", "tunnel", "wings", "workbench", "multibody", "topology", "worker")]
+    names = ["css/app.css", "css/theme.css"] + [f"js/{n}.js" for n in ("app", "editors", "tunnel", "wings", "wingstory", "wingstudio", "workbench", "multibody", "topology", "worker", "catalog", "analyses", "fullcar", "optimizer", "race", "shell")]
     h = hashlib.sha1(b"".join((ASSETS / n).read_bytes() for n in names)).hexdigest()[:10]
     f = SITE / "index.html"
     f.write_text(re.sub(r'(assets/(?:%s))(\?v=\w+)?"' % "|".join(re.escape(n) for n in names), r'\1?v=%s"' % h, f.read_text()))

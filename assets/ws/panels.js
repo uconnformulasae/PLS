@@ -3,6 +3,7 @@
 import { panels } from "./core/layout.js";
 import { el, fmt, pretty, SERIES } from "./ui/dom.js";
 import { setInput } from "./core/store.js";
+import { cornerId, allCorners, pointEdit, cornersCmd, targetsText } from "./geomedit.js";
 import { Viewport3D } from "./views/viewport3d.js";
 import { ChannelGraphs, TrackMap, CursorValues } from "./views/charts.js";
 import { Schematic, cellById } from "./views/schematic.js";
@@ -97,19 +98,17 @@ panels.register({
         const ins = B.schema.inputs.filter((i) => i.group === sel.group && i.section === sel.section && (showAll || !hidden(i) || i.key in ov));
         body.replaceChildren(el("h3", {}, `${GROUP_NAMES[sel.group] || sel.group} › ${pretty(sel.section)}`), ...ins.map(editor));
       } else if (sel.kind === "hardpoint") {
-        const H = B.geometry.hardpoints[sel.axle], base = H.points[sel.name], car = s.car;
-        const all = s.overrides[car]["geom:hardpoints"] || {}, cur = all[sel.axle]?.[sel.name] || base;
-        const put = (i, mm) => {
-          const p = cur.slice(); p[i] = mm / 1000;
-          const next = JSON.parse(JSON.stringify(all)); (next[sel.axle] ||= {})[sel.name] = p;
-          if (p.every((v, k) => Math.abs(v - base[k]) < 1e-9)) { delete next[sel.axle][sel.name]; if (!Object.keys(next[sel.axle]).length) delete next[sel.axle]; }
-          app.store.exec(setInput(car, "geom:hardpoints", Object.keys(next).length ? next : undefined, `Move ${sel.name}`));
+        const H = B.geometry.hardpoints[sel.axle], base = H.points[sel.name], side = sel.side || 1, cid = cornerId(sel.axle, side), Call = allCorners(B.geometry, s.overrides[s.car]);
+        const cur = Call[cid][sel.name];
+        const put = (i, mm) => {          // as on the left (y outboard); the corners in "Apply to" (Geometry panel) follow
+          const p = cur.slice(); p[i] = (i === 1 ? side : 1) * mm / 1000; const ch = pointEdit(Call, cid, sel.name, p, undefined, "off");
+          app.store.exec(cornersCmd(app, ch, `Move ${sel.name} · ${Object.keys(ch).join(", ")}`));
         };
         body.replaceChildren(el("h3", {}, B.geometry.hardpoints.names[sel.name] || sel.name),
-          el("div", { class: "muted small" }, `${sel.axle} axle · ${sel.name} · left side (mirrored to the right)`),
+          el("div", { class: "muted small" }, `${sel.axle} axle · ${sel.name} · ${side > 0 ? "left" : "right"} side · applies to ${targetsText(cid)} (set in the Geometry panel)`),
           ...["x", "y", "z"].map((ax, i) => el("div", { class: "prop" + (Math.abs(cur[i] - base[i]) > 1e-9 ? " changed" : "") },
-            el("label", {}, ax), el("div", { class: "prop-ctl" }, el("input", { type: "number", step: "0.1", value: (cur[i] * 1000).toFixed(2), onchange: (e) => put(i, +e.target.value) }), el("span", { class: "unit" }, "mm")),
-            el("div", { class: "prop-note" }, `CAD ${(base[i] * 1000).toFixed(2)} mm`))),
+            el("label", {}, ax), el("div", { class: "prop-ctl" }, el("input", { type: "number", step: "0.1", value: ((i === 1 ? side : 1) * cur[i] * 1000).toFixed(2), onchange: (e) => put(i, +e.target.value) }), el("span", { class: "unit" }, "mm")),
+            el("div", { class: "prop-note" }, `CAD ${((i === 1 ? side : 1) * base[i] * 1000).toFixed(2)} mm`))),
           el("p", { class: "muted small" }, "Coordinates: x forward, y left, z up; front points from the front axle, rear points in car coordinates. Moved points are orange in the 3-D view and go into the next run."));
       } else if (sel.kind === "cell") {
         const c = cellById(app, sel.id); if (!c) return;

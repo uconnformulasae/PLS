@@ -11,10 +11,11 @@ workspace.html         the engineering workspace (Design / Data / Simulate; see 
 _config.yml            GitHub Pages settings
 docs/website.md        how the site works: build, publishing, every page, pre-computed data
 assets/
-  css/  js/  img/      style sheet, scripts, logo
+  css/  js/  img/      style sheets (app.css = layout, theme.css = look), scripts (shell.js = navigation, Home, Garage, Build, Race), logo
   py/                  the bridge (lapsim_web.py, copied from main's web/bridge), wing sections, the bundle (lapsim.zip)
   ws/                  the workspace's modules and style sheet
-  data/                baseline results, drivers, pre-computed multibody and CFD runs, team designs (team/)
+  data/                baseline results, drivers, pre-computed multibody and CFD runs, team designs (team/),
+                       the Garage catalog (catalog/: one team pack per file, see docs/catalog.md)
 .github/
   build.py             builds assets/py/lapsim.zip and assets/data/ from main
   workflows/build.yml  automatic rebuild from main (see the note below)
@@ -32,3 +33,22 @@ python .github/build.py --lapsim ../PLS-main --serve        # ../PLS-main: a che
 ```
 
 See [docs/website.md](docs/website.md).
+
+## Design and credits
+
+The site is being redesigned in phases (Phase 1: theme, navigation, Home, Build and Race shells; Phase 2: the Garage catalog, where other teams add
+their cars, see [docs/catalog.md](docs/catalog.md); Phase 3: the 3-D builder, `workspace.html#build`, see
+[assets/ws/README.md](assets/ws/README.md); Phase 4: the Analyze menu lists every analysis card by subsystem, with a
+finder and a link to each card, plus dynamic tires, suspension link loads and "which inputs move the lap". See
+[docs/analyses.md](docs/analyses.md) for where each analysis on main lives on the site; Phase 5: the Michigan 2026 scorecard on Full-car sim, which
+scores the run with the official 2026 best times and ranks it in the real field, plus the EV endurance strategy; Phase 6: whole-car optimisation across Garage cars, on Optimize; Phase 7: the Race page, a ghost race of up to four cars on one event; the wing studio on Aero: design sections, angles and mesh, then results, flow and drag; the wing story videos are kept behind ?wingstory).
+
+- **Interface and feature model:** the build → drive/race → compare flow, the car showroom, part picking by subsystem,
+  live specs labelled by where each number comes from, build-vs-baseline comparison and ghost racing follow
+  ModVision 3D's *Drive and race your build*: <https://modvision3d.com/drive-and-race-your-build>. Only the ideas are
+  borrowed; no ModVision code, graphics or branding is used.
+- **Colours and type:** UConn Formula SAE, <https://uconnformulasae.com/> (navy `#000e2f`, orange `#ee6921`,
+  IC `#f97316`, EV `#2dd4bf`; Archivo and Inter). All brand tokens are in `assets/css/theme.css`.
+- **Motion style** (blueprint grid, mono labels, strokes that draw in, callout rings, segmented progress): inspired by
+  Formula Electric Belgium's explainer animations (Instagram `@formulaelectricbelgium`).
+

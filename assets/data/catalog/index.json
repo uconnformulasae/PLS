@@ -1,0 +1,7 @@
+{
+ "format": "lapsim-catalog",
+ "version": 1,
+ "packs": [
+  { "id": "uconn", "file": "uconn.json" }
+ ]
+}

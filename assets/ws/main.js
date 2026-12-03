@@ -16,6 +16,7 @@ import { getJSON, loadCar, loadMultibody, runFromResult, parseCSV } from "./core
 import { Engine } from "./core/engine.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { registerCommands } from "./workspaces.js";
+import { registerBuild } from "./build.js";
 import "./panels.js";
 
 const CARS = { ic: "CT-17 IC", ev: "CT-17 EV" };
@@ -173,6 +174,7 @@ window.lapsimHost = {
 window.addEventListener("DOMContentLoaded", async () => {
   app.engine = new Engine((text, state) => { app.status(text, state); if (state === "err") app.log(text, "err"); });
   registerCommands(app);
+  registerBuild(app);
   commands.setContext(app);
   bindKeys();
   app.shell = new Shell($("#ws"), app);

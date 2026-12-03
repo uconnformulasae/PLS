@@ -63,12 +63,19 @@ export class Viewport3D {
     const axles = {};
     for (const a of ["front", "rear"]) {
       const H = g.hardpoints[a]; if (!H) continue;
-      const pts = {}, x0 = a === "front" ? H.wheel.x_offset : 0;
+      const pts = {}, ptsR = {}, x0 = a === "front" ? H.wheel.x_offset : 0;
       for (const [nm, p] of Object.entries(H.points)) {
-        const q = ov[a]?.[nm] || p;
-        pts[nm] = [q[0] + (a === "front" ? x0 : 0), q[1], q[2]];
+        const q = ov[a]?.[nm] || p, r = ov[a + "_right"]?.[nm] || q;          // the right corner: its own points, else the left's mirror
+        pts[nm] = [q[0] + x0, q[1], q[2]]; ptsR[nm] = [r[0] + x0, r[1], r[2]];
       }
-      axles[a] = { pts, wheel: H.wheel, moved: new Set(Object.keys(ov[a] || {})) };
+      // the wheel follows the track, wheelbase, camber and toe inputs when they are changed
+      const io = app.store.s.overrides[app.store.s.car], w = Object.assign({}, H.wheel);
+      if (io[`vehicle:geometry.track_${a}`] != null) w.half_track = io[`vehicle:geometry.track_${a}`] / 2;
+      if (io[`vehicle:${a}.static_camber_deg`] != null) w.camber_deg = io[`vehicle:${a}.static_camber_deg`];
+      if (io[`vehicle:${a}.static_toe_deg`] != null) w.toe_deg = io[`vehicle:${a}.static_toe_deg`];
+      if (a === "rear" && io["vehicle:geometry.wheelbase"] != null) w.x_offset = -io["vehicle:geometry.wheelbase"];
+      const movedR = new Set([...Object.keys(ov[a] || {}).filter((n) => !ov[a + "_right"]?.[n]), ...Object.keys(ov[a + "_right"] || {}).filter((n) => { const r = ov[a + "_right"][n], b = H.points[n]; return !b || r.some((v, k) => Math.abs(v - b[k]) > 1e-7); })]);
+      axles[a] = { pts, ptsR, wheel: w, moved: new Set(Object.keys(ov[a] || {})), movedR };
     }
     return { axles, links: g.hardpoints.links, names: g.hardpoints.names, frame: g.frame };
   }
@@ -102,7 +109,7 @@ export class Viewport3D {
     // ---- suspension, both sides
     for (const [axle, A] of Object.entries(G.axles)) {
       for (const side of [1, -1]) {
-        const P = (nm) => { const p = A.pts[nm]; return p && [p[0], side * p[1], p[2]]; };
+        const P = (nm) => { const p = (side > 0 ? A.pts : A.ptsR)[nm]; return p && [p[0], side * p[1], p[2]]; };
         for (const [a, b, kind] of G.links) {
           const pa = P(a), pb = P(b); if (!pa || !pb) continue;
           const mat = new THREE.MeshStandardMaterial({ color: LINK_COLORS[kind] || 0x888888, metalness: 0.2, roughness: 0.6 });
@@ -110,7 +117,7 @@ export class Viewport3D {
         }
         for (const nm of Object.keys(A.pts)) {
           const p = P(nm);
-          const moved = A.moved.has(nm);
+          const moved = (side > 0 ? A.moved : A.movedR).has(nm);
           const m = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 12),
             new THREE.MeshStandardMaterial({ color: moved ? 0xeb6834 : 0x1f2937, emissive: 0x000000 }));
           m.position.set(...p);
@@ -141,6 +148,7 @@ export class Viewport3D {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, L, 10), mat);
     m.position.copy(A).addScaledVector(d, 0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    m.userData.ends = [a, b];                                           // for plane isolation (planes.js)
     return m;
   }
 
@@ -217,7 +225,7 @@ export class Viewport3D {
       m.scale.setScalar(on ? 1.6 : 1);
     }
     if (s?.kind === "hardpoint" && this.geo) {
-      const p = this.geo.axles[s.axle]?.pts[s.name];
+      const A = this.geo.axles[s.axle], p = A && ((s.side || 1) > 0 ? A.pts : A.ptsR)[s.name];
       this.hud.textContent = p ? `${this.geo.names[s.name] || s.name} (${s.axle}): x ${(p[0] * 1000).toFixed(1)}, y ${(p[1] * 1000).toFixed(1)}, z ${(p[2] * 1000).toFixed(1)} mm` : "";
     } else if (!this.measure) this.hud.textContent = "";
   }
