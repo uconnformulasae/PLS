@@ -103,6 +103,8 @@ measurements. MISSING / null values stop the models that need them.
 | `adjust.wing_setting` | null | MISSING (null) | name in aero.settings once ClA/CdA per setting are known | 303 |
 | `adjustability.spring_rates` | [150 lbf/in, 200 lbf/in, 250 lbf/in, 300 lbf/in, 350 lbf/in, 400 lbf/in] | CHECK | notes (unit CHECK) | 306 |
 | `adjustability.shim_thicknesses` | [0.02 in, 0.03 in] | CHECK | N (UNIT CHECK) | 309 |
+| `adjustability.shims_installed` | [3, 1] | CHECK | Haley 2026-12-04: 3 x 0.020 in + 1 x 0.030 in at -1.25 deg | 318 |
+| `adjustability.shims_max` | 10 | CHECK | Haley 2026-12-04: about 10 | 320 |
 | `adjustability.tie_rod_range` | null | MISSING | MISSING: [min, max] length change | 311 |
 | `adjustability.tie_rod_step` | null | MISSING | MISSING: how much the tie rod changes per smallest adjustment | 312 |
 | `adjustability.pull_rod_range` | null | MISSING | MISSING: [min, max] length change | 313 |

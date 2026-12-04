@@ -308,7 +308,8 @@ class TireDynamics:
 @dc.dataclass
 class Adjust:
     """Current state of the trackside adjustments (relative to the design / hardpoint file)."""
-    camber_shim_front: float = F(0.0, "added shim thickness at the upper bracket (+ = more positive camber)", "notes", "m")
+    camber_shim_front: float = F(0.0, "change in the shim stack at the upper bracket from the pack fitted at the static "
+                                      "camber (+ = shims added = more positive camber, - = shims taken out)", "notes", "m")
     camber_shim_rear: float = F(0.0, "", "notes", "m")
     tie_rod_front: float = F(0.0, "tie-rod length change (toe)", "notes", "m")
     tie_rod_rear: float = F(0.0, "rear toe-link length change", "notes", "m")
@@ -325,7 +326,11 @@ class Adjustability:
     arb_blades: list = FL(list, "available ARB blade lengths", "B43-45", "m")
     arb_can_disconnect: bool = F(False, "may the ARB be disconnected", "not recorded", "")
     shim_thicknesses: list = FL(list, "individual shim thicknesses", "N: 0.02, 0.03 (in)", "m")
-    camber_shim_range: Optional[list] = F(None, "[min, max] added shim thickness relative to baseline", "MISSING", "m")
+    camber_shim_range: Optional[list] = F(None, "[min, max] change in shim stack relative to baseline (only used when "
+                                                 "shims_installed / shims_max are not recorded)", "MISSING", "m")
+    shims_installed: list = FL(list, "number of shims of each shim_thicknesses size fitted at the static camber",
+                               "Haley 2026-12-04: 3 x 0.020 in + 1 x 0.030 in at -1.25 deg", "")
+    shims_max: Optional[int] = F(None, "most shims the upper bracket takes", "Haley 2026-12-04: about 10", "")
     tie_rod_range: Optional[list] = F(None, "[min, max] tie-rod length change", "MISSING", "m")
     tie_rod_step: Optional[float] = F(None, "tie-rod adjustment step (e.g. thread pitch per turn)", "MISSING", "m")
     pull_rod_range: Optional[list] = F(None, "[min, max] pull-rod length change", "MISSING", "m")

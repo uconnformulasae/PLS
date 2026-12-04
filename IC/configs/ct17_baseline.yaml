@@ -302,8 +302,8 @@ events:
   tmin_endurance: 1420.853 s        # IC FSAE Michigan Official 
 
 adjust:                             # current trackside settings, relative to the hardpoint design
-  camber_shim_front: 0 in           # + thickness = more positive camber (notes)
-  camber_shim_rear: 0 in
+  camber_shim_front: 0 in           # change in the shim stack from the pack fitted at static_camber_deg:
+  camber_shim_rear: 0 in            #   + = shims added (more positive camber), - = shims taken out (notes)
   tie_rod_front: 0 mm               # tie-rod length change (toe)
   tie_rod_rear: 0 mm
   pull_rod_front: 0 mm              # longer = lower (notes)
@@ -315,7 +315,10 @@ adjustability:                      # what the car can be set to (null = not rec
   arb_blades: [1.755 in, 2.42 in, 3.14 in]   # B43-45
   arb_can_disconnect: false         # not recorded
   shim_thicknesses: [0.02 in, 0.03 in] # N (UNIT CHECK)
-  camber_shim_range: [0 in, 0.03 in]   # [min, max] added thickness, e.g. [-0.06 in, 0.06 in]
+  shims_installed: [3, 1]           # shims of each size above fitted at the -1.25 deg static camber.
+                                    #   Haley 2026-12-04: 3 x 0.020 in + 1 x 0.030 in = 0.090 in
+  shims_max: 10                     # Haley 2026-12-04: the bracket takes about 10 shims in all
+  camber_shim_range: null           # derived from the pack above: -0.090 in (all out) to +0.210 in (10 x 0.030 in)
   tie_rod_range: null               # MISSING: [min, max] length change
   tie_rod_step: null                # MISSING: how much the tie rod changes per smallest adjustment
   pull_rod_range: null              # MISSING: [min, max] length change

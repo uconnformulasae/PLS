@@ -54,7 +54,11 @@ def build_space(cfg: CarConfig):
                 feats.append(Feature(f"{nm} ARB blade", f"{nm}.arb_blade_length", blades, "in"))
             else:
                 skipped.append((f"{nm} ARB", "needs hardpoints or arb_motion_ratio"))
-    if a.camber_shim_range and a.shim_thicknesses:
+    if shim_pack_known(a):
+        steps = shim_changes(a)
+        feats += [Feature("front camber shims", "adjust.camber_shim_front", steps, "in"),
+                  Feature("rear camber shims", "adjust.camber_shim_rear", steps, "in")]
+    elif a.camber_shim_range and a.shim_thicknesses:
         steps = _shim_totals(a.shim_thicknesses, *a.camber_shim_range)
         feats += [Feature("front camber shims", "adjust.camber_shim_front", steps, "in"),
                   Feature("rear camber shims", "adjust.camber_shim_rear", steps, "in")]
@@ -94,6 +98,50 @@ def build_space(cfg: CarConfig):
         skipped.append(("tire pressure", "adjustability.pressure_range / pressure_step not recorded"))
     skipped.append(("dampers", "quasi-steady model: damping does not change steady-state lap time"))
     return feats, skipped
+
+
+# ------------------------------------------------------------------ camber shim packs
+def shim_pack_known(a) -> bool:
+    """True when the pack fitted at the static camber and the bracket's limit are recorded."""
+    return bool(a.shim_thicknesses) and len(a.shims_installed or []) == len(a.shim_thicknesses) and bool(a.shims_max)
+
+
+def shim_stack(a, counts) -> float:
+    """Stack thickness [m] of ``counts`` shims of each ``a.shim_thicknesses`` size."""
+    return float(sum(int(n) * float(t) for n, t in zip(counts, a.shim_thicknesses)))
+
+
+def shim_packs(a):
+    """Every pack the upper bracket takes (0 .. shims_max shims in all): [(counts, change in stack thickness [m]
+    from the pack fitted at the static camber)]. A negative change means shims taken out (more negative camber)."""
+    if not shim_pack_known(a):
+        return []
+    base = shim_stack(a, a.shims_installed)
+    out = []
+    for counts in itertools.product(range(int(a.shims_max) + 1), repeat=len(a.shim_thicknesses)):
+        if sum(counts) <= int(a.shims_max):
+            out.append((tuple(counts), round(shim_stack(a, counts) - base, 7)))
+    return out
+
+
+def shim_changes(a):
+    """The distinct stack-thickness changes the bracket can reach, sorted [m]."""
+    return sorted({d for _, d in shim_packs(a)})
+
+
+def shim_change_range(a):
+    """(least, most) change in stack thickness [m]: every shim out, the bracket full of the thickest shims."""
+    ch = shim_changes(a)
+    return (ch[0], ch[-1]) if ch else None
+
+
+def shim_counts_for(a, change):
+    """The pack that gives ``change`` [m] (closest, then fewest shims swapped from the fitted pack), or None."""
+    packs = shim_packs(a)
+    if not packs:
+        return None
+    base = list(a.shims_installed)
+    return min(packs, key=lambda p: (round(abs(p[1] - change), 7), sum(abs(c - b) for c, b in zip(p[0], base))))[0]
 
 
 def _shim_totals(thicknesses, lo, hi, n_max=8):

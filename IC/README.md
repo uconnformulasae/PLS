@@ -210,7 +210,9 @@ to the configured static height.
 
 `adjust.build_space(cfg)` turns `cfg.adjustability` into the settings the car can reach:
 springs (150-400 in 50 steps), ARB blades (1.755 / 2.42 / 3.14 in, optional disconnect), camber
-shims (sums of 0.02 / 0.03 in shims inside the recorded range), toe (tie-rod length range and
+shims (every pack of 0.02 / 0.03 in shims the upper bracket takes: `shims_installed` [3, 1] (3 x 0.020 + 1 x
+0.030 in) are fitted at the -1.25° static camber and `shims_max` is 10, so the stack changes from -0.090 in, every
+shim out, to +0.210 in), toe (tie-rod length range and
 step), ride height (pull-rod range and step) and wing setting (needs ClA/CdA per setting).
 Anything without a recorded range is listed as not optimised. `adjust.optimise_all_events` searches
 each event separately (exhaustive for small spaces, coordinate descent with restarts otherwise),

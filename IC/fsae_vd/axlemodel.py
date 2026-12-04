@@ -57,6 +57,13 @@ class AxleModel:
         adj = cfg.adjust
         self.shim = adj.camber_shim_front if self.front else adj.camber_shim_rear
         self.notes = []
+        from .adjust import shim_change_range
+        rng = shim_change_range(cfg.adjustability)
+        if rng and self.shim and not (rng[0] - 1e-6 <= self.shim <= rng[1] + 1e-6):
+            a = cfg.adjustability
+            self.notes.append(f"{which} camber shim change {self.shim / 0.0254:+.3f} in is outside what the bracket takes "
+                              f"({rng[0] / 0.0254:+.3f} to {rng[1] / 0.0254:+.3f} in: {sum(a.shims_installed)} shims fitted "
+                              f"at the static camber, at most {a.shims_max})")
         self.source = "hardpoints" if ax.hardpoint_file else "config"
         if ax.hardpoint_file:
             d_rod = round(adj.pull_rod_front if self.front else adj.pull_rod_rear, 7)
