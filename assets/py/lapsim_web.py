@@ -2114,10 +2114,11 @@ DESIGN_SPACE = [
     # set-up: what changes at the track
     ("Set-up", "vehicle:front.spring_rate", "Front spring rate", {"options_from": "adjustability.spring_rates"}),
     ("Set-up", "vehicle:rear.spring_rate", "Rear spring rate", {"options_from": "adjustability.spring_rates"}),
+    ("Set-up", "vehicle:adjust.camber_shim_front", "Front camber shims (stack change)", {"options_fn": "shim_changes"}),
+    ("Set-up", "vehicle:adjust.camber_shim_rear", "Rear camber shims (stack change)", {"options_fn": "shim_changes"}),
     ("Set-up", "vehicle:front.arb_blade_length", "Front anti-roll bar blade", {"rel": 0.3}),
     ("Set-up", "vehicle:rear.arb_blade_length", "Rear anti-roll bar blade", {"rel": 0.3}),
-    ("Set-up", "vehicle:front.static_camber_deg", "Front static camber", {"lo": -3.5, "hi": 0.0}),
-    ("Set-up", "vehicle:rear.static_camber_deg", "Rear static camber", {"lo": -3.5, "hi": 0.0}),
+    # static camber is set at the track by the shim stack above (static_camber_deg is the camber with the fitted pack)
     ("Set-up", "vehicle:tires.pressure_front", "Front tire pressure", {"lo": 8 * PSI, "hi": 14 * PSI}),
     ("Set-up", "vehicle:tires.pressure_rear", "Rear tire pressure", {"lo": 8 * PSI, "hi": 14 * PSI}),
     ("Set-up", "vehicle:brakes.front_bias", "Brake bias (front share)", {"lo": 0.50, "hi": 0.75}),
@@ -2177,6 +2178,13 @@ def design_space(car, overrides=None):
         if not isinstance(v, (int, float)) or isinstance(v, bool):
             continue
         item = {"group": group, "key": key, "label": label, "value": _num(float(v), 6), "int": bool(b.get("int")), "options": None}
+        if b.get("options_fn") == "shim_changes":
+            from fsae_vd.adjust import shim_changes
+            opts = shim_changes(objs["vehicle"].adjustability)
+            if len(opts) < 2:
+                continue
+            item["options"] = sorted(set(_num(x, 7) for x in opts + [float(v)]))
+            item["lo"], item["hi"] = min(item["options"]), max(item["options"])
         if "options_from" in b:
             src = b["options_from"]
             try:
@@ -2677,13 +2685,16 @@ def susp_studio(car="ic", settings=None, overrides=None, ay_max_g=1.8):
     transfer split (geometric, elastic, unsprung) and the limit balance."""
     from fsae_vd import kinematics as kin
     from fsae_vd import hardpoints as hp
+    from fsae_vd import adjust as vd_adjust
     car = car.lower()
     veh, objs = _susp_vehicle(car, settings, overrides)
     cfg = veh.cfg
     adj = cfg.adjustability
     out = {"car": car, "settings": {k: _num(_get(objs, key)) if not isinstance(_get(objs, key), str) else _get(objs, key)
                                     for k, key in SUSP_KEYS.items()},
-           "options": {"spring_rates": _j(adj.spring_rates), "arb_blades": _j(adj.arb_blades), "shims": _j(adj.shim_thicknesses)},
+           "options": {"spring_rates": _j(adj.spring_rates), "arb_blades": _j(adj.arb_blades), "shims": _j(adj.shim_thicknesses),
+                       "shims_installed": [int(n) for n in (adj.shims_installed or [])], "shims_max": adj.shims_max,
+                       "shim_changes": _j(vd_adjust.shim_changes(adj), 7)},
            "notes": [str(n) for n in getattr(veh, "warnings", [])][:12]}
     axles = {}
     for which, A, R, t in (("front", veh.Af, veh.Rf, veh.tf), ("rear", veh.Ar, veh.Rr, veh.tr)):
@@ -2713,6 +2724,11 @@ def susp_studio(car="ic", settings=None, overrides=None, ay_max_g=1.8):
             d_tie = round(cfg.adjust.tie_rod_front if which == "front" else cfg.adjust.tie_rod_rear, 7)
             shim_cam = float(hp.camber_per_shim(c, A.shim)) if A.shim else 0.0
             cam_static = float(ax.static_camber_deg or 0.0) + shim_cam
+            pack = vd_adjust.shim_counts_for(adj, float(A.shim or 0.0))
+            d["shims"] = {"change": _num(float(A.shim or 0.0), 7), "camber_change_deg": _num(shim_cam, 5),
+                          "camber_fitted_deg": _num(float(ax.static_camber_deg or 0.0), 5),
+                          "deg_per_in": _num(float(hp.camber_per_shim(c, 0.0254)), 5),
+                          "counts": list(pack) if pack is not None else None}
             z0 = float(A.z_static)
             poses, guess = {}, None
             grid = np.round(np.arange(-30, 30.1, 5.0), 1)

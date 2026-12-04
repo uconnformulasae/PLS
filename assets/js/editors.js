@@ -165,7 +165,7 @@ const QUICK = {
     ["vehicle:tires.pressure_front", "Front pressure", "psi", 1 / 6894.757, 6, 16, 0.25], ["vehicle:tires.pressure_rear", "Rear pressure", "psi", 1 / 6894.757, 6, 16, 0.25],
     ["vehicle:tires.rolling_resistance", "Rolling resistance coefficient", "", 1, 0.005, 0.04, 0.001, 0.02]] },
   suspension: { all: [["vehicle:front.spring_rate", "Front spring", "N/mm", 1e-3, 20, 110, 0.5], ["vehicle:rear.spring_rate", "Rear spring", "N/mm", 1e-3, 20, 110, 0.5],
-    ["vehicle:front.static_camber_deg", "Front static camber", "deg", 1, -4, 0.5, 0.05], ["vehicle:rear.static_camber_deg", "Rear static camber", "deg", 1, -4, 0.5, 0.05],
+    ["vehicle:front.static_camber_deg", "Front static camber (with the fitted shims)", "deg", 1, -4, 0.5, 0.05], ["vehicle:rear.static_camber_deg", "Rear static camber (with the fitted shims)", "deg", 1, -4, 0.5, 0.05],
     ["vehicle:front.static_toe_deg", "Front static toe", "deg", 1, -1, 1, 0.05], ["vehicle:front.damping_ratio_bump", "Front damping ratio, bump", "", 1, 0.3, 1.5, 0.01],
     ["vehicle:rear.damping_ratio_bump", "Rear damping ratio, bump", "", 1, 0.3, 1.5, 0.01], ["vehicle:steering.ackermann_fraction", "Ackermann", "%", 100, 0, 120, 1]] },
   aero: { all: [["vehicle:aero.calib_ClA", "Downforce coefficient × area (ClA)", "m²", 1, 0, 4, 0.01], ["vehicle:aero.calib_CdA", "Drag coefficient × area (CdA)", "m²", 1, 0.4, 2.2, 0.01],

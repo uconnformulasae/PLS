@@ -56,12 +56,32 @@ function susLap() {
     (e) => { SUS.lapErr = String(e.message || e); setStatus("The multibody run failed: " + SUS.lapErr, "err"); throw e; }).finally(() => { SUS.lapBusy = null; });
   return SUS.lapBusy;
 }
+/* camber shim packs: the shims fitted at the static camber, and every pack the upper bracket takes (shims_max in all).
+   The car reads only the change in stack thickness (vehicle:adjust.camber_shim_*): + shims added = more positive camber. */
+function susPacks(o) {
+  const t = (o && o.shims) || [], base = (o && o.shims_installed) || [], mx = o && o.shims_max;
+  if (!mx || !t.length || t.length !== base.length) return null;
+  const b0 = base.reduce((a, n, i) => a + n * t[i], 0), packs = [];
+  const rec = (i, cs, left) => { if (i === t.length) { packs.push({ counts: cs, change: +(cs.reduce((a, n, j) => a + n * t[j], 0) - b0).toFixed(9) }); return; } for (let n = 0; n <= left; n++) rec(i + 1, [...cs, n], left - n); };
+  rec(0, [], mx);
+  return { packs, base, t, mx, b0 };
+}
+function susPackFor(P, change) {
+  let best = null, key = null;
+  for (const p of P.packs) { const k = [Math.round(Math.abs(p.change - change) * 1e7), p.counts.reduce((a, n, i) => a + Math.abs(n - P.base[i]), 0)]; if (!best || k[0] < key[0] || (k[0] === key[0] && k[1] < key[1])) { best = p; key = k; } }
+  return best;
+}
 function susSweepVals(k) {
   const r = SUS.res; if (!r) return [];
   const o = r.options, cur = SUS.set[k] ?? r.settings[k], uniq = (xs) => [...new Set(xs.map((v) => +(+v).toPrecision(6)))].sort((a, b) => a - b);
   if (k.startsWith("spring")) return uniq([...(o.spring_rates || []), cur]);
   if (k.startsWith("blade")) return uniq([...(o.arb_blades || []), cur]);
   if (k.startsWith("camber")) return uniq([-3, -2.5, -2, -1.5, -1, -0.5, cur]);
+  if (k.startsWith("shim")) {           // every 0.05 in from all shims out to the bracket full
+    const P = susPacks(o); if (!P) return uniq([0, ...(o.shims || []), cur]);
+    const ch = [...new Set(P.packs.map((p) => p.change))].sort((a, b) => a - b), step = 0.05 * IN;
+    return uniq([ch[0], ch[ch.length - 1], cur, ...ch.filter((c) => Math.abs(c / step - Math.round(c / step)) < 1e-6)]);
+  }
   return [cur];
 }
 function susSweep() {
@@ -74,7 +94,7 @@ function susSweep() {
   return SUS.sweepBusy;
 }
 
-V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones, pull rods, rockers, springs, anti-roll bars and dampers: the kinematics solved from the hardpoints, steering geometry, roll and pitch, a quarter car over a bump, each tire in a corner, the multibody car around an event and the setup options. Change springs, bars, camber, toe, ride height or damping and put them into the car.", (b) => {
+V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones, pull rods, rockers, springs, anti-roll bars and dampers: the kinematics solved from the hardpoints, steering geometry, roll and pitch, a quarter car over a bump, each tire in a corner, the multibody car around an event and the setup options. Change springs, bars, camber shims, toe, ride height or damping and put them into the car.", (b) => {
   const head = el("div", { class: "stu-head" }), steps = el("div", { class: "stu-steps" }), title = el("div", { class: "stu-title" });
   const cv = el("canvas", { class: "stu-canvas" }), stage = el("div", { class: "stu-stage" }, cv), side = el("div", { class: "stu-side" }), foot = el("div", { class: "stu-foot" });
   const root = el("section", { class: "panel bp stu eng sus" }, el("i", { class: "tick tl" }), el("i", { class: "tick tr" }), el("i", { class: "tick bl" }), el("i", { class: "tick br" }),
@@ -192,13 +212,29 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
       const o = r.options, uniq = (xs) => [...new Set(xs.map((v) => +(+v).toPrecision(6)))].sort((a, b) => a - b);
       const springs = uniq([...(o.spring_rates || []), cur("spring" + s)]).map((v) => [v, `${fmtN(v / LBF_IN)} lbf/in`]);
       const blades = uniq([...(o.arb_blades || []), cur("blade" + s)]).map((v) => [v, `${fmtN(v / IN, 2)} in`]);
-      const shims = uniq([0, ...(o.shims || []), 0.0254 * 0.05, cur("shim" + s)]).map((v) => [v, `${fmtN(v / IN, 3)} in`]);
+      const P = susPacks(o), shimCtl = [];
+      if (P) {
+        const pk = susPackFor(P, +cur("shim" + s) || 0), cnt = pk.counts.slice(), A_ = AX(), sh = A_.shims || {};
+        const n = cnt.reduce((a, b) => a + b, 0), stack = cnt.reduce((a, c, i) => a + c * P.t[i], 0), ch = stack - P.b0;
+        const dpi = sh.deg_per_in ?? 6.87, fit = cur("camber" + s) ?? sh.camber_fitted_deg ?? 0;
+        const setPack = (i, v) => { const c = cnt.slice(); c[i] = v; setK("shim" + s, +(c.reduce((a, x, j) => a + x * P.t[j], 0) - P.b0).toFixed(9)); };
+        P.t.forEach((t, i) => { const others = n - cnt[i];
+          shimCtl.push(row(`${fmtN(t / IN, 3)} in shims`, sel(`${fmtN(t / IN, 3)} in shims`, Array.from({ length: P.mx - others + 1 }, (_, k) => [k, String(k)]), cnt[i], (v) => setPack(i, v)), `fitted ${P.base[i]}`)); });
+        shimCtl.push(el("p", { class: "stu-note" }, `Pack: ${n} of ${P.mx} shims, ${fmtN(stack / IN, 3)} in (the static camber has ${P.base.reduce((a, b) => a + b, 0)} fitted, ${fmtN(P.b0 / IN, 3)} in). `
+          + `Change ${ch >= 0 ? "+" : "−"}${fmtN(Math.abs(ch) / IN, 3)} in → camber ${fmtN(fit, 2)}° ${ch >= 0 ? "+" : "−"} ${fmtN(Math.abs(ch / IN * dpi), 2)}° = ${fmtN(fit + ch / IN * dpi, 2)}°. `
+          + `Adding shims leans the top of the tire out (more positive camber); each 0.010 in is ${fmtN(dpi / 100, 3)}°.`),
+          el("div", { class: "stu-btns" }, ...[["All out", P.packs.find((p) => p.counts.every((c) => c === 0))], ["Fitted pack", { counts: P.base, change: 0 }]].map(([t, p]) =>
+            el("button", { class: "btn small ghost-light", onclick: () => setK("shim" + s, p.change) }, t))));
+      } else {
+        const shims = uniq([0, ...(o.shims || []), cur("shim" + s)]).map((v) => [v, `${fmtN(v / IN, 3)} in`]);
+        shimCtl.push(row("Camber shim", sel("Camber shim", shims, cur("shim" + s), (v) => setK("shim" + s, v)), "+ camber"));
+      }
       kids.push(el("h4", {}, "Springs and anti-roll bar"),
         row("Spring", sel("Spring", springs, cur("spring" + s), (v) => setK("spring" + s, v))),
         row("ARB blade", sel("ARB blade", blades, cur("blade" + s), (v) => setK("blade" + s, v)), "shorter = stiffer"),
-        el("h4", {}, "Alignment and ride height"),
-        slide("cam", cur("camber" + s), -3.5, 0.5, 0.05, "°", (v) => setK("camber" + s, v), 2, "Static camber"),
-        row("Camber shim", sel("Camber shim", shims, cur("shim" + s), (v) => setK("shim" + s, v)), "+ camber"),
+        el("h4", {}, "Camber shims (upper bracket)"), ...shimCtl,
+        slide("cam", cur("camber" + s), -3.5, 0.5, 0.05, "°", (v) => setK("camber" + s, v), 2, "Camber measured with the fitted pack"),
+        el("h4", {}, "Toe and ride height"),
         slide("toe", 1000 * cur("tie" + s), -1.5, 1.5, 0.1, " mm", (v) => setK("tie" + s, v / 1000), 1, "Tie-rod length"),
         slide("rod", 1000 * cur("rod" + s), -8, 8, 0.5, " mm", (v) => setK("rod" + s, v / 1000), 1, "Pull-rod length"),
         el("p", { class: "stu-note" }, `Tie rod: ${fmtN(AX().geometry ? AX().geometry.toe_per_tie_deg_per_mm : NaN, 2)}° toe per mm. Pull rod: ${fmtN(AX().geometry ? -AX().geometry.ride_height_per_rod : NaN, 1)} mm lower per mm longer.`),
@@ -209,7 +245,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
     if (SUS.step === 5) kids.push(el("h4", {}, "Event"), row("Event", (() => { const x = el("select", { class: "stu-num", "aria-label": "Event", onchange: () => { SUS.event = x.value; SUS.lap = null; redraw(); runLap(); } },
       ["skidpad", "acceleration", "autocross"].map((v) => el("option", { value: v }, v[0].toUpperCase() + v.slice(1)))); x.value = SUS.event; return x; })()));
     if (SUS.step === 6) kids.push(el("h4", {}, "Setup sweep"), row("Step", (() => { const x = el("select", { class: "stu-num", "aria-label": "Step", onchange: () => { SUS.sweepBy = x.value; SUS.sweep = null; redraw(); } },
-      [["spring_f", "Front spring"], ["spring_r", "Rear spring"], ["blade_f", "Front ARB blade"], ["blade_r", "Rear ARB blade"], ["camber_f", "Front camber"], ["camber_r", "Rear camber"]].map(([v, t]) => el("option", { value: v }, t))); x.value = SUS.sweepBy; return x; })()),
+      [["spring_f", "Front spring"], ["spring_r", "Rear spring"], ["blade_f", "Front ARB blade"], ["blade_r", "Rear ARB blade"], ["shim_f", "Front camber shims"], ["shim_r", "Rear camber shims"], ["camber_f", "Front camber"], ["camber_r", "Rear camber"]].map(([v, t]) => el("option", { value: v }, t))); x.value = SUS.sweepBy; return x; })()),
       el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", disabled: !!SUS.sweepBusy || !R(), onclick: () => { runSweep(); setTimeout(drawCtl, 50); } }, SUS.sweepBusy ? "Running…" : "Run the sweep")));
     kids.push(el("div", { class: "stu-btns" },
       el("button", { class: "btn small ghost-light", onclick: () => { SUS.set = {}; SUS.lap = null; SUS.sweep = null; changed(); } }, "Back to the car's suspension"),
@@ -543,8 +579,9 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
   }
 
   // ---------------------------------------------------------------- step 7: setup sweep
-  function susLabel(k) { return { spring_f: "front spring", spring_r: "rear spring", blade_f: "front ARB blade", blade_r: "rear ARB blade", camber_f: "front camber", camber_r: "rear camber" }[k] || k; }
-  function susFmt(k, v) { return k.startsWith("spring") ? `${fmtN(v / LBF_IN)} lbf/in` : k.startsWith("blade") ? `${fmtN(v / IN, 2)} in` : k.startsWith("camber") ? `${fmtN(v, 2)}°` : fmtN(v); }
+  function susLabel(k) { return { spring_f: "front spring", spring_r: "rear spring", blade_f: "front ARB blade", blade_r: "rear ARB blade", camber_f: "front camber", camber_r: "rear camber", shim_f: "front camber shims", shim_r: "rear camber shims" }[k] || k; }
+  function susFmt(k, v) { return k.startsWith("spring") ? `${fmtN(v / LBF_IN)} lbf/in` : k.startsWith("blade") ? `${fmtN(v / IN, 2)} in` : k.startsWith("camber") ? `${fmtN(v, 2)}°` : k.startsWith("shim") ? susShimFmt(v) : fmtN(v); }
+  function susShimFmt(v) { const P = R() && susPacks(R().options), p = P && susPackFor(P, v); return `${v >= 0 ? "+" : "−"}${fmtN(Math.abs(v) / IN, 3)} in` + (p ? ` (${p.counts.reduce((a, b) => a + b, 0)} shims)` : ""); }
   function drawSetup() {
     const W = SUS.sweep;
     if (!W) { txt(SUS.sweepBusy ? "Running the events for each option…" : SUS.sweepErr ? "The sweep could not be run." : "Press Run the sweep.", DW / 2, DH / 2, { align: "center", font: MONO(600, 20), col: SUS.sweepErr ? "#ff8a8a" : WS_C.dim }); return; }
