@@ -2,5 +2,3 @@ _main/
 _site/
 __pycache__/
 .DS_Store
-# local preview-server settings (Claude Code)
-.claude/launch.json
