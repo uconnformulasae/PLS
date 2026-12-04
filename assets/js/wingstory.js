@@ -80,7 +80,7 @@ if (WS_SHOW) V("aero", "wingstory", "The wings, explained", "Short animated stor
   const prev = el("button", { class: "btn small", "aria-label": "Previous chapter" }, "‹"), next = el("button", { class: "btn small", "aria-label": "Next chapter" }, "›");
   const play = el("button", { class: "btn small primary" }, "Pause"), fmtSel = el("div", { class: "rc-seg small ws-fmt" });
   const rec = el("button", { class: "btn small" }, "Record video"), recMsg = el("span", { class: "muted ws-recmsg" });
-  const links = el("span", { class: "ws-links" }, el("a", { href: `#${S.car}/aero/wingdesign` }, "Wing designer"), " · ", el("a", { href: `#${S.car}/aero/endplates` }, "Endplates"), " · ", el("a", { href: `#${S.car}/aero/tunnel` }, "Wind tunnel"));
+  const links = el("span", { class: "ws-links" }, el("a", { href: `#${S.car}/aero/wingdesign` }, "Wing designer"), " · ", el("a", { href: `#${S.car}/aero/endplates` }, "Endplates"), " · ", el("a", { href: `#${S.car}/aero/wingstudio` }, "Wing studio"));
   const wingSel = el("div", { class: "rc-seg small ws-fmt" });
   const setWing = () => wingSel.replaceChildren(...[["rear", "Rear wing"], ["front", "Front wing"]].map(([w, t]) => el("button", { class: WSTORY.wing === w ? "on" : "", onclick: () => { if (WSTORY.wing === w) return; WSTORY.wing = w; setWing(); F = null; cam.ok = false; go(0); } }, t)));
   b.append(stage, el("div", { class: "ws-ctl" }, wingSel, prev, play, next, fmtSel, rec, recMsg, links));

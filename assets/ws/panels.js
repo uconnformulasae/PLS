@@ -203,7 +203,7 @@ panels.register({
   mount(host, app) {
     // [name, page it runs on (index.html, in the Subsystems workspace) | command id | null = not available yet]
     const items = [["Analysis systems", [["Quasi-steady lap", "overview"], ["Multibody lap (OCP)", "multibody"], ["Transient manoeuvre", "multibody"], ["Setup optimisation", "optimise"], ["Sensitivity", "optimise"], ["Sweep one input", "studies"]]],
-      ["Component systems", [["Tire model (MF 6.1)", "tires"], ["Suspension kinematics", "suspension"], ["Frame stiffness (beam)", "chassis"], ["Topology (suspension parts)", "topology"], ["Wing design / 2-D tunnel / CFD replay", "aero"], ["Brake thermal", "brakes"]]],
+      ["Component systems", [["Tire model (MF 6.1)", "tires"], ["Suspension kinematics", "suspension"], ["Frame stiffness (beam)", "chassis"], ["Topology (suspension parts)", "topology"], ["Wing and engine studios / CFD replay", "aero"], ["Brake thermal", "brakes"]]],
       ["Data", [["Logged run vs prediction (.csv)", "optimise"], ["AiM log into Data graphs (.csv)", "cmd:data.import"], ["Damper dyno", null], ["Engine dyno", null]]]];
     const open = (to) => (to.startsWith("cmd:") ? app.run(to.slice(4)) : app.openPage(to));
     host.append(...items.map(([h, xs]) => el("details", { open: true, class: "tb" }, el("summary", {}, h),

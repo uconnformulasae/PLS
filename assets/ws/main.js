@@ -17,6 +17,7 @@ import { Engine } from "./core/engine.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { registerCommands } from "./workspaces.js";
 import { registerBuild } from "./build.js";
+import { registerTopology } from "./topology3d.js";
 import "./panels.js";
 
 const CARS = { ic: "CT-17 IC", ev: "CT-17 EV" };
@@ -41,7 +42,8 @@ const app = {
   },
   commandsChanged() { this.shell?.refreshRibbon(); },
   run(id) { return commands.run(id); },
-  workspace(id) { if (id !== this.store.s.workspace || !this.shell.ws) { this.viewport = null; this.shell.activate(id); } },
+  workspace(id) { if (id === "data") { location.href = "data.html"; return; }   // Data analysis is its own area now (data.html)
+    if (id !== this.store.s.workspace || !this.shell.ws) { this.viewport = null; this.shell.activate(id); } },
   openPage(id) {
     prefs.put("page", id);
     if (this.store.s.workspace === "subsystems" && this.frame) this.frame.show(id);
@@ -175,6 +177,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   app.engine = new Engine((text, state) => { app.status(text, state); if (state === "err") app.log(text, "err"); });
   registerCommands(app);
   registerBuild(app);
+  registerTopology(app);
   commands.setContext(app);
   bindKeys();
   app.shell = new Shell($("#ws"), app);
@@ -190,7 +193,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   app.store.on("history", (label) => app.log(label));
 
   // title bar: workspaces, car, palette
-  $(".ws-switch").append(...workspaces.all().map((w) => el("button", { "data-ws": w.id, onclick: () => app.workspace(w.id) }, w.label)));
+  $(".ws-switch").append(...workspaces.all().filter((w) => w.id !== "data").map((w) => el("button", { "data-ws": w.id, onclick: () => app.workspace(w.id) }, w.label)),
+    el("a", { class: "ws-area", href: "data.html", title: "Data analysis: logged runs, laps, math channels, and the real car against the lap sim (its own page)" }, "Data ↗"));
   $("#ws-car").addEventListener("change", (e) => app.setCar(e.target.value));
   $("#ws-search").addEventListener("click", () => commands.run("app.palette"));
 
@@ -199,7 +203,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   await app.setCar(app.store.s.car);
   app.multibody = await loadMultibody(app.store.s.car, app.meta);
   const want = location.hash.slice(1);
-  app.shell.activate(workspaces.get(want) ? want : prefs.get("workspace", "design"));
+  if (want === "data") { location.replace("data.html"); return; }
+  const saved = prefs.get("workspace", "design");
+  app.shell.activate(workspaces.get(want) ? want : saved === "data" ? "design" : saved);
   window.addEventListener("hashchange", () => { const w = location.hash.slice(1); if (workspaces.get(w)) app.workspace(w); });
   window.addEventListener("resize", () => app.shell.resizeAll());
   window.app = app;              // for debugging from the console

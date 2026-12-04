@@ -1298,7 +1298,7 @@ def wing_zones():
     return out
 
 
-# --------------------------------------------------------------------------- side-view outlines for the 2-D wind tunnel
+# --------------------------------------------------------------------------- side-view outlines (the wing studio's whole-car view, the workspace)
 def _place(section, chord, angle_deg, le):
     """A unit section as it sits on the car (x rearward, z up): inverted (suction side down), scaled, pitched
     trailing-edge-up by ``angle_deg`` and moved to its leading edge ``le``. As fsae_cfd.geometry.airfoils.place_element."""
@@ -1589,6 +1589,161 @@ def log_import(car, text, overrides=None):
     return out
 
 
+# --------------------------------------------------------------------------- the real car: optimise against a logged run
+LOG_COURSE = "logged course"
+
+
+def _read_log(text):
+    import tempfile
+    import fsae_vd as vd
+    f = Path(tempfile.gettempdir()) / "lapsim_import_log.csv"
+    f.write_text(str(text))
+    log = vd.load_log(str(f))
+    return log, vd.process_log(log)
+
+
+def _log_calibration(car, pl, overrides):
+    """What the logged run says the car's grip, drag and rolling resistance are, as input overrides
+    (the same fits as log_import: lateral envelope against the model's, and a coast-down fit)."""
+    from fsae_vd import identification as idn
+    objs, veh, _ = _car_and_runner(car, overrides)
+    cfg = objs["vehicle"]
+    ov, why = {}, {}
+    try:
+        env = idn.lateral_envelope(pl)
+        if len(env) >= 2 and float(np.median(env["ay_env"])) >= 0.6 * 9.80665:
+            veh.pt.unlimited = True
+            try:
+                model = np.asarray(veh.ay_max(env["v"].to_numpy()), float)
+            finally:
+                veh.pt.unlimited = False
+            w = np.sqrt(env["n"].to_numpy())
+            ratio = float(np.sum(w * env["ay_env"].to_numpy() / model) / np.sum(w))
+            ov["vehicle:tires.lambda_mu"] = float(cfg.tires.lambda_mu * ratio)
+            why["vehicle:tires.lambda_mu"] = f"cornering limit {100 * ratio:.1f} % of the model's ({int(env['n'].sum())} samples)"
+        else:
+            why["grip"] = "no hard cornering in this run (under 0.6 g): grip left as it is"
+    except Exception as e:  # noqa: BLE001
+        why["grip"] = f"grip fit failed ({type(e).__name__}: {e})"
+    try:
+        mask = idn.coastdown_mask(pl)
+        if int(mask.sum()) >= 150:
+            c = cfg.copy()
+            if c.aero.rho is None:
+                c.aero.rho = float(c.aero.density())
+            fit = idn.fit_coastdown(pl, c, mask)
+            if fit.get("CdA") is not None and np.isfinite(fit["CdA"]) and fit["CdA"] > 0:
+                ov["vehicle:aero.calib_CdA"] = float(fit["CdA"])
+                why["vehicle:aero.calib_CdA"] = f"coast-down fit from {fit.get('n')} samples"
+            if fit.get("Crr") is not None and np.isfinite(fit["Crr"]) and fit["Crr"] > 0:
+                ov["vehicle:tires.rolling_resistance"] = float(fit["Crr"])
+                why["vehicle:tires.rolling_resistance"] = "coast-down fit"
+        else:
+            why["drag"] = "not enough coasting in this run for a drag fit"
+    except Exception as e:  # noqa: BLE001
+        why["drag"] = f"drag fit failed ({type(e).__name__}: {e})"
+    return ov, why
+
+
+def _course_runner(car, objs, pl):
+    """run(cfg, events) on the course the log was driven on (a flying lap if the log's best lap starts rolling)."""
+    from fsae_vd import track as trk
+    tr = trk.from_processed_log(pl)
+    d = pl.df
+    laps = pl.laps or [(float(d["t"].iloc[0]), float(d["t"].iloc[-1]))]
+    best = min(range(len(laps)), key=lambda i: laps[i][1] - laps[i][0])
+    a, b = laps[best]
+    v0 = float(d[(d["t"] >= a) & (d["t"] < b)]["v"].iloc[0])
+    flying = v0 > 3.0
+
+    class Res:
+        def __init__(self, t, veh, r):
+            self.times, self.points, self.laps, self.vehicle, self.lap = {LOG_COURSE: t}, {}, {}, veh, r
+
+    def run(cfg, events=None):
+        if car == "ic":
+            import fsae_pt as pt
+            veh = pt.PTVehicle(cfg, objs["pt"])
+            r = pt.solve_pt(tr, veh, veh.traction_ggv(), pt.PTTables(veh), v0=None if flying else 0.0, flying=flying)
+        else:
+            import fsae_ev as ev
+            veh = ev.EVVehicle(cfg, objs["ev"], objs["pack"])
+            r = ev.solve_ev(tr, veh, veh.traction_ggv(), veh.tables0, v0=None if flying else 0.0, flying=flying)
+        return Res(float(r.time), veh, r)
+    return run, tr, {"lap": best + 1, "time_s": b - a, "flying": flying, "length_m": float(tr.length)}
+
+
+def log_optimise(car, text, keys, overrides=None, calibrate=True, objective="course", events=("acceleration", "skidpad", "autocross"),
+                 span=0.15, maxiter=4, popsize=4, robust=False):
+    """Optimise the real car: calibrate the model to a logged run (grip, drag, rolling resistance), then search the
+    chosen inputs (differential evolution, fsae_vd.optimize) for the fastest lap on the course the log was driven on
+    (objective "course") or for the most points at the competition (objective "events").
+    Returns the calibration, the course, and the optimiser's table, recommendation and history."""
+    from fsae_vd import optimize
+    car = car.lower()
+    _progress("Reading the logged run…")
+    log, pl = _read_log(text)
+    if "v" not in pl.df:
+        raise ValueError("no speed channel could be built from this log (it needs GPS speed or wheel speeds)")
+    ov = dict(overrides or {})
+    cal_ov, why = (_log_calibration(car, pl, ov) if calibrate else ({}, {}))
+    ov_cal = dict(ov, **cal_ov)
+    objs, veh, runner = _car_and_runner(car, ov_cal)
+    cfg = objs["vehicle"]
+    P = _params(cfg, keys, float(span))
+    out = {"calibration": {"overrides": {k: _num(v, 6) for k, v in cal_ov.items()}, "why": why}, "objective": objective}
+    if objective == "course":
+        _progress("Rebuilding the course from the log…")
+        run, tr, course = _course_runner(car, objs, pl)
+        out["course"] = {k: (_num(v, 6) if isinstance(v, float) else v) for k, v in course.items()}
+        optimize.EVENT_MAX[LOG_COURSE] = 100.0
+        try:
+            with _full_car_events(run, "Optimising on the logged course") as fc:
+                opt = optimize.optimise(cfg, P, events=(LOG_COURSE,), maxiter=int(maxiter), popsize=int(popsize))
+                rob = optimize.robustness(cfg, opt["best_cfg"], events=(LOG_COURSE,)) if robust else None
+                table, ev, verdict = optimize.recommend(opt, P, rob)
+            t0 = run(cfg).times[LOG_COURSE]
+            t1 = run(opt["best_cfg"]).times[LOG_COURSE]
+        finally:
+            optimize.EVENT_MAX.pop(LOG_COURSE, None)
+        out["course"].update({"model_time_s": _num(t0, 6), "best_time_s": _num(t1, 6), "gain_s": _num(t0 - t1, 4),
+                              "measured_time_s": _num(course["time_s"], 6)})
+    else:
+        with _full_car_events(runner, "Optimising the calibrated car") as fc:
+            opt = optimize.optimise(cfg, P, events=tuple(events), maxiter=int(maxiter), popsize=int(popsize))
+            rob = optimize.robustness(cfg, opt["best_cfg"], events=tuple(events)) if robust else None
+            table, ev, verdict = optimize.recommend(opt, P, rob)
+    hist = [h[1] - h[2] for h in opt["history"]]
+    out.update({"parameters": _table(table, index=False), "events": _table(ev.rename_axis("event")), "verdict": [str(v) for v in verdict],
+                "robustness": _table(rob, index=False) if rob is not None else None,
+                "best": {f"vehicle:{p.path}": _num(float(x), 6) for p, x in zip(P, opt["x"])},
+                "score": {"base": _num(opt["base"]["score"]), "best": _num(opt["best"]["score"]), "kind": opt["base"]["score_kind"]},
+                "history": _j(np.array(list(np.maximum.accumulate(hist)) if hist else []), 5), "simulations": fc.n})
+    return out
+
+
+def log_sensitivity(car, text, keys, overrides=None, calibrate=True):
+    """What a +/-5 % step in each input does to the lap on the logged course, for the car calibrated to the log."""
+    from fsae_vd import optimize
+    car = car.lower()
+    log, pl = _read_log(text)
+    ov = dict(overrides or {})
+    cal_ov, why = (_log_calibration(car, pl, ov) if calibrate else ({}, {}))
+    objs, veh, _ = _car_and_runner(car, dict(ov, **cal_ov))
+    cfg = objs["vehicle"]
+    run, tr, course = _course_runner(car, objs, pl)
+    optimize.EVENT_MAX[LOG_COURSE] = 100.0
+    try:
+        with _full_car_events(run, "Sensitivity on the logged course") as fc:
+            base, tab = optimize.sensitivity(cfg, _params(cfg, keys), events=(LOG_COURSE,))
+    finally:
+        optimize.EVENT_MAX.pop(LOG_COURSE, None)
+    return {"calibration": {"overrides": {k: _num(v, 6) for k, v in cal_ov.items()}, "why": why},
+            "course": {k: (_num(v, 6) if isinstance(v, float) else v) for k, v in course.items()},
+            "base": {"score": _num(base["score"]), "score_kind": base["score_kind"], "times": _j(base["times"])},
+            "table": _table(tab, index=False), "simulations": fc.n}
+
+
 # --------------------------------------------------------------------------- optimisation (fsae_vd.optimize / adjust)
 def _progress(text):
     """Tell the page what a long job is doing (in the browser's worker; a no-op elsewhere)."""
@@ -1686,7 +1841,7 @@ def trackside(car, overrides=None, events=("acceleration", "skidpad", "autocross
 TRANSIENT_EVENTS = ("acceleration", "skidpad", "autocross")
 TRANSIENT_CH = ("t", "s", "x", "y", "v", "ax", "ay", "roll_deg", "pitch_deg", "heave_mm", "beta_deg", "yaw_rate", "delta_deg",
                 "steer_wheel_deg", "Fz_fl", "Fz_fr", "Fz_rl", "Fz_rr", "util_max", "e_lat", "aero_F", "aero_balance", "drag",
-                "zf_mm", "zr_mm", "fw_clear_mm", "grip_scale")
+                "zf_mm", "zr_mm", "fw_clear_mm", "grip_scale", "Fx_rl", "Fx_rr", "diff_dT", "diff_lock", "diff_Mz")
 
 
 def transient(car, overrides=None, events=TRANSIENT_EVENTS, driver_level=0.98):
@@ -1789,6 +1944,41 @@ def topology(car, overrides=None, part="rocker", axle="front", volfrac=0.3, thic
                                      "baseline_points": _num(res.points.get(e)), "points": _num(r2.points.get(e))}
                                  for e in TOPOLOGY_EVENTS}}
     out["solve_s"] = _num(time.time() - t_start, 3)
+    return out
+
+
+def topology_loads(car, overrides=None, axles=("front", "rear"), bump_factor=2.5, margin=1.0):
+    """fsae_vd.topology.parts3d for both axles: every part's pickups (3-D, car axes, mm), local frame and per load case
+    the 3-D forces [N] and moments [N m] on its pickups, from the lap with the inputs as they stand. The website's
+    3-D topology optimiser (a voxel design space from a CAD body or a box around the pickups) designs against these."""
+    from fsae_vd import topology as T
+    car = car.lower()
+    objs = _load(car, overrides)
+    _progress("Topology: running the events for the corner loads…")
+    res = _run_events(car, objs, TOPOLOGY_EVENTS)
+    cfg = objs["vehicle"]
+    mm = lambda v: [_num(float(x) * 1e3, 6) for x in v]
+    vec = lambda v: [_num(float(x), 6) for x in v]
+    out = {"car": car, "events": list(TOPOLOGY_EVENTS), "bump_factor": _num(bump_factor), "margin": _num(margin),
+           "materials": {k: {"name": m["name"], "E_GPa": _num(m["E"] / 1e9), "nu": m["nu"], "rho": m["rho"], "yield_MPa": _num(m["yield"] / 1e6)}
+                         for k, m in T.MATERIALS.items()}, "axles": {}}
+    for axle in axles:
+        try:
+            cases = T.load_cases(T.corner_loads(res, axle), bump_factor=float(bump_factor), margin=float(margin))
+            parts = T.parts3d(cfg, cases, axle)
+        except Exception as e:  # noqa: BLE001
+            out["axles"][axle] = {"error": f"{type(e).__name__}: {e}"}
+            continue
+        out["axles"][axle] = {
+            "cases": [{"name": c["name"], "Fx": _num(c["Fx"]), "Fy": _num(c["Fy"]), "Fz": _num(c["Fz"]), "event": c["event"],
+                       "s": _num(c["s"]), "why": c["why"]} for c in cases],
+            "parts": {k: {"name": p["name"], "count": p["count"], "sprung": p["sprung"], "notes": list(p["notes"]),
+                          "frame": {"origin_mm": mm(p["frame"]["origin"]), "axes": [vec(a) for a in p["frame"]["axes"]]},
+                          "pickups": [{"name": q["name"], "p_mm": mm(q["p"]), "hole_mm": _num(q["hole"] * 1e3), "boss_mm": _num(q["boss"] * 1e3), "role": q["role"]}
+                                      for q in p["pickups"]],
+                          "cases": [{"name": pc["name"], "info": {kk: _num(v) for kk, v in pc.get("info", {}).items()},
+                                     "loads": {n: {"F": vec(l["F"]), "M": vec(l["M"])} for n, l in pc["loads"].items()}} for pc in p["cases"]]}
+                      for k, p in parts.items()}}
     return out
 
 
@@ -2161,3 +2351,483 @@ def _profile_drag(poly, speed, rho, nu=1.5e-5):
     return {"chord_mm": _num(1e3 * c), "thickness_pct": _num(100 * tc, 4), "perimeter_mm": _num(1e3 * per), "reynolds": _num(re, 4),
             "profile_drag_N_per_m": _num(0.5 * rho * speed ** 2 * cf * ff * per, 4)}
 
+
+
+# --------------------------------------------------------------------------- engine studio: the R6, crank angle by crank angle
+# Settings the page can change. Those the powertrain config already has go in as overrides (so the lap sees them when
+# the page writes them into the car); spark, burn and compression ratio belong to the crank-angle model (fsae_pt.cycle).
+_ENGINE_KEYS = {"restrictor_mm": ("pt:intake.restrictor_diameter", 1e-3), "fuel": ("pt:fuel.type", None),
+                "lambda": ("pt:engine.lambda_wot", 1.0), "runner_in": ("pt:engine.intake_runner_length", 0.0254),
+                "primary_m": ("pt:engine.exhaust_primary_length", 1.0), "rev_limit": ("pt:engine.rev_limit", 1.0)}
+_CYCLE_KEYS = {"spark_btdc": "spark_btdc", "burn_deg": "burn_deg", "cr": "compression_ratio"}
+
+
+def _engine_ptc(settings=None, overrides=None):
+    """The powertrain config with the car's overrides, then the studio's settings, applied."""
+    import fsae_pt as pt
+    objs = {"pt": pt.load_pt_config(str(IC / "configs" / "ct17_powertrain.yaml"))}
+    ov = {k: v for k, v in dict(overrides or {}).items() if k.startswith("pt:")}
+    for k, (key, scale) in _ENGINE_KEYS.items():
+        v = (settings or {}).get(k)
+        if v is not None and v != "":
+            ov[key] = v if scale is None else float(v) * scale
+    for k, v in ov.items():
+        try:
+            _set(objs, k, v)
+        except (AttributeError, KeyError):
+            pass
+    return objs["pt"], ov
+
+
+def _engine_cycle_model(settings=None, overrides=None):
+    import fsae_pt as pt
+    from fsae_pt.cycle import Cycle, CycleSettings
+    ptc, ov = _engine_ptc(settings, overrides)
+    cs = CycleSettings()
+    for k, attr in _CYCLE_KEYS.items():
+        v = (settings or {}).get(k)
+        if v is not None and v != "":
+            setattr(cs, attr, float(v))
+    return Cycle(pt.Engine(ptc), cs), ptc, ov
+
+
+def engine_cycle(settings=None, rpm=9000, throttle=1.0, overrides=None):
+    """The engine studio: one cycle of all four cylinders at (rpm, throttle), the full-throttle curves with the settings
+    and for the car as it stands, a spark sweep, and the motor dyno points. Settings: restrictor_mm, fuel, lambda,
+    runner_in, primary_m, rev_limit (powertrain config) and spark_btdc, burn_deg, cr (crank-angle model)."""
+    import fsae_pt as pt
+    from fsae_pt.cycle import Cycle
+    from fsae_pt.identify import load_dyno, dyno_engine
+    cy, ptc, ov = _engine_cycle_model(settings, overrides)
+    lam = (settings or {}).get("lambda")
+    lam = float(lam) if lam not in (None, "") else None
+    rpm = float(rpm)
+    op = cy.run(np.array([rpm]), float(throttle), lam if (lam is not None and throttle >= 0.85) else None, full=True)
+    grid = np.arange(3000.0, float(ptc.engine.rev_limit) + 1, 250.0)
+    wot = cy.run(grid, 1.0, lam, full=False)
+    base_ptc, _ = _engine_ptc(None, overrides)
+    base = Cycle(pt.Engine(base_ptc)).run(grid, 1.0, None, full=False)
+    sw = cy.spark_sweep(rpm, float(throttle), lam if throttle >= 0.85 else None)
+    out = {"point": {k: (_j(v[0], 5) if isinstance(v, np.ndarray) and v.ndim == 1 and v.size == 1 else _j(v, 5)) for k, v in op.items()},
+           "wot": {k: _j(wot[k], 5) for k in ("rpm", "torque", "power_hp", "map", "bsfc_g_kwh", "p_max_bar", "knock", "egt_K", "imep_gross_bar", "bmep_bar")},
+           "base": {k: _j(base[k], 5) for k in ("rpm", "torque", "power_hp", "map", "knock")},
+           "spark": _j(sw, 5), "overrides": _j(ov),
+           "config": {"bore_mm": _num(ptc.engine.bore * 1e3), "stroke_mm": _num(ptc.engine.stroke * 1e3), "displacement_cc": _num(ptc.engine.displacement * 1e6),
+                      "cylinders": int(ptc.engine.cylinders), "rev_limit": _num(ptc.engine.rev_limit), "idle_rpm": _num(ptc.engine.idle_rpm),
+                      "restrictor_mm": _num(ptc.intake.restrictor_diameter * 1e3), "fuel": ptc.fuel.type, "lambda_wot": _num(ptc.engine.lambda_wot),
+                      "runner_in": _num(ptc.engine.intake_runner_length / 0.0254), "primary_m": _num(ptc.engine.exhaust_primary_length),
+                      "compression_ratio": _num(ptc.engine.compression_ratio), "exhaust_tuned_rpm": _num(pt.Engine(ptc).exhaust_tuned_rpm()),
+                      "choked_flow_g_s": _num(pt.Engine(ptc).choked_flow() * 1e3), "gear_ratios": _j(ptc.gearbox.gear_ratios),
+                      "primary_ratio": _num(ptc.gearbox.primary_ratio), "sprockets": [int(ptc.final_drive.front_sprocket), int(ptc.final_drive.rear_sprocket)],
+                      "upshift_time": _num(ptc.gearbox.upshift_time), "shifter": str(ptc.gearbox.shifter),
+                      "crank_inertia": _num(ptc.engine.crank_inertia), "clutch_inertia": _num(ptc.clutch.inertia), "ambient_kPa": _num(ptc.ambient.pressure / 1e3)}}
+    hi = grid >= 6000                                       # spark, burn and compression ratio as the car's torque scale
+    mv = pt.Engine(ptc).wot(grid[hi])["torque"]
+    out["torque_scale"] = _num(float(np.mean(np.asarray(wot["torque"])[hi] / np.maximum(mv, 1e-6))), 6)
+    out["torque_scale_now"] = _num(ptc.engine.torque_scale, 6)
+    try:                                                    # the motor dyno (PT17/PT61) and the model at the dyno's air
+        if ptc.engine.dyno_file:
+            d = load_dyno(ptc.engine.dyno_file)
+            de = dyno_engine(base_ptc).wot(grid)
+            out["dyno"] = {"rpm": _j(d["rpm"].to_numpy()), "torque": _j(d["T_crank"].to_numpy()),
+                           "power_hp": _j(d["T_crank"].to_numpy() * d["rpm"].to_numpy() * np.pi / 30 / 745.7),
+                           "model_rpm": _j(grid), "model_torque": _j(de["torque"]), "model_power_hp": _j(de["power"] / 745.7)}
+    except Exception as e:  # noqa: BLE001
+        out["dyno"] = {"error": f"{type(e).__name__}: {e}"}
+    return out
+
+
+def engine_launch(settings=None, overrides=None, length=150.0):
+    """A standing start in a straight line with the studio's engine: rpm, gear and speed against time through the
+    pneumatic paddle shifts, 0-60 mph and 0-100 km/h. Spark, burn and compression ratio reach the car as a torque scale
+    (their full-throttle torque over the base model's, averaged from 6000 rpm to the rev limit)."""
+    import fsae_pt as pt
+    from fsae_pt.lapsim_pt import accel_run
+    cy, ptc, ov = _engine_cycle_model(settings, overrides)
+    grid = np.arange(6000.0, float(ptc.engine.rev_limit) + 1, 500.0)
+    lam = (settings or {}).get("lambda")
+    r = cy.run(grid, 1.0, float(lam) if lam not in (None, "") else None, full=False)
+    mean = pt.Engine(ptc).wot(grid)["torque"]
+    scale = float(np.mean(r["torque"] / np.maximum(mean, 1e-6)))
+    ov2 = dict(overrides or {}); ov2.update(ov)
+    ov2["pt:engine.torque_scale"] = float(ptc.engine.torque_scale) * scale
+    objs = _load("ic", ov2)
+    veh = pt.PTVehicle(objs["vehicle"], objs["pt"])
+    run = accel_run(veh, veh.traction_ggv(), pt.PTTables(veh), float(length))
+    t, v = np.asarray(run.t), np.asarray(run.v)
+    i = _pick(len(t), 700)
+    at = lambda vt: _num(np.interp(vt, v, t), 4) if v.max() >= vt else None
+    return {"t": _j(t[i], 5), "v": _j(v[i], 4), "s": _j(np.asarray(run.s)[i], 5), "rpm": _j(np.asarray(run.pt["rpm"])[i], 5),
+            "gear": _j(np.asarray(run.pt["gear"])[i]), "shifting": _j(np.asarray(run.pt["shifting"], bool)[i]),
+            "throttle": _j(np.asarray(run.pt["throttle"])[i], 3), "limit": [str(x) for x in np.asarray(run.limit)[i]],
+            "t_0_60mph": at(26.8224), "t_0_100kph": at(100 / 3.6), "t_75m": _num(run.summary.get("time_0_75m_s"), 4),
+            "fsae_accel_s": _num(run.summary.get("fsae_time_s"), 4), "torque_scale": _num(scale, 5), "mass_kg": _num(veh.m, 5),
+            "v_top_gear_kph": _j(3.6 * veh.dt.v_at(float(ptc.engine.rev_limit), np.arange(1, len(ptc.gearbox.gear_ratios) + 1)), 4),
+            "upshift_time": _num(ptc.gearbox.upshift_time)}
+
+
+# --------------------------------------------------------------------------- differential studio: the Drexler FSAE LSD
+G = 9.80665
+_DIFF_KEYS = {"type": "pt:differential.type", "preload": "pt:differential.preload", "drive_ramp_deg": "pt:differential.drive_ramp_deg",
+              "coast_ramp_deg": "pt:differential.coast_ramp_deg"}
+
+
+def _diff_overrides(settings=None, overrides=None):
+    ov = dict(overrides or {})
+    for k, key in _DIFF_KEYS.items():
+        v = (settings or {}).get(k)
+        if v is not None and v != "":
+            ov[key] = v
+    return ov
+
+
+def _diff_vehicle(settings=None, overrides=None):
+    import fsae_pt as pt
+    objs = _load("ic", _diff_overrides(settings, overrides))
+    return pt.PTVehicle(objs["vehicle"], objs["pt"]), objs
+
+
+def diff_curves(settings=None, overrides=None, radius=9.125, speed=None, n=41):
+    """The Drexler (or open / spool) studio: locking torque and bias ratio against the axle torque on the drive and
+    coast ramps, and one corner (radius [m], speed [m/s], default: the skidpad's quasi-steady speed) swept from full
+    lift to full throttle: inside and outside rear drive force, the torque the plate pack moves, whether it slips,
+    each wheel's speed and grip, and the yaw moment the diff puts on the car. The same for an open diff and a spool."""
+    import fsae_pt as pt
+    from fsae_pt.lapsim_pt import skidpad_time
+    veh, objs = _diff_vehicle(settings, overrides)
+    d, c = veh.diff, objs["pt"].differential
+    T = np.linspace(-400.0, 1500.0, 96)
+    out = {"settings": {"type": d.type, "preload": _num(c.preload), "drive_ramp_deg": _num(c.drive_ramp_deg), "coast_ramp_deg": _num(c.coast_ramp_deg),
+                        "lockup_at_45deg": _num(c.lockup_at_45deg), "friction_faces": int(c.friction_faces), "model": str(c.model),
+                        "preload_options": _j(c.preload_options), "ramp_options": _j(c.ramp_options)},
+           "L_drive": _num(d.locking_coef(False) if np.isfinite(d.locking_coef(False)) else 1.0),
+           "L_coast": _num(d.locking_coef(True) if np.isfinite(d.locking_coef(True)) else 1.0),
+           "tbr_drive": _num(d.tbr(False)), "tbr_coast": _num(d.tbr(True)),
+           "lock": {"T": _j(T), "drive": _j(np.where(T >= 0, d.lock_torque(T), np.nan)), "coast": _j(np.where(T < 0, d.lock_torque(-T, coast=True), np.nan))},
+           "r_tire": _num(veh.dt.r), "track": _num(veh.tr), "mass_kg": _num(veh.m)}
+    if speed in (None, "", 0):
+        try:
+            _, vs = skidpad_time(veh, veh.traction_ggv(), float(radius))
+            speed = float(vs)
+        except Exception:  # noqa: BLE001
+            speed = 12.0
+    v, R = float(speed), float(radius)
+    ay = min(v * v / R, 25.0)
+    ax_max = float(np.max(veh.pt.force(np.array([v])))) / veh.m
+    ax = np.concatenate([np.linspace(-1.2 * G, 0.0, 12, endpoint=False), np.linspace(0.0, max(ax_max, 0.5), n - 12)])
+
+    def corner(vh):
+        st = vh.diff_state(np.full(ax.size, v), ax, np.full(ax.size, ay))
+        ci, co = vh._rear_caps(st["state"])
+        Fi, Fo = np.asarray(st["F_ri"], float), np.asarray(st["F_ro"], float)
+        drive = np.asarray(st["drive"], float)
+        lock = np.where(drive > 0, vh.diff.lock_torque(drive * vh.dt.r), vh.diff.lock_torque(np.zeros_like(drive), coast=True))
+        dT = (Fi - Fo) * vh.dt.r                       # inside minus outside (the lap's diff_dT, signed)
+        ok = np.asarray(getattr(vh, "_diff_ok", np.ones(ax.size, bool)), bool)
+        return {"ax_g": _j(ax / G, 4), "F_inside": _j(Fi), "F_outside": _j(Fo), "cap_inside": _j(ci), "cap_outside": _j(co),
+                "Fz_inside": _j(st["state"]["Fz"]["ri"]), "Fz_outside": _j(st["state"]["Fz"]["ro"]),
+                "Mz": _j(st["Mz"]), "dT": _j(dT), "lock": _j(np.minimum(lock, 5e3)),
+                "slipping": _j(np.isfinite(lock) & (np.abs(dT) >= np.minimum(lock, 1e9) * 0.995) & (drive > 0)), "drive": _j(drive),
+                "feasible": _j(ok)}
+    out["corner"] = {"radius": _num(R), "speed": _num(v), "ay_g": _num(ay / G),
+                     "w_inside": _num(v * (1 - veh.tr / (2 * R)) / veh.dt.r), "w_outside": _num(v * (1 + veh.tr / (2 * R)) / veh.dt.r),
+                     "now": corner(veh)}
+    for typ in ("open", "spool"):
+        try:
+            vh, _ = _diff_vehicle(dict(settings or {}, type=typ), overrides)
+            out["corner"][typ] = corner(vh)
+        except Exception as e:  # noqa: BLE001
+            out["corner"][typ] = {"error": f"{type(e).__name__}: {e}"}
+    return out
+
+
+DIFF_LAP_CH = ("diff_Mz", "diff_dT", "diff_lock_cap", "diff_bias", "diff_plate_slip_W", "slip_inner", "slip_outer",
+               "F_rear_inner", "F_rear_outer", "throttle", "gear")
+
+
+def diff_lap(settings=None, overrides=None, event="autocross", multibody=True):
+    """The differential around a lap: the quasi-steady lap's diff channels, and the same lap driven by the multibody
+    car (fsae_vd.multibody.Chassis), whose rear drive now goes through the same Drexler model."""
+    import fsae_pt as pt
+    from fsae_vd.multibody import Chassis
+    ov = _diff_overrides(settings, overrides)
+    objs = _load("ic", ov)
+    _progress(f"Differential: the {event} lap…")
+    res = pt.run_events_pt(objs["vehicle"], objs["pt"], events=(event,))
+    L = res.laps[event]
+    i = _pick(len(L.s), 900)
+    q = {"s": _j(np.asarray(L.s)[i]), "v": _j(np.asarray(L.v)[i], 4), "ay": _j(np.asarray(L.ay)[i] / G, 4), "ax": _j(np.asarray(L.ax)[i] / G, 4)}
+    for c in DIFF_LAP_CH:
+        if c in L.pt:
+            q[c] = _j(np.asarray(L.pt[c], float)[i], 4)
+    out = {"event": event, "time_s": _num(res.times.get(event), 6), "points": _num(res.points.get(event)), "qss": q}
+    if L.track is not None and L.track.x is not None:
+        out["xy"] = {"x": _j(np.asarray(L.track.x)[i], 5), "y": _j(np.asarray(L.track.y)[i], 5)}
+    if multibody:
+        _progress(f"Differential: the multibody car on the {event} lap…")
+        try:
+            r = Chassis(res.vehicle, dt=0.002).run(L.track, L, v0=1.0 if event in ("acceleration", "autocross") else None, name=event)
+            df, j = r.df, _pick(len(r.df), 900)
+            out["multibody"] = {"time_s": _num(r.summary.get("time_s"), 6), "completed": bool(r.summary.get("completed")),
+                                **{c: _j(df[c].to_numpy(float)[j], 4) for c in ("s", "t", "v", "yaw_rate", "beta_deg", "Fx_rl", "Fx_rr", "diff_dT", "diff_lock", "diff_Mz") if c in df}}
+        except Exception as e:  # noqa: BLE001
+            out["multibody"] = {"error": f"{type(e).__name__}: {e}"}
+    return out
+
+
+def diff_sweep(settings=None, overrides=None, key="preload", values=None, events=("acceleration", "skidpad", "autocross")):
+    """Event times and points with one differential setting stepped through ``values`` (default: the Drexler's
+    preload or ramp options), everything else as set."""
+    import fsae_pt as pt
+    objs0 = _load("ic", _diff_overrides(settings, overrides))
+    c = objs0["pt"].differential
+    if values is None:
+        values = list(c.preload_options if key == "preload" else c.ramp_options)
+    rows = []
+    for k, val in enumerate(values):
+        _progress(f"Differential: {key} = {val} ({k + 1} of {len(values)})…")
+        objs = _load("ic", _diff_overrides(dict(settings or {}, **{key: val}), overrides))
+        r = pt.run_events_pt(objs["vehicle"], objs["pt"], events=tuple(events))
+        rows.append({"value": _num(val), **{e: _num(r.times.get(e), 6) for e in events},
+                     "points": _num(sum(float(r.points.get(e) or 0.0) for e in events), 6)})
+    return {"key": key, "events": list(events), "rows": rows}
+
+
+# --------------------------------------------------------------------------- suspension studio
+SUSP_KEYS = {"spring_f": "vehicle:front.spring_rate", "spring_r": "vehicle:rear.spring_rate",
+             "blade_f": "vehicle:front.arb_blade_length", "blade_r": "vehicle:rear.arb_blade_length",
+             "shim_f": "vehicle:adjust.camber_shim_front", "shim_r": "vehicle:adjust.camber_shim_rear",
+             "tie_f": "vehicle:adjust.tie_rod_front", "tie_r": "vehicle:adjust.tie_rod_rear",
+             "rod_f": "vehicle:adjust.pull_rod_front", "rod_r": "vehicle:adjust.pull_rod_rear",
+             "camber_f": "vehicle:front.static_camber_deg", "camber_r": "vehicle:rear.static_camber_deg",
+             "zb_f": "vehicle:front.damping_ratio_bump", "zr_f": "vehicle:front.damping_ratio_rebound",
+             "zb_r": "vehicle:rear.damping_ratio_bump", "zr_r": "vehicle:rear.damping_ratio_rebound"}
+SUSP_POSE_PTS = ("LBJ", "UBJ", "wc", "cp", "tie_upr", "pp_upr", "rod_pnt")
+SUSP_CHAS_PTS = ("CHAS_LowFor", "CHAS_LowAft", "CHAS_UppFor", "CHAS_UppAft", "CHAS_TiePnt", "CHAS_RocPiv", "CHAS_RocAxi",
+                 "CHAS_AttPnt", "ROCK_RodPnt", "ROCK_CoiPnt", "NSMA_UBarAttPnt", "UBAR_AttPnt", "CHAS_PivPnt")
+
+
+def _susp_overrides(settings=None, overrides=None):
+    ov = dict(overrides or {})
+    for k, key in SUSP_KEYS.items():
+        v = (settings or {}).get(k)
+        if v is not None and v != "":
+            ov[key] = v
+    return ov
+
+
+def _susp_vehicle(car, settings=None, overrides=None):
+    objs = _load(car, _susp_overrides(settings, overrides))
+    if car == "ic":
+        import fsae_pt as pt
+        veh = pt.PTVehicle(objs["vehicle"], objs["pt"])
+    else:
+        import fsae_vd as vd
+        veh = vd.Vehicle(objs["vehicle"])
+    veh.pt.unlimited = True
+    return veh, objs
+
+
+def _quarter_car(ms, mu, ks, kt, cb, cr, v=12.0, h=0.025, length=1.2, T=1.2, dt=5e-4):
+    """Quarter car (sprung corner mass on spring + damper, wheel mass on the tire) over a cosine bump of height h and
+    length ``length`` at speed v. Damping in N s/m at the wheel, bump (compression) and rebound. Explicit RK4."""
+    t = np.arange(0.0, T, dt)
+    def road(tt):
+        x = v * (tt - 0.1)
+        return np.where((x > 0) & (x < length), 0.5 * h * (1 - np.cos(2 * np.pi * x / length)), 0.0)
+    def f(tt, y):
+        zs, vs, zu, vu = y
+        dv = vu - vs                                   # + = the damper compresses
+        c = cb if dv > 0 else cr
+        Fs = ks * (zu - zs) + c * dv
+        Ft = max(kt * (road(tt) - zu), -static)            # the tire cannot pull: it leaves the road
+        return np.array([vs, Fs / ms, vu, (Ft - Fs) / mu])
+    static = (ms + mu) * G
+    y = np.zeros(4); out = np.zeros((len(t), 4)); Ftire = np.zeros(len(t))
+    for i, tt in enumerate(t):
+        out[i] = y
+        Ftire[i] = max(kt * (road(tt) - y[2]), -static)
+        k1 = f(tt, y); k2 = f(tt + dt / 2, y + dt / 2 * k1); k3 = f(tt + dt / 2, y + dt / 2 * k2); k4 = f(tt + dt, y + dt * k3)
+        y = y + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+    fr = np.logspace(np.log10(0.5), np.log10(30), 80)
+    w = 2 * np.pi * fr
+    c = 0.5 * (cb + cr)
+    # linear transmissibility road -> body and road -> wheel (average damping)
+    s = 1j * w
+    Z = (ms * s ** 2 + c * s + ks) * (mu * s ** 2 + c * s + ks + kt) - (c * s + ks) ** 2
+    Hs = kt * (c * s + ks) / Z
+    Hu = kt * (ms * s ** 2 + c * s + ks) / Z
+    j = _pick(len(t), 600)
+    return {"t": _j(t[j], 4), "road_mm": _j(road(t[j]) * 1e3, 4), "body_mm": _j(out[j, 0] * 1e3, 4), "wheel_mm": _j(out[j, 2] * 1e3, 4),
+            "tire_load_ratio": _j((static + Ftire[j]) / static, 4), "speed": _num(v), "bump_mm": _num(h * 1e3), "bump_len": _num(length),
+            "freq": _j(fr, 4), "T_body": _j(np.abs(Hs), 4), "T_wheel": _j(np.abs(Hu), 4),
+            "f_body": _num(np.sqrt(series_k(ks, kt) / ms) / (2 * np.pi), 4), "f_wheel": _num(np.sqrt((ks + kt) / mu) / (2 * np.pi), 4) if mu > 0 else None,
+            "min_tire_load_ratio": _num(float(np.min((static + Ftire) / static)), 4)}
+
+
+def series_k(a, b):
+    return a * b / (a + b)
+
+
+def susp_studio(car="ic", settings=None, overrides=None, ay_max_g=1.8):
+    """The suspension studio: each axle's linkage solved from the hardpoints through wheel travel (poses to animate,
+    camber / toe / roll centre / track / motion-ratio curves, instant centres, steering axis, anti geometry), the
+    springs, anti-roll bar, tires and dampers as rates, frequencies and roll stiffness, a quarter car over a bump, the
+    body in roll and pitch, and the car in a steady corner: wheel loads, camber and grip at each corner, the load
+    transfer split (geometric, elastic, unsprung) and the limit balance."""
+    from fsae_vd import kinematics as kin
+    from fsae_vd import hardpoints as hp
+    car = car.lower()
+    veh, objs = _susp_vehicle(car, settings, overrides)
+    cfg = veh.cfg
+    adj = cfg.adjustability
+    out = {"car": car, "settings": {k: _num(_get(objs, key)) if not isinstance(_get(objs, key), str) else _get(objs, key)
+                                    for k, key in SUSP_KEYS.items()},
+           "options": {"spring_rates": _j(adj.spring_rates), "arb_blades": _j(adj.arb_blades), "shims": _j(adj.shim_thicknesses)},
+           "notes": [str(n) for n in getattr(veh, "warnings", [])][:12]}
+    axles = {}
+    for which, A, R, t in (("front", veh.Af, veh.Rf, veh.tf), ("rear", veh.Ar, veh.Rr, veh.tr)):
+        ax = cfg.front if which == "front" else cfg.rear
+        d = {"track": _num(t), "static": _j(A.summary()), "notes": [str(n) for n in A.notes]}
+        mrd = veh.mrf if which == "front" else veh.mrr
+        mu = (cfg.mass.unsprung_mass_front if which == "front" else cfg.mass.unsprung_mass_rear) or 0.0
+        d["rates"] = {"spring_rate": _num(ax.spring_rate), "motion_ratio_damper_per_wheel": _num(mrd), "wheel_rate": _num(R.wheel_rate),
+                      "tire_rate": _num(R.tire_rate), "ride_rate": _num(R.ride_rate), "ride_frequency": _num(R.ride_frequency),
+                      "roll_springs": _num(R.roll_stiffness_springs / 57.29578), "roll_arb": _num(R.roll_stiffness_arb / 57.29578),
+                      "roll_total": _num(R.roll_stiffness / 57.29578), "sprung_corner_mass": _num(R.sprung_corner_mass), "unsprung_mass": _num(mu),
+                      "damping_bump": _num(R.damping_bump), "damping_rebound": _num(R.damping_rebound),
+                      "zeta_bump": _num(ax.damping_ratio_bump), "zeta_rebound": _num(ax.damping_ratio_rebound),
+                      "arb_blade": _num(ax.arb_blade_length), "damper_stroke": _num(ax.damper_stroke_available)}
+        # damper force-velocity at the damper, and the quarter car with the damping at the wheel
+        cb_w = (R.damping_bump or 0.0) * mrd ** 2
+        cr_w = (R.damping_rebound or 0.0) * mrd ** 2
+        vv = np.linspace(-0.3, 0.3, 41)
+        d["damper_fv"] = {"v": _j(vv, 4), "F": _j(np.where(vv > 0, (R.damping_bump or 0) * vv, (R.damping_rebound or 0) * vv), 4)}
+        try:
+            d["quarter"] = _quarter_car(R.sprung_corner_mass, max(mu, 1.0), R.wheel_rate, R.tire_rate, max(cb_w, 1.0), max(cr_w, 1.0))
+        except Exception as e:  # noqa: BLE001
+            d["quarter"] = {"error": f"{type(e).__name__}: {e}"}
+        c = A.corner
+        if c is not None:
+            d_rod = round(cfg.adjust.pull_rod_front if which == "front" else cfg.adjust.pull_rod_rear, 7)
+            d_tie = round(cfg.adjust.tie_rod_front if which == "front" else cfg.adjust.tie_rod_rear, 7)
+            shim_cam = float(hp.camber_per_shim(c, A.shim)) if A.shim else 0.0
+            cam_static = float(ax.static_camber_deg or 0.0) + shim_cam
+            z0 = float(A.z_static)
+            poses, guess = {}, None
+            grid = np.round(np.arange(-30, 30.1, 5.0), 1)
+            for sgn in (1, -1):
+                guess = None
+                for zt in sorted([g for g in grid if (g >= 0 if sgn > 0 else g < 0)], key=abs):
+                    p = c.solve(z0 + zt * 1e-3, d_tie, d_rod, guess)
+                    guess = p._x
+                    poses[zt] = p
+            plist = []
+            P0 = poses[0.0]
+            a0 = c.angles(P0)
+            for zt in grid:
+                p = poses[zt]
+                an = c.angles(p)
+                rc, ic = c.roll_centre_height(p)
+                coil = hp._rot_about_point(c.P["ROCK_CoiPnt"], c.rock_c, c.rock_ax, p.rocker)
+                q = {"travel_mm": _num(zt), "camber_deg": _num(cam_static + an["camber_deg"] - a0["camber_deg"], 5),
+                     "toe_deg": _num(an["toe_deg"], 5), "rc_mm": _num(rc * 1e3), "track_half_mm": _num(an["track_half"] * 1e3),
+                     "ic": _j(np.asarray(ic) * 1e3, 6), "damper_mm": _num(p.damper_len * 1e3), "coil": _j(coil * 1e3, 6),
+                     "rocker_deg": _num(np.degrees(p.rocker), 5), "up": _j(p.up, 6), "spin": _j(p.spin, 6)}
+                for k in SUSP_POSE_PTS:
+                    v_ = getattr(p, {"tie_upr": "tie_upr", "pp_upr": "pp_upr", "rod_pnt": "rod_pnt"}.get(k, k), None)
+                    if v_ is not None:
+                        q[k] = _j(np.asarray(v_) * 1e3, 6)
+                plist.append(q)
+            dl = np.array([q["damper_mm"] for q in plist])
+            mr = -np.gradient(dl, grid)
+            for q, m in zip(plist, mr):
+                q["mr_damper_per_wheel"] = _num(m, 4)
+            d["poses"] = plist
+            d["chassis"] = {k: _j(np.asarray(c.P[k]) * 1e3, 6) for k in SUSP_CHAS_PTS if k in c.P}
+            d["wheel"] = {"radius_mm": _num(c.R * 1e3), "width_mm": _num((cfg.tires.tire_width or 0.18) * 1e3 if hasattr(cfg.tires, "tire_width") else 180.0)}
+            k_st = hp.analyse_corner(c, np.array([z0]), cfg.mass.cg_height, cfg.geometry.wheelbase, cfg.brakes.front_bias, d_rod=d_rod, d_tie=d_tie)
+            st = k_st.static
+            P = c.solve(z0, d_tie, d_rod)
+            svic = c.side_view_ic(P)
+            kk = P.UBJ - P.LBJ
+            tg = -P.LBJ[2] / kk[2]
+            ground = P.LBJ + tg * kk
+            d["geometry"] = {**_j({k: st[k] for k in ("kpi_deg", "caster_deg", "scrub_radius", "mech_trail", "fvsa", "rc_height",
+                                                        "camber_gain_deg_per_mm", "bump_steer_deg_per_mm", "track_change_mm_per_mm",
+                                                        "motion_ratio_wheel_per_damper", "pull_rod_angle_from_vertical_deg",
+                                                        "anti_dive", "anti_lift", "anti_squat") if k in st}),
+                             "sv_ic": _j(np.asarray(svic) * 1e3, 6), "steer_ground": _j(ground * 1e3, 6),
+                             "ride_height_per_rod": _num(hp.ride_height_per_rod_length(c)) if which else None,
+                             "toe_per_tie_deg_per_mm": _num(hp.toe_per_tie_length(c)),
+                             "camber_per_shim_deg_per_mm": _num(float(hp.camber_per_shim(c, 1e-3))),
+                             "body_rise_mm": _num(A.body_rise * 1e3), "static_camber_deg": _num(A.static_camber()),
+                             "shim_camber_deg": _num(shim_cam), "z_static_mm": _num(z0 * 1e3)}
+        axles[which] = d
+    out["axles"] = axles
+    # whole car: mass, CG, roll axis
+    G0_ = G
+    out["car_data"] = {"mass": _num(veh.m), "sprung_mass": _num(veh.ms), "cg_height": _num(veh.h), "sprung_cg_height": _num(veh.hs),
+                       "unsprung_cg_height": _num(veh.hu), "a": _num(veh.a), "b": _num(veh.b), "wheelbase": _num(veh.L),
+                       "front_fraction": _num(veh.ff), "track_front": _num(veh.tf), "track_rear": _num(veh.tr),
+                       "K_front": _num(veh.Kf / 57.29578), "K_rear": _num(veh.Kr / 57.29578),
+                       "anti": _j(veh.anti), "tire_radius": _num(cfg.tires.tire_radius)}
+    # steady corner at 15 m/s, swept in lateral acceleration
+    v0 = 15.0
+    ay = np.linspace(0.0, ay_max_g, 19) * G0_
+    st = veh.state(np.full(ay.size, v0), np.zeros(ay.size), ay)
+    rcf, rcr = np.asarray(st["rc_front"], float), np.asarray(st["rc_rear"], float)
+    geo_f = veh.ms * ay * veh.ff * rcf / veh.tf
+    geo_r = veh.ms * ay * (1 - veh.ff) * rcr / veh.tr
+    uns_f = 2 * veh.mu_f * ay * veh.hu / veh.tf
+    uns_r = 2 * veh.mu_r * ay * veh.hu / veh.tr
+    lt_f, lt_r = np.asarray(st["lt_front"], float), np.asarray(st["lt_rear"], float)
+    cn = {"ay_g": _j(ay / G0_, 4), "roll_deg": _j(st["roll_deg"], 4), "lt_front": _j(lt_f), "lt_rear": _j(lt_r),
+          "geo_front": _j(geo_f), "geo_rear": _j(geo_r), "uns_front": _j(uns_f), "uns_rear": _j(uns_r),
+          "el_front": _j(lt_f - geo_f - uns_f), "el_rear": _j(lt_r - geo_r - uns_r),
+          "lltd_front": _j(100 * lt_f * veh.tf / np.maximum(lt_f * veh.tf + lt_r * veh.tr, 1e-9), 4),
+          "rc_front_mm": _j(rcf * 1e3), "rc_rear_mm": _j(rcr * 1e3), "speed": _num(v0), "wheel_lift": _j(st["wheel_lift"])}
+    for k in ("fo", "fi", "ro", "ri"):
+        cn["Fz_" + k] = _j(st["Fz"][k])
+        cn["camber_" + k] = _j(st["camber"][k], 4)
+        cn["mu_" + k] = _j(st["mu"][k], 4)
+        cn["travel_" + k] = _j(np.asarray(st["travel"][k]) * 1e3, 4)
+        cn["grip_" + k] = _j(np.asarray(st["mu"][k]) * np.asarray(st["Fz"][k]))
+    out["corner"] = cn
+    # straight-line pitch: braking to accelerating
+    axg = np.linspace(-1.6, 1.2, 15) * G0_
+    sp = veh.state(np.full(axg.size, v0), axg, np.zeros(axg.size), _need_tire=False)
+    out["pitch"] = {"ax_g": _j(axg / G0_, 4), "pitch_deg": _j(np.degrees((np.asarray(sp["heave_front"]) - np.asarray(sp["heave_rear"])) / veh.L), 4),
+                    "heave_front_mm": _j(np.asarray(sp["heave_front"]) * 1e3, 4), "heave_rear_mm": _j(np.asarray(sp["heave_rear"]) * 1e3, 4),
+                    "Fz_front": _j(np.asarray(sp["Fz"]["fo"]) * 2), "Fz_rear": _j(np.asarray(sp["Fz"]["ro"]) * 2)}
+    # limit: the lateral limit and which axle reaches it first, at three speeds
+    lim = []
+    for v in (10.0, 15.0, 20.0, 25.0):
+        try:
+            aym, mf, mr = veh.limit_balance(np.array([v]))
+            lim.append({"v": v, "ay_g": _num(aym[0] / G0_, 4), "front_margin": _num(mf[0], 4), "rear_margin": _num(mr[0], 4)})
+        except Exception as e:  # noqa: BLE001
+            lim.append({"v": v, "error": str(e)})
+    out["limit"] = lim
+    # steering: Ackermann and the camber steering puts on the front wheels
+    R_ = np.linspace(3.5, 40.0, 30)
+    ackf = cfg.steering.ackermann_fraction if cfg.steering.ackermann_fraction is not None else 1.0
+    di, do = kin.ackermann_angles(R_, veh.L, veh.tf, ackf)
+    dl = np.radians(np.linspace(0, 30, 16))
+    so, si = kin.steer_camber_deg(dl, veh.Af.caster_deg, veh.Af.kpi_deg)
+    out["steering"] = {"R": _j(R_), "inner_deg": _j(np.degrees(di), 4), "outer_deg": _j(np.degrees(do), 4), "ackermann": _num(ackf),
+                       "steer_deg": _j(np.degrees(dl), 4), "camber_outer_deg": _j(so, 4), "camber_inner_deg": _j(si, 4),
+                       "steer_ratio": _num(cfg.steering.steer_ratio)}
+    return out
+
+
+def susp_sweep(car="ic", settings=None, overrides=None, key="spring_f", values=None, events=("acceleration", "skidpad", "autocross")):
+    """Event times and points with one suspension setting stepped through ``values`` (SI), everything else as set."""
+    rows = []
+    for k, val in enumerate(values or []):
+        _progress(f"Suspension: {key} = {val} ({k + 1} of {len(values)})…")
+        r = run(car, _susp_overrides(dict(settings or {}, **{key: val}), overrides), events=tuple(events), detail=False)
+        ev_ = r.get("events", {})
+        rows.append({"value": _num(val), **{e: (ev_.get(e) or {}).get("time_s") for e in events},
+                     "points": _num(sum(float((ev_.get(e) or {}).get("points") or 0.0) for e in events), 6)})
+    return {"key": key, "events": list(events), "rows": rows}

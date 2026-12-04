@@ -1,7 +1,7 @@
 {
- "built": "2026-12-03 15:53",
- "commit": "df19453",
- "bundle_kB": 670,
+ "built": "2026-12-04 14:33",
+ "commit": "a6bbb87",
+ "bundle_kB": 699,
  "files": [
   "IC/fsae_vd/__init__.py",
   "IC/fsae_vd/adjust.py",
@@ -38,6 +38,7 @@
   "IC/fsae_pt/__init__.py",
   "IC/fsae_pt/calibrate.py",
   "IC/fsae_pt/config.py",
+  "IC/fsae_pt/cycle.py",
   "IC/fsae_pt/drivetrain.py",
   "IC/fsae_pt/dynamics.py",
   "IC/fsae_pt/electrical.py",
@@ -70,6 +71,8 @@
   "IC/data/dyno/ct17_motor_dyno_2026.csv",
   "IC/data/frame/ct17_spaceframe_tubes.csv",
   "IC/data/ttc/ct17_43075_LC0_mf61.tir",
+  "IC/data/ttc/ct17_43075_LC0_rim7_mf61.tir",
+  "IC/data/ttc/ct17_43075_LC0_rim8_mf61.tir",
   "IC/data/tracks/ic_tracks2026/acceleration_2026.csv",
   "IC/data/tracks/ic_tracks2026/autocross_2024.csv",
   "IC/data/tracks/ic_tracks2026/autocross_2026.csv",

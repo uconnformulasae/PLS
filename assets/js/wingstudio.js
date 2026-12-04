@@ -7,9 +7,10 @@
      4 Results    downforce, pressure, slots, tip vortex and induced drag, endplates, ground effect (front),
                   and what the wing does to the lap once it is written into the car
      5 Flow       the air around the wing (particles and pressure from the solve), the drag breakdown, and the
-                  2-D wind tunnel of the whole car
+                  whole car: both wings on its side view, their downforce, induced drag, centre of pressure and balance
+                  (this replaced the old 2-D lattice-Boltzmann tunnel, whose loads were per metre of a slice)
 
-   The design is the wing designer's (WD in wings.js): editing here edits there, and the wind tunnel follows.
+   The design is the wing designer's (WD in wings.js): editing here edits there.
    Loads: lapsim_web.wing_stack / wing_flow (2-D panel method on the meshed sections, per stretch of span), then
    the finite-span and endplate correction of wdFinite, and a skin-friction estimate for profile drag. Every
    result is set beside the CAD wing solved on the same mesh, so the change is like for like.
@@ -87,6 +88,17 @@ async function stuSolve(force) {
   })().catch((e) => { STU.err = String(e.message || e); setStatus("The wing could not be solved: " + STU.err, "err"); throw e; }).finally(() => { STU.busy = false; });
   return STU.busy;
 }
+/* Both wings on the car: downforce (finite span and endplates), induced drag, centre of pressure and the wings' front
+   balance, for the design and the CAD. x is rearward from the front axle. */
+function stuCar(res) {
+  const q = 0.5 * stuRho() * STU.speed ** 2, T = GEO().tunnel || {}, wb = T.wheels ? T.wheels.wheelbase : 1.53;
+  const one = (w, design) => { const f = wdFinite(w, design), L = res[w][design ? "design" : "base"].total * f.keep, gs = stuNames(w).map((n) => stuGeo(n, design));
+    const x = gs.reduce((s, g) => s + (g.le[0] + 0.25 * g.chord * Math.cos(g.angle * Math.PI / 180)) * g.chord, 0) / gs.reduce((s, g) => s + g.chord, 0);
+    return { L, Di: L * L / (q * f.area * Math.PI * f.ARe), x }; };
+  const mk = (design) => { const F = one("front_wing", design), R = one("rear_wing", design), L = F.L + R.L, xcp = (F.L * F.x + R.L * R.x) / (L || 1);
+    return { F, R, L, Di: F.Di + R.Di, xcp, front: 1 - xcp / wb }; };
+  return { now: mk(true), cad: mk(false), wb };
+}
 /* The numbers the story quotes, for the solved design. */
 function stuFacts(res) {
   const w = res.wing, f1 = wdFinite(w, true), f0 = wdFinite(w, false), q = 0.5 * stuRho() * STU.speed ** 2, D = res[w].design, B = res[w].base;
@@ -104,7 +116,7 @@ function stuFacts(res) {
 }
 
 /* ------------------------------------------------------------------ the card */
-V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoils, their angles, the mesh, then the downforce, pressure, slots, tip vortex, endplates and drag of YOUR wing, solved in your browser, with the air around it and the wind tunnel.", (b, ctx) => {
+V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoils, their angles, the mesh, then the downforce, pressure, slots, tip vortex, endplates and drag of YOUR wing, solved in your browser, with the air around it and both wings on the whole car.", (b, ctx) => {
   if (!wdBaseEls().length || !wdBaseEls()[0].le) throw new Error("the wing sections are not in this build");
   if (!STU.el || wdBase(STU.el).wing !== STU.wing) STU.el = stuNames(STU.wing)[0];
   const lbl = STU.wing === "front_wing" ? "FRONT WING" : "REAR WING";
@@ -114,7 +126,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     head, steps, title, el("div", { class: "stu-body" }, stage, side), foot);
   b.append(root);
   const redraw = () => { drawHead(); drawSteps(); drawTitle(); drawSide(); drawFoot(); };
-  const changed = () => { WD.cache = {}; STU.lap = null; const t = CARDS.get("tunnel"); if (t && t.ctx.rebuild) t.ctx.rebuild(); const d = CARDS.get("wingdesign"); if (d && d.ctx.local) { try { d.ctx.local(); } catch (e) { /* not drawn */ } } redraw(); };
+  const changed = () => { WD.cache = {}; STU.lap = null; const d = CARDS.get("wingdesign"); if (d && d.ctx.local) { try { d.ctx.local(); } catch (e) { /* not drawn */ } } redraw(); };
 
   function drawHead() {
     head.replaceChildren(el("span", { class: "stu-tag" }, `CT-17 ${lbl}`), el("span", { class: "stu-view" }, STU_STEPS[STU.step][1].toUpperCase() + (STU.step === 3 ? " · " + STU_SUBS(STU.wing)[STU.sub][1].toUpperCase() : "")),
@@ -124,7 +136,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
   function drawSteps() {
     steps.replaceChildren(...STU_STEPS.map(([id, t], i) => el("button", { class: (i === STU.step ? "on " : "") + (i < STU.step ? "done" : ""), onclick: () => go(i) }, el("i", {}), el("span", {}, `${i + 1} · ${t}`))));
   }
-  function go(i) { STU.step = i; cam.ok = false; setTimeout(stageMode, 0); if (i >= 3) stuSolve().then(() => { if (cv.isConnected) redraw(); }, () => { if (cv.isConnected) redraw(); }); redraw(); }
+  function go(i) { STU.step = i; cam.ok = false; if (i >= 3) stuSolve().then(() => { if (cv.isConnected) redraw(); }, () => { if (cv.isConnected) redraw(); }); redraw(); }
 
   // ---------------------------------------------------------------- headline for each step: what it is, computed
   function headline() {
@@ -209,7 +221,12 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
       }
       kids.push(el("div", { class: "stu-btns" }, el("button", { class: "btn small ghost-light", onclick: () => go(2) }, "← Mesh"), el("button", { class: "btn small primary", onclick: () => go(4) }, "Next: flow & drag →")));
     } else {
-      kids.push(el("h4", {}, "Show"), el("div", { class: "stu-subs" }, [["particles", "Air (particles)"], ["pressure", "Pressure field"], ["tunnel", "Wind tunnel"]].map(([k, t]) => el("button", { class: STU.view === k ? "on" : "", onclick: () => { STU.view = k; redraw(); stageMode(); } }, t))));
+      kids.push(el("h4", {}, "Show"), el("div", { class: "stu-subs" }, [["particles", "Air (particles)"], ["pressure", "Pressure field"], ["car", "Whole car"]].map(([k, t]) => el("button", { class: STU.view === k ? "on" : "", onclick: () => { STU.view = k; cam.ok = false; redraw(); } }, t))));
+      if (STU.view === "car" && STU.res) { const W = stuCar(STU.res), n = W.now, o = W.cad, kv = (k, v) => el("div", { class: "stu-kv" }, el("span", {}, k), el("b", {}, v));
+        kids.push(el("h4", {}, `Both wings at ${fmtN(STU.speed * 3.6)} km/h · CAD in brackets`), kv("Front wing downforce", `${fmtN(n.F.L)} N (${fmtN(o.F.L)})`), kv("Rear wing downforce", `${fmtN(n.R.L)} N (${fmtN(o.R.L)})`),
+          kv("Both wings", `${fmtN(n.L)} N (${fmtN(o.L)})`), kv("Induced drag, both", `${fmtN(n.Di, 1)} N (${fmtN(o.Di, 1)})`),
+          kv("Centre of pressure", `${fmtN(n.xcp * 1e3)} mm behind the front axle`), kv("Wing balance, front", `${fmtN(100 * n.front, 1)} % (${fmtN(100 * o.front, 1)} %)`),
+          el("p", { class: "stu-note" }, "The wings only: the body and undertray are in the 3-D flow replay below. Each wing is its 2-D panel solve over every stretch of span, cut by its finite span and endplates.")); }
       if (STU.res && STU.res.wing === STU.wing) { const F = stuFacts(STU.res), mx = Math.max(F.profile, F.induced, 1e-6);
         kids.push(el("h4", {}, `Drag of the whole wing at ${fmtN(STU.speed * 3.6)} km/h`), ...[["Skin friction (profile)", F.profile, "#7fadea"], ["Induced (tip vortices)", F.induced, "#ff8a8a"]].map(([k, v, c]) => el("div", { class: "stu-bar" }, el("span", {}, k), el("i", { style: `width:${100 * v / mx}%;background:${c}` }), el("b", {}, `${fmtN(v, 1)} N`))),
           el("div", { class: "stu-kv" }, el("span", {}, "Total · downforce · L/D"), el("b", {}, `${fmtN(F.drag, 1)} N · ${fmtN(F.est)} N · ${fmtN(F.est / F.drag, 1)}`)),
@@ -222,7 +239,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
   function drawFoot() {
     const t = { 0: "SECTION: CAD UNLESS CHANGED HERE OR IN THE WING DESIGNER · DASHED: THE CAD SECTION", 1: "ANGLES ABOUT EACH ELEMENT'S LEADING EDGE · SLOT = NARROWEST GAP FROM THE TRAILING EDGE AHEAD",
       2: "HESS-SMITH PANEL METHOD: A SOURCE ON EVERY PANEL, A VORTEX PER SECTION, KUTTA AT EVERY TRAILING EDGE", 3: "2-D PANEL METHOD, INVISCID (NO STALL) · FINITE SPAN AND ENDPLATES: AR(1 + 1.9 h/b), LIFTING LINE · COMPARE DESIGNS, NOT ABSOLUTES",
-      4: STU.view === "tunnel" ? "LATTICE-BOLTZMANN 2-D WIND TUNNEL OF A SLICE OF THE WHOLE CAR, WITH YOUR WING" : "AIR FROM THE PANEL SOLVE OF YOUR WING · PROFILE DRAG: TURBULENT SKIN FRICTION × FORM FACTOR (ESTIMATE)" }[STU.step];
+      4: STU.view === "car" ? "BOTH WINGS FROM THE PANEL SOLVE, FINITE SPAN AND ENDPLATES · ARROWS: DOWNFORCE (DASHED: CAD) · ▲ CENTRE OF PRESSURE" : "AIR FROM THE PANEL SOLVE OF YOUR WING · PROFILE DRAG: TURBULENT SKIN FRICTION × FORM FACTOR (ESTIMATE)" }[STU.step];
     foot.textContent = t;
   }
 
@@ -255,7 +272,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
   }
 
   // ---------------------------------------------------------------- canvas
-  let c2 = cv.getContext("2d"), DW = 1280, DH = 720, raf = 0, last = 0, visible = true, P = [], tunnelHost = null;
+  let c2 = cv.getContext("2d"), DW = 1280, DH = 720, raf = 0, last = 0, visible = true, P = [];
   cv.width = 1600; cv.height = 900;
   const cam = { ok: false, cx: 0, cz: 0, sc: 100 };
   const S2 = (x, z) => [DW / 2 + (x - cam.cx) * cam.sc, DH / 2 + 10 + (cam.dy || 0) - (z - cam.cz) * cam.sc];
@@ -384,6 +401,30 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     if (sub === "lap") { wingSide(F, {}); if (STU.lap && STU.lap.after) { const A = STU.lap.after, B = STU.lap.before; let y = 120;
       Object.keys(A).filter((e) => A[e].time_s != null).forEach((e) => { const d = A[e].time_s - B[e].time_s; tag(`${(EVENT_NAMES[e] || e).toUpperCase()} ${d >= 0 ? "+" : ""}${d.toFixed(3)} s`, 40, y, d < 0 ? "#2dd4bf" : d > 0 ? "#ff8a8a" : WS_C.dim); y += 34; }); } }
   }
+  // the whole car: both wings on its side view, downforce arrows and the centre of pressure
+  function drawCar(t) {
+    const T = GEO().tunnel || {}, W = stuCar(STU.res), wb = W.wb, r = T.wheels ? T.wheels.radius : 0.23;
+    const fw = stuNames("front_wing").map((n) => stuMesh(stuGeo(n))), rw = stuNames("rear_wing").map((n) => stuMesh(stuGeo(n)));
+    const zTop = Math.max(...[...fw, ...rw].flat().map((q) => q[1]));
+    fit([...fw, ...rw, ...(T.body ? [T.body] : []), [[-r, 0], [wb + r, 2 * r], [wb / 2, zTop + 0.45]]], 0.9, true);     // headroom for the arrows
+    const [, gy] = S2(0, 0); c2.fillStyle = "rgba(7,23,61,.9)"; c2.fillRect(0, gy, DW, DH - gy); c2.strokeStyle = "rgba(255,255,255,.5)"; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(0, gy); c2.lineTo(DW, gy); c2.stroke();
+    c2.strokeStyle = "rgba(255,255,255,.25)"; c2.setLineDash([24, 24]); c2.lineDashOffset = (t / 4) % 48; c2.beginPath(); c2.moveTo(0, gy + 14); c2.lineTo(DW, gy + 14); c2.stroke(); c2.setLineDash([]); c2.lineDashOffset = 0;
+    if (T.body) poly(T.body, { col: "rgba(201,214,238,.55)", w: 1.4 });
+    if (T.helmet) { const [hx, hz, hr] = T.helmet, [a, b] = S2(hx, hz); c2.fillStyle = "#12285a"; c2.strokeStyle = "rgba(201,214,238,.7)"; c2.beginPath(); c2.arc(a, b, hr * cam.sc, 0, 7); c2.fill(); c2.stroke(); }
+    for (const x of [0, wb]) { const [a, b] = S2(x, r); c2.fillStyle = "#050b1c"; c2.strokeStyle = "rgba(201,214,238,.7)"; c2.lineWidth = 2; c2.beginPath(); c2.arc(a, b, r * cam.sc, 0, 7); c2.fill(); c2.stroke();
+      c2.save(); c2.translate(a, b); c2.rotate(t / 160); c2.strokeStyle = "rgba(201,214,238,.4)"; for (let k = 0; k < 5; k++) { c2.rotate(Math.PI * 2 / 5); c2.beginPath(); c2.moveTo(0, 0); c2.lineTo(r * cam.sc * 0.6, 0); c2.stroke(); } c2.restore(); }
+    fw.forEach((p, i) => poly(p, { col: STU_EL_COL[i % 5], w: 2 })); rw.forEach((p, i) => poly(p, { col: STU_EL_COL[i % 5], w: 2 }));
+    const big = Math.max(W.now.F.L, W.now.R.L, W.cad.F.L, W.cad.R.L, 1), arrow = (x, z, L, col, dash, dx = 0) => { const [a, b] = S2(x, z), len = 140 * L / big;
+      c2.strokeStyle = col; c2.fillStyle = col; c2.lineWidth = 4; c2.setLineDash(dash ? [8, 6] : []); c2.beginPath(); c2.moveTo(a + dx, b - len - 20); c2.lineTo(a + dx, b - 20); c2.stroke(); c2.setLineDash([]);
+      c2.beginPath(); c2.moveTo(a + dx - 10, b - 34); c2.lineTo(a + dx + 10, b - 34); c2.lineTo(a + dx, b - 18); c2.closePath(); c2.fill(); return b - len - 20; };
+    const top = (ps) => Math.max(...ps.flat().map((q) => q[1]));
+    const yf = arrow(W.now.F.x, top(fw), W.now.F.L, WS_C.orange, false); arrow(W.cad.F.x, top(fw), W.cad.F.L, "rgba(255,255,255,.6)", true, 26);
+    const yr = arrow(W.now.R.x, top(rw), W.now.R.L, WS_C.orange, false); arrow(W.cad.R.x, top(rw), W.cad.R.L, "rgba(255,255,255,.6)", true, 26);
+    tag(`FRONT WING ${fmtN(W.now.F.L)} N`, S2(W.now.F.x, 0)[0] - 70, yf - 16, WS_C.orange); tag(`REAR WING ${fmtN(W.now.R.L)} N`, S2(W.now.R.x, 0)[0] - 70, yr - 16, WS_C.orange);
+    const cp = (x, col, lab, dy) => { const [a] = S2(x, 0); c2.fillStyle = col; c2.beginPath(); c2.moveTo(a, gy - 2); c2.lineTo(a - 9, gy + 14); c2.lineTo(a + 9, gy + 14); c2.closePath(); c2.fill(); txt(lab, a, gy + 34 + dy, { align: "center", col, font: "600 12px 'JetBrains Mono', monospace" }); };
+    cp(W.cad.xcp, "rgba(255,255,255,.6)", `CAD ${fmtN(100 * W.cad.front, 1)} % FRONT`, 20); cp(W.now.xcp, WS_C.orange, `CENTRE OF PRESSURE · ${fmtN(100 * W.now.front, 1)} % FRONT`, 0);
+    tag(`BOTH WINGS ${fmtN(W.now.L)} N · INDUCED DRAG ${fmtN(W.now.Di, 1)} N · ${fmtN(STU.speed * 3.6)} KM/H`, 40, 40, "#fff");
+  }
   // flow view: particles in the field of your wing, or the pressure field
   function stepAir(dt) { const F = STU.res.flow, U = 0.42;
     const vel = (x, z) => { const fi = (x - F.x0) / (F.x1 - F.x0) * (F.nx - 1), fj = (z - F.z0) / (F.z1 - F.z0) * (F.nz - 1); if (fi < 0 || fj < 0 || fi >= F.nx - 1 || fj >= F.nz - 1) return [1, 0];
@@ -394,6 +435,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     for (let n = 0; n < P.length; n++) { const p = P[n], a = vel(p.x, p.z); if (!a) { P[n] = spawn(false); continue; } p.vx = a[0]; p.vz = a[1]; p.s = Math.hypot(a[0], a[1]); p.x += a[0] * U * dt; p.z += a[1] * U * dt; p.age += dt; if (p.x > F.x1 || p.z < F.z0 || p.z > F.z1) P[n] = spawn(false); } P.f = F; }
   function drawFlow(t, dt) {
     cam.dy = 0;
+    if (STU.view === "car") return drawCar(t);
     const F = STU.res.flow, z = STU.res.zone.elements, polys = z.map((n) => stuMesh(stuGeo(n)));
     fit([[[F.x0, F.z0], [F.x1, F.z1]]], 1, false); road();
     if (STU.view === "pressure") { const [a, b] = S2(F.x0, F.z1), [c3, d] = S2(F.x1, F.z0), cw = (c3 - a) / F.nx, chh = (d - b) / F.nz;
@@ -407,18 +449,13 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     polys.forEach((p) => poly(p, {}));
   }
 
-  function stageMode() {                                    // the wind tunnel is the existing card, drawn into the stage
-    const want = STU.step === 4 && STU.view === "tunnel";
-    if (want && !tunnelHost) { const v = VISUALS.find((x) => x.id === "tunnel"); if (typeof TV !== "undefined") TV.view = STU.wing === "front_wing" ? "front" : "rear"; tunnelHost = el("div", { class: "stu-tunnel" }); stage.append(tunnelHost); cv.style.display = "none";
-      try { v.draw(tunnelHost, { card: tunnelHost }); } catch (e) { tunnelHost.append(el("div", { class: "err" }, String(e.message || e))); } }
-    if (!want && tunnelHost) { tunnelHost.remove(); tunnelHost = null; cv.style.display = ""; }
-  }
+
   const t0 = { step: -1, at: 0 };
   function frame(now) {
     if (!cv.isConnected) return;
     raf = requestAnimationFrame(frame);
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0; last = now;
-    if (!visible || tunnelHost) return;
+    if (!visible) return;
     const key = STU.step + ":" + STU.sub + ":" + STU.el + ":" + STU.wing; if (t0.step !== key) { t0.step = key; t0.at = now; } const t = now - t0.at;
     c2.setTransform(cv.width / DW, 0, 0, cv.width / DW, 0, 0); ground();
     try {
@@ -428,7 +465,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     } catch (e) { txt(String(e.message || e), 30, DH - 30, { col: "#ff8a8a" }); }
   }
   new IntersectionObserver((e) => { visible = e[0].isIntersecting; }).observe(stage);
-  redraw(); stageMode();
+  redraw();
   if (STU.step >= 3) go(STU.step);
   raf = requestAnimationFrame(frame);
 }, { wide: true, first: true });

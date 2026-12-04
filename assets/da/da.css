@@ -1,0 +1,89 @@
+/* Data Analysis (data.html): on top of assets/ws/workspace.css (colours, buttons, title and status bars). */
+html, body { height: 100%; margin: 0; }
+.da { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; min-height: 0; }
+.da-top select { border-radius: 6px; border: 0; padding: 3px 6px; font-weight: 600; }
+.da-top .btn { margin: 0; }
+.da-links { gap: 2px; }
+.da-links a { color: #fff; text-decoration: none; padding: 4px 12px; border-radius: 5px; font-weight: 600; }
+.da-links a.on { background: #fff; color: var(--navy); }
+.da-links a:not(.on):hover { background: rgba(255,255,255,.12); }
+.da-body { display: grid; grid-template-columns: 290px 1fr; min-height: 0; }
+.da-left { border-right: 1px solid var(--line); background: var(--surface-2); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.da-sec { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.da-sec h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.da-sec:first-child { max-height: 48%; overflow: auto; }
+.da-chsec { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.da-chsec input { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; }
+#da-channels { overflow: auto; display: flex; flex-direction: column; gap: 1px; }
+.da-ch { display: flex; justify-content: space-between; gap: 6px; text-align: left; border: 0; background: transparent; padding: 3px 6px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--text); }
+.da-ch:hover { background: var(--surface); }
+.da-ch.on { background: var(--navy); color: #fff; }
+.da-ch small { color: var(--text-3); } .da-ch.on small { color: rgba(255,255,255,.7); }
+.da-ch.k-math span::before { content: "ƒ "; color: var(--accent, #2a78d6); }
+.da-ch.k-derived span::before { content: "≈ "; color: var(--text-3); }
+.da-sess { margin-bottom: 10px; }
+.da-sess-h { display: flex; align-items: center; gap: 6px; }
+.da-sess-h i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.da-sess-h b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.da-meta { margin: 2px 0 4px; }
+.da-laps { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0; }
+.da-laps td { padding: 1px 3px; white-space: nowrap; }
+.da-laps tr.ref td { background: rgba(42,120,214,.10); }
+.da-laps tr.best td:nth-child(3) { font-weight: 700; color: var(--good); }
+.da-laps .mini { width: auto; padding: 0 5px; font-size: 11px; height: 18px; }
+.sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; border: 1px solid var(--line); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+.da-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.da-tabs { display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--line); background: var(--surface); overflow-x: auto; }
+.da-tab { border: 1px solid transparent; border-bottom: 0; background: transparent; padding: 6px 12px; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.da-tab.on { background: var(--bg, #fff); border-color: var(--line); color: var(--text); margin-bottom: -1px; }
+.da-view { flex: 1; overflow: auto; padding: 8px 12px; min-height: 0; }
+.da-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 6px; font-size: 12px; }
+.da-tools select, .da-tools input, .da-row select, .da-row input, .da-card input[type=search] { border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; background: var(--surface); color: var(--text); }
+.da-tools .btn { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); padding: 3px 10px; cursor: pointer; font-weight: 600; font-size: 12px; color: var(--text-2); }
+.seg button.on { background: var(--navy); color: #fff; }
+.da-panes { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.da-pane { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 4px 1px 8px; cursor: pointer; background: var(--surface); }
+.da-pane.on { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); }
+.da-pane .mini { width: 18px; height: 16px; font-size: 10px; border: 0; background: transparent; }
+.da-plot { width: 100%; }
+.da-cursor { overflow-x: auto; margin-top: 4px; }
+.da-ct, .da-t { border-collapse: collapse; font-size: 12px; }
+.da-ct th, .da-ct td, .da-t th, .da-t td { padding: 3px 8px; border-bottom: 1px solid var(--line-2, var(--line)); white-space: nowrap; }
+.da-ct th, .da-t th { text-align: left; font-weight: 600; color: var(--text-2); background: var(--surface-2); position: sticky; top: 0; }
+.da-t tr.best td { background: rgba(27,175,122,.10); }
+.da-t td.best { font-weight: 700; color: var(--good); }
+.da-t td.warn { color: var(--bad); font-weight: 600; }
+.da-tw { overflow-x: auto; max-width: 100%; margin: 4px 0 10px; }
+.da-scroll { max-width: 1200px; }
+.da-scroll h3 { margin: 14px 0 6px; font-size: 14px; }
+.da-scroll h4 { margin: 10px 0 4px; font-size: 12px; color: var(--text-2); }
+.da-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; background: var(--surface); }
+.da-card h3 { margin: 0 0 6px; }
+.da-card > summary { cursor: pointer; font-weight: 600; }
+.da-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; font-size: 12px; }
+.da-row .btn { margin: 0; }
+.da-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 10px 0; }
+.da-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.da-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; max-height: 160px; overflow: auto; }
+.da-chipb { border: 1px solid var(--line); background: var(--surface-2); border-radius: 12px; padding: 2px 9px; font-size: 11px; cursor: pointer; color: var(--text-2); }
+.da-chipb.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.chip-x { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 4px 1px 8px; margin: 0 4px 4px 0; }
+.chip-x .mini { width: 18px; height: 16px; border: 0; background: transparent; }
+.note { border-left: 3px solid var(--accent, #2a78d6); background: var(--surface-2); padding: 6px 10px; margin: 6px 0; font-size: 12px; border-radius: 0 6px 6px 0; }
+.note.warn { border-color: var(--bad); }
+.da-proc .da-card { max-width: 900px; }
+.da-empty { max-width: 640px; margin: 40px auto; text-align: center; color: var(--text-2); }
+.da-empty h2 { color: var(--text); }
+.da-empty .btn { margin: 6px; }
+.da-empty.err { color: var(--bad); }
+body.drop .da-view { outline: 3px dashed var(--accent, #2a78d6); outline-offset: -8px; }
+@media (max-width: 800px) {
+  .da-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .da-left { max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .da-top .ws-product, .da-top #da-sample { display: none; }
+}

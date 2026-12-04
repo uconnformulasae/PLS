@@ -75,7 +75,7 @@ function loadOcct() {
   return occt;
 }
 /* File -> list of {positions: Float32Array, index: Uint32Array|null, color} in the file's own units. */
-async function readMeshes(name, buf) {
+export async function readMeshes(name, buf) {
   const ext = name.toLowerCase().split(".").pop();
   if (["step", "stp", "iges", "igs"].includes(ext)) {
     const o = await loadOcct(), r = (ext.startsWith("ig") ? o.ReadIgesFile : o.ReadStepFile)(new Uint8Array(buf), null);

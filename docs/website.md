@@ -21,7 +21,7 @@ python .github/build.py --lapsim ../PLS-main --serve         # build, then open 
 
 | piece | what it does |
 |---|---|
-| `index.html`, `assets/css/`, `assets/js/`, `assets/img/` | The page: `app.js` (pages, visuals, running), `editors.js`, `tunnel.js`, `wings.js`, `workbench.js` (team publishing, import / export, optimisation), `multibody.js`, `topology.js`, and `worker.js` (Pyodide). |
+| `index.html`, `assets/css/`, `assets/js/`, `assets/img/` | The page: `app.js` (pages, visuals, running), `editors.js`, `cfd3d.js` (3-D flow replay), `wings.js`, `wingstudio.js`, `enginestudio.js`, `diffstudio.js`, `suspstudio.js`, `workbench.js` (team publishing, import / export, optimisation), `multibody.js`, `topology.js`, and `worker.js` (Pyodide). |
 | `assets/py/lapsim_web.py` | The bridge: calls `lapsim` and returns JSON (inputs, event results, every lap channel, subsystem data, sweeps). |
 | `.github/build.py` | Zips `lapsim/`, `cars/` and `tracks/` from a checkout of `main`, with the bridge, into `assets/py/lapsim.zip`, then runs both cars **from that zip** to write the baseline `assets/data/*.json`. |
 | `assets/data/` | What the page reads: baseline results, drivers, pre-computed multibody and CFD runs, the team's published designs (`team/`). |
@@ -79,9 +79,28 @@ Colours are the variables at the top of `assets/css/app.css`. `--navy` (`#000E2F
 * **Brakes**: rotor temperature through the lap and through endurance, repeated stops, corner hardware.
 * **Aero**: each wing element alone, from a panel method in the bridge (`airfoil()`); real section coordinates can be pasted in.
 
-* **Virtual wind tunnel (2-D)** on the Aero page (`assets/js/tunnel.js`): a lattice-Boltzmann flow solver running in
-  the page on side-view slices built from `cars/ct17_ic/aero_geometry.yaml` (`tunnel_shapes()` in the bridge). Flow patterns and
-  the direction of a change only: it is two-dimensional and far below the car's Reynolds number.
+* **Wing studio** on the Aero page (`assets/js/wingstudio.js`): the wing designed step by step and solved with the
+  bridge's panel method. Its Flow step has a **Whole car** view (both wings on the car's side outline from
+  `tunnel_shapes()`, their downforce, induced drag, centre of pressure and front balance, against the CAD). It
+  replaced the 2-D lattice-Boltzmann wind tunnel, whose loads were per metre of one slice at a Reynolds number far
+  below the car's.
+
+* **Engine studio** on the Powertrain page (IC, `assets/js/enginestudio.js`): the R6 animated cycle by cycle, in the
+  wing studio's look. Five steps: the engine turning (pistons, rods, flat-plane crank, valves, spark, restrictor,
+  plenum, titanium 4-2-1 exhaust), the cycle (p-V and pressure against crank angle, burn, valve lifts, knock), crank
+  torque (each cylinder, piston inertia, speed ripple), the dyno (full throttle with your settings, the car as it
+  stands, the motor dyno and the spec sheet), and a standing start through the six gears on the paddle shifter.
+  The model is `fsae_pt.cycle` through the bridge's `engine_cycle()` and `engine_launch()`; see docs/analyses.md.
+
+* **Differential studio** on the Powertrain page (IC, `assets/js/diffstudio.js`): the Drexler LSD in the same look.
+  Five steps: a section through the diff turning, the locking curves, one corner from lift to full throttle (open and
+  spool beside it), a lap by the quasi-steady and the multibody car, and a preload or ramp sweep. Bridge
+  `diff_curves()`, `diff_lap()`, `diff_sweep()`; see docs/analyses.md.
+
+* **Suspension studio** first on the Suspension page (both cars, `assets/js/suspstudio.js`): kinematics from the
+  hardpoints in bump and roll, steering and anti geometry, springs and roll, a quarter car over a bump, each tire in a
+  corner, the multibody car around an event, and a spring / bar / camber sweep. Bridge `susp_studio()`,
+  `susp_sweep()` and `transient()`; see docs/analyses.md.
 
 * **3-D flow replay** on the Aero page: the saved CFD runs (surface pressure, streamlines, smoke) rotated in the
   page, from `assets/data/cfd/*.json`. These files hold the car's surface mesh. They are pre-computed (see
@@ -89,7 +108,7 @@ Colours are the variables at the top of `assets/css/app.css`. `--navy` (`#000E2F
 
 * **Real wing sections**: `assets/py/wing_sections.json` holds F1 to F3 and R1 to R4 cut out of the wing CAD (the CAD's
   fourth front flap, F4, is not on the car and is left out): shape, chord, angle, where along the span each one runs.
-  The single-element card, the tunnel and the **wing stacks** card (elements solved together in ground effect,
+  The single-element card, the wing studio and the **wing stacks** card (elements solved together in ground effect,
   `wing_stack()` in the bridge) all use it. It is pre-computed (see "Pre-computed data" below).
 
 Each of these writes an ordinary input override (`geom:frame`, `geom:hardpoints`, `geom:tracks`, or a config key),
@@ -115,7 +134,7 @@ subsystem data in the browser (`preview()` in the bridge, no lap); lap times cha
   trackside-adjustment search are `lapsim.studies.optimize` and `lapsim.studies.adjust`, run with the full powertrain
   model (`sensitivity()`, `optimise()`, `trackside()`).
 * **Wing designer** (`assets/js/wings.js`): every element to scale where it sits on the car; section, chord, angle,
-  position, slot and skin can be changed, and the endplates' size and material. It feeds the 2-D tunnel directly and
+  position, slot and skin can be changed, and the endplates' size and material. It feeds the wing studio directly and
   the lap simulation only through "Use this wing in the full car simulation".
 
 ## Multibody
@@ -133,13 +152,15 @@ The **Multibody** page (`assets/js/multibody.js`) shows the car as a multibody s
 
 ## Topology
 
-The **Topology** page (`assets/js/topology.js`) runs `lapsim/studies/topology.py` on `main`: the lightest stiff 2-D
-shape of a rocker or an upright (front or side view), front or rear, for the loads the lap puts on its corner.
-Acceleration, skidpad and autocross give each corner's contact-patch forces; their envelope plus a bump case are the
-load cases, applied at the part's pickups from the hard-point file. SIMP topology optimisation (plane stress, density
-filter, optimality criteria) finds the shape; the new part's mass goes back into the car and the events are re-run.
-`.github/build.py` writes the baseline (front rocker, `assets/data/topology_<car>.json`); **Optimise** runs it in the
-browser with the inputs as they stand (`topology()` in the bridge), about 10 s at resolution 60.
+The **Topology Optimization** page (`assets/js/topology.js`) and the workspace's **Topology** tab
+(`assets/ws/topology3d.js`) run the same 3-D optimiser, `assets/ws/topo/core.js`: a part (rocker, upright, lower or
+upper wishbone, or a custom bracket from your own pickups) in a design space (your CAD body, or a box around its
+pickups), its load cases from acceleration, skidpad and autocross plus a bump case, carried through the corner's links
+to the pickups (`assets/data/topology3d_<car>.json` from `.github/build.py`, or `topology_loads()` in the bridge with
+the inputs as they stand). SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
+part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
+part's mass goes into the car. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
+three.js view. The settings are shared between the two.
 
 ## Pre-computed data
 

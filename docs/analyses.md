@@ -14,7 +14,7 @@ the menu only for that car.
 | `IC/notebooks/suspension/4_compare_and_sweep.ipynb` | design variants and sweeps | Studies → Sweep one input; Garage → Compare |
 | `IC/notebooks/compare/00–14` | 15 subsystem variant comparisons | Garage → Compare (variants are cars); Studies → Sweep; Studies → **Which inputs move the lap** (new: the compare notebooks' `lap_effect.csv`) |
 | `IC/notebooks/powertrain.ipynb` | engine, VE, gearing, driveline losses, cooling and fuel | Powertrain; Cooling & fuel |
-| `IC/notebooks/aerodynamics.ipynb` | component aero, wings, balance | Aero (wing designer, virtual wind tunnel, endplates, loads) |
+| `IC/notebooks/aerodynamics.ipynb` | component aero, wings, balance | Aero (wing studio, wing designer, endplates, loads) |
 | `IC/notebooks/cfd_*.ipynb` | CFD cases and their effect on the lap | Aero → 3-D flow replay (results exported by `web/export_cfd.py`); Fluent itself does not run in a browser |
 | `IC/notebooks/frame.ipynb` | spaceframe beam model, torsional stiffness | Chassis & frame (editor, 3-D, tubes, sizes, materials) |
 | `IC/notebooks/multibody/` | time-domain car, minimum-lap-time solve | Multibody (transient check runs live; the CasADi/IPOPT optimum is pre-computed by `web/export_mb.py`) |
@@ -64,7 +64,8 @@ chapter bar), and works out the story's information for the wing you design (`as
    load, the tip vortex and induced drag, endplate height, ground effect (front wing), and **On the lap**. That writes
    both wings into the car's aero inputs (downforce, drag, mass) and runs the full-car simulation.
 5. **Flow & drag**: the air around your wing (particles or the pressure field), the drag broken into skin friction and
-   induced drag, and the 2-D wind tunnel of the whole car with your wing in it.
+   induced drag, and the whole car: both wings on its side view with their downforce, induced drag, centre of
+   pressure and front balance (this replaced the 2-D lattice-Boltzmann wind tunnel).
 
 How the numbers are made: `lapsim_web.wing_stack` and `wing_flow` solve each stretch of span with the 2-D panel
 method on your meshed sections. `wdFinite` corrects for the span and endplates (effective aspect ratio
@@ -72,7 +73,85 @@ AR(1 + 1.9 h/b), lifting line). `_profile_drag` estimates skin friction (turbule
 result is set beside the CAD wing solved on the same mesh, so the change is like for like. The model has no
 viscosity, so nothing stalls; trust the change between designs more than the absolute load.
 
-The design is the wing designer's: changes made in either one show in the other and in the wind tunnel.
+The design is the wing designer's: changes made in either one show in the other.
+
+## The engine studio (Powertrain page, IC)
+
+The restricted R6 animated cycle by cycle, in the wing studio's look: 1 the engine turning, 2 the cycle (p-V loop,
+pressure against crank angle for all four cylinders, burn, valve lifts, knock), 3 crank torque, 4 the dyno, 5 a
+standing start through the six gears on the pneumatic paddle shifter, drawn on a dash.
+
+The model is `IC/fsae_pt/cycle.py`, a crank-angle model on top of the mean-value engine the lap uses
+(`fsae_pt.engine`). The mean-value model sets the air each cylinder traps (20 mm restrictor, plenum, VE with the
+runner and primary tuning). The cycle model resolves one cycle: slider-crank geometry, intake at plenum pressure,
+compression from IVC, a Wiebe burn from the spark, expansion, blow-down and the exhaust stroke. The share of the
+fuel's heat that does work is fitted per rpm so that at the base settings (config compression ratio, best spark, base
+burn) the gross work equals the mean-value model's; spark, burn and compression ratio then move the work through the
+cycle itself. Knock is a Livengood-Wu integral of the Douaud-Eyzat ignition delay in the end gas. The crank torque is
+each cylinder's pressure × piston area × dx/dθ, plus the reciprocating inertia, firing 1-2-4-3 on a flat-plane crank.
+Con-rod length, valve events and lifts, burn duration and reciprocating mass are ASSUMED (`CycleSettings`).
+
+The bridge's `engine_cycle()` returns one operating point, the full-throttle curves (with the settings and for the
+car as it stands), a spark sweep and the motor dyno; `engine_launch()` runs `accel_run` on a 150 m straight.
+"Put into the car" writes the restrictor, fuel, lambda, runner and primary lengths and rev limit as powertrain
+inputs, and spark, burn and compression ratio as `engine.torque_scale` (their full-throttle torque from 6000 rpm up
+over the base model's).
+
+The engine is calibrated to the spec sheet's 85 hp: `engine.spec_power` in `ct17_powertrain.yaml`, met at the
+dyno correction air (101.325 kPa, 25 °C) by fitting `eta_indicated` (now 0.4142, `calibrate.fit_spec_power`). At the
+track's 95.9 kPa the same engine makes 79.0 hp, next to the motor dyno's 79.2 hp. Every lap, the multibody car and
+the optimal-control lap use this engine.
+
+## The differential studio (Powertrain page, IC)
+
+The Drexler FSAE V3 limited-slip differential, in the wing studio's look (`assets/js/diffstudio.js`): 1 a section
+through the diff turning (sprocket and housing, cross pins in the ramp notches, pressure rings, plate packs, side
+gears, halfshafts), with each rear tire's force, whether the plates slip, the ramp unrolled and the car from above
+with the yaw moment; 2 lock torque and torque bias ratio against axle torque on the drive and coast ramps; 3 one
+corner at the skidpad's speed swept from full lift to full throttle, with an open diff and a spool beside it;
+4 a lap driven by the quasi-steady model and by the multibody car (`fsae_vd.multibody.Chassis`); 5 event times and
+points through the preload or ramp options.
+
+The model is `fsae_pt.drivetrain.Differential`: lock torque = preload + L·|T|, L = lock-up at 45° / tan(ramp)
+(0.51 from the binder), so 43 N·m and 60° / 45° give bias ratios of 1.83 on power and 3.08 off power. The same model
+now drives the multibody car: `Chassis` splits the rear drive with `split_scalar` (quasi-steady fast path) or
+`torque_split` (wheel speeds), and the CasADi corner models (`chassis_corner_sym`, `fsae_mbd.car_sym`, `car`) with
+the smooth `drexler_torques`. The bridge's `diff_curves()`, `diff_lap()` and `diff_sweep()` feed the studio; "Put into
+the car" writes `pt:differential.type`, `.preload`, `.drive_ramp_deg` and `.coast_ramp_deg`.
+
+The Multibody page lists what each studio (engine, differential, wings, topology) has put into the car, and the
+transient check plots each rear wheel's drive force, the torque across the diff, its lock torque and its yaw
+moment. The minimum-lap-time solve lumps each axle, so the differential does not act there; its engine limit is the
+85 hp engine.
+
+## The suspension studio (Suspension page, both cars)
+
+The suspension in the wing studio's look (`assets/js/suspstudio.js`), seven chapters:
+
+1. **Kinematics**: one axle from behind in bump or roll, solved in 3-D from the OptimumK hardpoints
+   (`fsae_vd.hardpoints.Corner`): arms, upright, tie rod, pull rod, rocker and damper, the front-view instant
+   centres and the roll centre they make, and camber, toe (bump steer), roll centre, half track and motion ratio
+   against wheel travel.
+2. **Steering**: the front corner from the side (caster, mechanical trail, side-view instant centre, anti-dive;
+   anti-squat and anti-lift for the rear), the steering axis from the front (KPI, scrub radius), Ackermann from above,
+   and the camber that caster and KPI add with steer.
+3. **Springs & roll**: the body rolling about the roll centre on springs, bar and tires; roll stiffness split
+   (springs, ARB, with the tires in series), wheel and ride rates, ride frequencies, roll gradient, and pitch against
+   longitudinal g on the anti geometry.
+4. **Dampers**: a quarter car (corner sprung mass, unsprung mass, wheel rate, tire rate, split bump / rebound
+   damping from the damping ratios) over a 25 mm cosine bump at 12 m/s: body, wheel, tire load (0 = airborne), the
+   damper force-velocity line and the road-to-body and road-to-wheel transmissibility.
+5. **In a corner**: `vehicle.state` at 15 m/s swept in lateral g: each tire's load, camber to the road and μ, the
+   lateral load transfer split into geometric (roll centre), elastic (springs and bar) and unsprung parts, the front
+   share of it, and which axle limits first at 10-25 m/s.
+6. **Around a lap**: the transient check (`fsae_vd.multibody`) on one event with the studio's settings: roll, pitch
+   and wheel loads against the quasi-steady lap.
+7. **Setup**: event times and points through the spring rates and ARB blades of `adjustability`, or static camber.
+
+Settings: spring rate, ARB blade, static camber, camber shim, tie-rod and pull-rod length change (trackside
+`adjust.*`: toe and ride height through the linkage), bump and rebound damping ratio, per axle. Bridge
+`susp_studio(car, settings, overrides)` and `susp_sweep()`; "Put into the car" writes them as `vehicle:` inputs, which
+the lap, the transient (multibody) check and the Multibody page's studio card read.
 
 ## The wing story (kept, not on the site)
 

@@ -28,7 +28,7 @@ const I = {   // inline icons (stroke = currentColor), 20x20
 const PAGES = [
   ["overview", "Full car", "Full car simulation"], ["drivers", "Driver", "Driver"], ["lap", "Lap explorer", "Lap explorer"],
   ["powertrain", "Powertrain", "Powertrain"], ["energy", "Energy", "Accumulator (EV) / cooling and fuel (IC)"], ["tires", "Tires", "Tires and grip"],
-  ["suspension", "Suspension", "Suspension"], ["aero", "Aero", "Aero (wing designer, 2-D tunnel, CFD replay)"], ["brakes", "Brakes", "Brakes"],
+  ["suspension", "Suspension", "Suspension"], ["aero", "Aero", "Aero (wing studio, wing designer, CFD replay)"], ["brakes", "Brakes", "Brakes"],
   ["chassis", "Chassis", "Chassis and frame"], ["multibody", "Multibody", "Multibody (min-time lap, transient check)"], ["topology", "Topology", "Topology optimisation"],
   ["studies", "Studies", "Studies (sweeps)"], ["optimise", "Optimize", "Optimization"], ["data", "Import / export", "Import and export (CAD, results)"],
   ["team", "Team", "Team designs and publishing"], ["inputs", "All inputs", "All inputs"], ["about", "Home", "Home (what each section does)"],
@@ -47,7 +47,7 @@ export function registerCommands(app) {
     { id: "car.ic", label: "Car: CT-17 IC", group: "Car", run: () => app.setCar("ic"), active: () => s().car === "ic" },
     { id: "car.ev", label: "Car: CT-17 EV", group: "Car", run: () => app.setCar("ev"), active: () => s().car === "ev" },
     { id: "ws.design", label: "Workspace: Design (model + 3-D)", group: "Workspace", key: "Alt+1", run: () => app.workspace("design") },
-    { id: "ws.data", label: "Workspace: Data analysis", group: "Workspace", key: "Alt+2", run: () => app.workspace("data") },
+    { id: "ws.data", label: "Data analysis (its own page)", group: "Workspace", key: "Alt+2", run: () => app.workspace("data") },
     { id: "ws.simulate", label: "Workspace: Simulation project", group: "Workspace", key: "Alt+3", run: () => app.workspace("simulate") },
     { id: "ws.subsystems", label: "Workspace: Subsystems (every page of the site)", group: "Workspace", key: "Alt+4", run: () => app.workspace("subsystems") },
     ...PAGES.map(([id, short, label]) => ({ id: "page." + id, label: `Open page: ${label}`, short, group: "Page", icon: I.page,

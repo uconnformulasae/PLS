@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000E2F">
+<meta name="description" content="UConn Formula SAE data analysis: logged runs, laps, channels, math and filters, and the real car against the lap simulation.">
+<title>UConn FSAE · Data Analysis</title>
+<link rel="icon" href="assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="assets/ws/workspace.css?v=c92c52bc14">
+<link rel="stylesheet" href="assets/da/da.css?v=c92c52bc14">
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
+<script type="module" src="assets/da/main.js?v=c92c52bc14"></script>
+</head>
+<body>
+<div class="da">
+  <header class="ws-title da-top">
+    <a class="ws-brand" href="index.html" title="Back to the lap-sim site"><img src="assets/img/logo.png" alt="UConn Formula SAE" height="22"></a>
+    <span class="ws-product">Data Analysis</span>
+    <nav class="ws-switch da-links" aria-label="Areas">
+      <a href="index.html">Lap Sim</a><a href="workspace.html">Workspace</a><a class="on" href="data.html" aria-current="page">Data</a>
+    </nav>
+    <span class="spacer"></span>
+    <button id="da-import" class="btn small primary" title="Import logged runs: RaceStudio (AiM) or MoTeC CSV exports, or any CSV with a time column">Import runs…</button>
+    <button id="da-sample" class="btn small" title="A synthetic run: the lap sim's endurance lap driven 6 % slower, with sensor noise">Sample run</button>
+    <select id="da-car" aria-label="Car the runs are compared with"><option value="ic">CT-17 IC</option><option value="ev">CT-17 EV</option></select>
+  </header>
+  <div class="da-body">
+    <aside class="da-left">
+      <section class="da-sec"><h4>Sessions &amp; laps</h4><div id="da-sessions"></div></section>
+      <section class="da-sec da-chsec"><h4>Channels</h4><input id="da-chfind" type="search" placeholder="Find a channel…"><div id="da-channels"></div></section>
+    </aside>
+    <main class="da-main">
+      <nav class="da-tabs" id="da-tabs" role="tablist"></nav>
+      <div class="da-view" id="da-view"></div>
+    </main>
+  </div>
+  <footer class="ws-status">
+    <span id="ws-dot" class="dot"></span><span id="ws-status">Loading…</span>
+    <span class="spacer"></span>
+    <span class="muted">Runs in your browser. Nothing you import leaves this device.</span>
+  </footer>
+</div>
+</body>
+</html>

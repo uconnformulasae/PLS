@@ -1,0 +1,114 @@
+/* The topology optimiser's core, shared by the workspace's Topology tab (assets/ws/topology3d.js) and the site's
+   Topology Optimization page (assets/js/topology.js): the parts and their load cases (assets/data/topology3d_<car>.json,
+   or the bridge's topology_loads() with the inputs as they stand), the design space (a box around the pickups or a
+   CAD body), the problem, the run, and its summary. No UI, no state of its own: every function takes the options. */
+import { buildProblem } from "./problem.js";
+import { TopoRun } from "./run.js";
+export { TopoRun };
+export { isoSurface, smooth, stl } from "./mesh.js";
+export { world, local } from "./problem.js";
+
+export const PARTS = { rocker: "Rocker (bell crank)", upright: "Upright", lower_wishbone: "Lower wishbone", upper_wishbone: "Upper wishbone", custom: "Custom part (any bracket or mount)" };
+export const RES = { 3000: "Quick (about 3,000 elements)", 8000: "Standard (about 8,000)", 16000: "Fine (about 16,000)", 30000: "Very fine (about 30,000, slow)" };
+export const ROLES = { support: "held", load: "loaded", boss: "kept solid", off: "ignored" };
+export const UNITS = { mm: 1, m: 1000, in: 25.4 };
+export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 } };
+export const defaultOpt = () => ({ part: "rocker", axle: "front", space: "box", pad: 8, material: "al7075-t6", volfrac: 0.12, res: 8000, rmin: 1.5, maxit: 120, goal: "stiff", sf: 2,
+  off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
+export const defaultCustom = () => ({ pickups: [{ name: "mount A", p_mm: [0, 0, 0], boss_mm: 8, role: "support" }, { name: "load point", p_mm: [60, 0, 0], boss_mm: 8, role: "load", F: [0, 0, -1000], M: [0, 0, 0] }] });
+
+/* The part being designed (loads: the topology3d json of the car), with the pickups' roles and bosses as edited. */
+export function partOf(loads, o, custom, car) {
+  if (o.part === "custom") {
+    const P = custom.pickups;
+    const xs = P.map((p) => p.p_mm), c = [0, 1, 2].map((k) => xs.reduce((s, p) => s + p[k], 0) / Math.max(1, xs.length));
+    return { name: "custom part", count: 1, sprung: true, notes: ["a custom part: one load case, the forces and moments typed in the pickup table"],
+      frame: { origin_mm: c, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }, pickups: P.map((p) => ({ name: p.name, p_mm: p.p_mm, boss_mm: p.boss_mm, role: p.role })),
+      cases: [{ name: "custom", loads: Object.fromEntries(P.filter((p) => p.role === "load").map((p) => [p.name, { F: p.F || [0, 0, 0], M: p.M || [0, 0, 0] }])) }] };
+  }
+  const d = loads?.axles?.[o.axle];
+  if (!d || d.error) return null;
+  const p = d.parts[o.part]; if (!p) return null;
+  const key = `${car}.${o.axle}.${o.part}`;
+  return Object.assign({}, p, { key, pickups: p.pickups.map((q) => Object.assign({}, q, { role: o.roles[`${key}.${q.name}`] || q.role, boss_mm: o.boss[`${key}.${q.name}`] || q.boss_mm })) });
+}
+export function caseList(part, o) {
+  const on = o.caseOn?.[part.key || "custom"];
+  return part.cases.map((_, i) => i).filter((i) => !on || on[i] !== false);
+}
+/* The CAD body in car axes (mm), with the units, the mirror (a right-side part on the left corner) and the offset. */
+export function cadTris(cad, o) {
+  if (!cad) return null;
+  const s = UNITS[cad.units] || 1, f = o.off, m = o.mirror ? -1 : 1, t = cad.tris, out = new Float32Array(t.length);
+  for (let i = 0; i < t.length; i += 3) { out[i] = t[i] * s + f[0]; out[i + 1] = m * t[i + 1] * s + f[1]; out[i + 2] = t[i + 2] * s + f[2]; }
+  return out;
+}
+/* The offset that puts the CAD body's centre on the pickups' centre. */
+export function centreOffset(part, cad, o) {
+  const t = cadTris(cad, Object.assign({}, o, { off: [0, 0, 0] })), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], t[i + k]); hi[k] = Math.max(hi[k], t[i + k]); }
+  const P = part.pickups.filter((q) => q.role !== "off").map((q) => q.p_mm), plo = [0, 1, 2].map((k) => Math.min(...P.map((p) => p[k]))), phi = [0, 1, 2].map((k) => Math.max(...P.map((p) => p[k])));
+  return [0, 1, 2].map((k) => +(((plo[k] + phi[k]) - (lo[k] + hi[k])) / 2).toFixed(2));
+}
+/* {part, mat, spec, meta}: the voxel problem for the options. */
+export function makeProblem(loads, o, custom, cad, car) {
+  const part = partOf(loads, o, custom, car); if (!part) throw new Error("no loads for this part yet");
+  const mats = loads?.materials || DEFAULT_MATS, mat = mats[o.material] || Object.values(mats)[0];
+  if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
+  return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad }, caseIdx: caseList(part, o),
+    targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin }) };
+}
+export const goalOf = (o, mat) => (o.goal === "light" ? { sf: Math.max(1, +o.sf || 2), yield_MPa: mat.yield_MPa } : null);
+/* The density of every grid element (0 outside the design space) from the active elements' densities. */
+export function gridValues(P, xPhys) {
+  const val = new Float32Array(P.meta.grid.nx * P.meta.grid.ny * P.meta.grid.nz), m = P.spec.mask;
+  let a = 0; for (let e = 0; e < val.length; e++) if (m[e]) val[e] = xPhys[a++];
+  return val;
+}
+export function summarise(P, out) {
+  const { meta, mat } = P, h3 = (meta.grid.h_mm / 1e3) ** 3, ne = meta.grid.nx * meta.grid.ny * meta.grid.nz;
+  const val = new Float32Array(ne); out.act.forEach((e, a) => { val[e] = out.xPhys[a]; });
+  let solid = 0; for (const v of out.xPhys) if (v > 0.5) solid++;
+  const p99 = out.stress.map((s) => { const a = []; for (let i = 0; i < s.length; i++) if (out.xPhys[i] > 0.5) a.push(s[i]); a.sort((x, y) => x - y); return a.length ? a[Math.floor(0.99 * (a.length - 1))] : 0; });
+  const worst = p99.indexOf(Math.max(...p99));
+  const vm = new Float32Array(ne); out.act.forEach((e, a) => { vm[e] = out.xPhys[a] > 0.5 ? out.stress[worst][a] / 1e6 : 0; });
+  return { val, vm, out, meta, mass_g: solid * h3 * mat.rho * 1e3, space_g: meta.elements * h3 * mat.rho * 1e3, cad_g: meta.cadElements ? meta.cadElements * h3 * mat.rho * 1e3 : null,
+    p99_MPa: p99.map((s) => s / 1e6), worst, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6 })),
+    part: P.part, mat };
+}
+/* The car's mass change when `count` parts of g0 grams each become the optimised part. */
+export const massChange_kg = (r, g0) => (r.mass_g - g0) / 1e3 * (r.part.count || 2);
+/* Triangles (flat Float32Array, file units) of a mesh list from any reader ({positions, index}). */
+export function trianglesOf(meshes) {
+  let n = 0; for (const m of meshes) n += (m.index ? m.index.length : m.positions.length / 3) / 3;
+  const tris = new Float32Array(9 * n); let o = 0;
+  for (const m of meshes) { const P = m.positions, I = m.index, c = I ? I.length : P.length / 3; for (let t = 0; t < c; t++) { const v = I ? I[t] : t; tris[o++] = P[3 * v]; tris[o++] = P[3 * v + 1]; tris[o++] = P[3 * v + 2]; } }
+  let ext = 0; for (let i = 0; i < tris.length; i++) ext = Math.max(ext, Math.abs(tris[i]));
+  return { tris, n, units: ext < 3 ? "m" : "mm" };
+}
+/* STL (binary or ASCII) and OBJ without three.js, for the site page (the workspace also reads STEP, IGES and glTF). */
+export function readSimpleMesh(name, buf) {
+  const ext = name.toLowerCase().split(".").pop();
+  if (ext === "stl") {
+    const dv = new DataView(buf), nt = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0;
+    if (buf.byteLength === 84 + 50 * nt) {
+      const p = new Float32Array(9 * nt);
+      for (let t = 0; t < nt; t++) for (let k = 0; k < 9; k++) p[9 * t + k] = dv.getFloat32(84 + 50 * t + 12 + 4 * k, true);
+      return [{ positions: p, index: null }];
+    }
+    const v = [...new TextDecoder().decode(buf).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap((m) => [+m[1], +m[2], +m[3]]);
+    if (!v.length) throw new Error("no triangles in this STL");
+    return [{ positions: Float32Array.from(v), index: null }];
+  }
+  if (ext === "obj") {
+    const V = [], I = [];
+    for (const l of new TextDecoder().decode(buf).split("\n")) {
+      const t = l.trim().split(/\s+/);
+      if (t[0] === "v") V.push(+t[1], +t[2], +t[3]);
+      else if (t[0] === "f") { const f = t.slice(1).map((s) => { const i = parseInt(s, 10); return i < 0 ? V.length / 3 + i : i - 1; }); for (let k = 1; k + 1 < f.length; k++) I.push(f[0], f[k], f[k + 1]); }
+    }
+    if (!I.length) throw new Error("no faces in this OBJ");
+    return [{ positions: Float32Array.from(V), index: Uint32Array.from(I) }];
+  }
+  throw new Error(`.${ext}: this page reads STL and OBJ. For STEP, IGES or glTF use the Workspace's Topology tab`);
+}

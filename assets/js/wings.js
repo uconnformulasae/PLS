@@ -1,9 +1,9 @@
 /* Wing designer: every wing element drawn where it sits on the car, to scale, and editable (section shape, chord,
-   angle, position, slot to the element ahead, skin material), plus the endplates. Loaded after tunnel.js.
+   angle, position, slot to the element ahead, skin material), plus the endplates. Loaded after cfd3d.js.
 
    The design lives in WD (kept in this browser per car, and saved with a team design). It does not touch the lap
    simulation until "Use this wing in the full car simulation" writes the change into the aero inputs.
-   Geometry is built here in the page (so the 2-D wind tunnel follows it at once); loads come from the bridge's
+   Geometry is built here in the page (so the wing studio follows it at once); loads come from the bridge's
    panel method (wing_stack) and are then corrected for the finite span and the endplates. */
 "use strict";
 
@@ -87,13 +87,13 @@ function wdFinite(wing, design = true) {
 }
 
 // ------------------------------------------------------------------ the designer card
-V("aero", "wingdesign", "Wing designer", "Every element where it sits on the car, to scale. Drag a leading edge to move an element, or change its section, chord, angle, slot and skin. The loads and the wind tunnel follow.", (b, ctx) => {
+V("aero", "wingdesign", "Wing designer", "Every element where it sits on the car, to scale. Drag a leading edge to move an element, or change its section, chord, angle, slot and skin. The loads and the wing studio follow.", (b, ctx) => {
   const els0 = wdBaseEls(); if (!els0.length || !els0[0].le) throw new Error("the wing sections are not in this build: they come from export_wings.py in the team's research folder (fsae_lapsim/web/), copied to assets/py/wing_sections.json");
   const rho = GEO().air_density || 1.12, holder = el("div"), ctl = el("div", { class: "ctl" }), form = el("div"), out = el("div"), est = el("div");
   if (!wdBase(WD.el) || wdBase(WD.el).wing !== WD.wing) WD.el = wdBaseEls().find((e) => e.wing === WD.wing).name;
   let ed;
   const zones = () => wdZones(WD.wing), zoneOf = () => { const zs = zones(); let k = zs.findIndex((z) => z.elements.includes(WD.el) && z.elements.length > 1); if (k < 0) k = zs.findIndex((z) => z.elements.includes(WD.el)); return Math.max(0, WD.zone != null && zs[WD.zone] && zs[WD.zone].elements.includes(WD.el) ? WD.zone : k); };
-  const after = (redrawForm = true) => { ed.draw(); if (redrawForm) drawForm(); clearTimeout(WD.timer); WD.timer = setTimeout(solve, 550); const t = CARDS.get("tunnel"); if (t && t.ctx.rebuild) t.ctx.rebuild(); const p = CARDS.get("endplates"); if (p && p.ctx.local) p.ctx.local(); };
+  const after = (redrawForm = true) => { ed.draw(); if (redrawForm) drawForm(); clearTimeout(WD.timer); WD.timer = setTimeout(solve, 550); const p = CARDS.get("endplates"); if (p && p.ctx.local) p.ctx.local(); };
   const build = () => {
     ed = viewEditor({
       views: [{ title: `${WD.wing === "front_wing" ? "Front" : "Rear"} wing, side view, to scale (front of the car on the left). Drag a leading edge to move its element.`, ax: [0, 2], sign: [1, 1], names: ["x", "z"] }],
@@ -226,6 +226,6 @@ V("aero", "endplates", "Endplates", "Size and material of each plate. The outer 
   ctx.local();
 }, { wide: true });
 
-// the old single-element and stack cards are replaced by the designer; order: tunnel, designer, endplates
+// the old single-element and stack cards are replaced by the designer; order: load positions, designer, endplates
 for (const id of ["airfoil", "wingstack"]) { const i = VISUALS.findIndex((v) => v.id === id); if (i >= 0) VISUALS.splice(i, 1); }
-for (const id of ["endplates", "wingdesign"]) { const i = VISUALS.findIndex((v) => v.id === id), m = VISUALS.splice(i, 1)[0]; VISUALS.splice(VISUALS.findIndex((v) => v.id === "tunnel") + 1, 0, m); }
+for (const id of ["endplates", "wingdesign"]) { const i = VISUALS.findIndex((v) => v.id === id), m = VISUALS.splice(i, 1)[0]; VISUALS.splice(VISUALS.findIndex((v) => v.id === "aero_layout") + 1, 0, m); }

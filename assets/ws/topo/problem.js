@@ -1,0 +1,149 @@
+/* A part + a design space -> the voxel problem for simp3d.js.
+
+   part   {frame: {origin_mm, axes (3 unit rows u, v, w)}, pickups: [{name, p_mm, boss_mm, role}], cases: [{name, loads: {pickup: {F, M}}}]}
+          (assets/data/topology3d_<car>.json, from fsae_vd.topology.parts3d, or a custom part made in the workspace)
+   space  {kind: "box", pad_mm}                 a box around the pickups, along the part's frame
+          {kind: "cad", tris: Float32Array}     a closed CAD body (9 numbers per triangle, mm, car axes); the
+                                                pickups' bosses are added to it so every pickup is connected
+   Pickups: "support" = held (every node inside its boss), "load" = carries the case's force and moment (spread over
+   the nodes inside its boss so they add up to it exactly), "boss" = kept solid, carries nothing, "off" = ignored.
+   Every support and load boss is kept solid (passive) so the optimiser cannot cut a pickup off. */
+
+export const local = (fr, p) => { const d = [p[0] - fr.origin_mm[0], p[1] - fr.origin_mm[1], p[2] - fr.origin_mm[2]]; return fr.axes.map((a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2]); };
+export const world = (fr, q) => [0, 1, 2].map((k) => fr.origin_mm[k] + fr.axes[0][k] * q[0] + fr.axes[1][k] * q[1] + fr.axes[2][k] * q[2]);
+const rot = (fr, v) => fr.axes.map((a) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2]);   // car-axes vector -> local
+
+/* Which elements of the grid lie inside a closed triangle mesh (local mm): parity of crossings along +w through each
+   column centre. Open or overlapping meshes give stripes; the caller reports how much of the grid came out solid. */
+function voxelize(tris, g) {
+  const { nx, ny, nz, h, lo } = g, cols = Array.from({ length: nx * ny }, () => []);
+  for (let t = 0; t < tris.length; t += 9) {
+    const ax = tris[t], ay = tris[t + 1], az = tris[t + 2], bx = tris[t + 3], by = tris[t + 4], bz = tris[t + 5], cx = tris[t + 6], cy = tris[t + 7], cz = tris[t + 8];
+    const det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(det) < 1e-12) continue;                       // edge-on to the ray
+    const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - lo[0]) / h - 0.5)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - lo[0]) / h - 0.5));
+    const j0 = Math.max(0, Math.ceil((Math.min(ay, by, cy) - lo[1]) / h - 0.5)), j1 = Math.min(ny - 1, Math.floor((Math.max(ay, by, cy) - lo[1]) / h - 0.5));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      // tiny offset so a column through a shared edge or vertex is counted once
+      const px = lo[0] + (i + 0.5) * h + 1e-7 * h, py = lo[1] + (j + 0.5) * h + 1.3e-7 * h;
+      const l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / det, l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / det, l3 = 1 - l1 - l2;
+      if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+      cols[i + nx * j].push(l1 * az + l2 * bz + l3 * cz);
+    }
+  }
+  const mask = new Uint8Array(nx * ny * nz);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const z = cols[i + nx * j].sort((a, b) => a - b);
+    for (let q = 0; q + 1 < z.length; q += 2) {
+      const k0 = Math.max(0, Math.ceil((z[q] - lo[2]) / h - 0.5)), k1 = Math.min(nz - 1, Math.floor((z[q + 1] - lo[2]) / h - 0.5));
+      for (let k = k0; k <= k1; k++) mask[i + nx * (j + ny * k)] = 1;
+    }
+  }
+  return mask;
+}
+
+export function buildProblem({ part, space, caseIdx, targetElements = 8000, material, volfrac = 0.3, rmin = 1.5 }) {
+  const fr = part.frame, picks = part.pickups.filter((q) => q.role !== "off");
+  if (!picks.some((q) => q.role === "support")) throw new Error("hold at least one pickup (role: support), or the part is free to fly away");
+  const cases = (caseIdx || part.cases.map((_, i) => i)).map((i) => part.cases[i]).filter(Boolean);
+  if (!cases.length) throw new Error("pick at least one load case");
+  if (!picks.some((q) => q.role === "load")) throw new Error("no pickup carries a load (role: load)");
+  const P = picks.map((q) => ({ ...q, q: local(fr, q.p_mm), r: Math.max(1, q.boss_mm || 8) }));
+  // ---- bounds (local mm)
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const grow = (p, r = 0) => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k] - r); hi[k] = Math.max(hi[k], p[k] + r); } };
+  let tris = null;
+  if (space.kind === "cad") {
+    if (!space.tris || !space.tris.length) throw new Error("import a CAD body for the design space first");
+    tris = new Float32Array(space.tris.length);
+    for (let t = 0; t < space.tris.length; t += 3) { const q = local(fr, [space.tris[t], space.tris[t + 1], space.tris[t + 2]]); tris[t] = q[0]; tris[t + 1] = q[1]; tris[t + 2] = q[2]; grow(q); }
+    for (const p of P) grow(p.q, p.r);
+  } else {
+    const pad = Math.max(0, +space.pad_mm || 0);
+    for (const p of P) grow(p.q, p.r + pad);
+    const rmax = Math.max(...P.map((p) => p.r));
+    for (let k = 0; k < 3; k++) if (hi[k] - lo[k] < 2 * rmax) { const c = (hi[k] + lo[k]) / 2; lo[k] = c - rmax; hi[k] = c + rmax; }   // a flat part still gets a boss's thickness
+  }
+  const ext = [0, 1, 2].map((k) => hi[k] - lo[k]);
+  // ---- grid: element size for about targetElements in the design space (one correction for a CAD body's fill)
+  let h = Math.cbrt(ext[0] * ext[1] * ext[2] / targetElements), g, mask;
+  for (let pass = 0; pass < 2; pass++) {
+    const n = ext.map((e) => Math.max(2, Math.ceil(e / h)));
+    g = { nx: n[0], ny: n[1], nz: n[2], h, lo: lo.map((v, k) => v - (n[k] * h - ext[k]) / 2) };
+    mask = tris ? voxelize(tris, g) : new Uint8Array(g.nx * g.ny * g.nz).fill(1);
+    let cnt = 0; for (const v of mask) cnt += v;
+    if (!tris || pass || !cnt) break;
+    const fill = cnt / mask.length;
+    h = Math.cbrt(ext[0] * ext[1] * ext[2] * fill / targetElements);
+  }
+  const { nx, ny, nz } = g, ne = nx * ny * nz;
+  const cad = tris ? mask.reduce((a, v) => a + v, 0) : null;
+  // ---- passive solids: every pickup's boss; added to the design space too
+  const passive = new Int8Array(ne), ctr = (i, j, k) => [g.lo[0] + (i + 0.5) * h, g.lo[1] + (j + 0.5) * h, g.lo[2] + (k + 0.5) * h];
+  for (const p of P) {
+    const r = p.r, i0 = Math.max(0, Math.floor((p.q[0] - r - g.lo[0]) / h)), i1 = Math.min(nx - 1, Math.floor((p.q[0] + r - g.lo[0]) / h));
+    const j0 = Math.max(0, Math.floor((p.q[1] - r - g.lo[1]) / h)), j1 = Math.min(ny - 1, Math.floor((p.q[1] + r - g.lo[1]) / h));
+    const k0 = Math.max(0, Math.floor((p.q[2] - r - g.lo[2]) / h)), k1 = Math.min(nz - 1, Math.floor((p.q[2] + r - g.lo[2]) / h));
+    let n = 0;
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = ctr(i, j, k);
+      if (Math.hypot(c[0] - p.q[0], c[1] - p.q[1], c[2] - p.q[2]) <= Math.max(r, 0.75 * h)) { const e = i + nx * (j + ny * k); mask[e] = 1; passive[e] = 1; n++; }
+    }
+    if (!n) { const i = Math.min(nx - 1, Math.max(0, Math.floor((p.q[0] - g.lo[0]) / h))), j = Math.min(ny - 1, Math.max(0, Math.floor((p.q[1] - g.lo[1]) / h))), k = Math.min(nz - 1, Math.max(0, Math.floor((p.q[2] - g.lo[2]) / h))); const e = i + nx * (j + ny * k); mask[e] = 1; passive[e] = 1; }
+  }
+  // ---- nodes of the design space, and each pickup's nodes
+  const nnx = nx + 1, nny = ny + 1, nn = nnx * nny * (nz + 1), onNode = new Uint8Array(nn);
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (mask[i + nx * (j + ny * k)])
+    for (let c = 0; c < 8; c++) onNode[(i + (c & 1)) + nnx * ((j + ((c >> 1) & 1)) + nny * (k + (c >> 2)))] = 1;
+  const nodePos = (n) => [g.lo[0] + (n % nnx) * h, g.lo[1] + (Math.floor(n / nnx) % nny) * h, g.lo[2] + Math.floor(n / (nnx * nny)) * h];
+  const nodesOf = (p) => {
+    const out = [], r = Math.max(p.r, 0.9 * h);
+    const i0 = Math.max(0, Math.floor((p.q[0] - r - g.lo[0]) / h)), i1 = Math.min(nx, Math.ceil((p.q[0] + r - g.lo[0]) / h));
+    const j0 = Math.max(0, Math.floor((p.q[1] - r - g.lo[1]) / h)), j1 = Math.min(ny, Math.ceil((p.q[1] + r - g.lo[1]) / h));
+    const k0 = Math.max(0, Math.floor((p.q[2] - r - g.lo[2]) / h)), k1 = Math.min(nz, Math.ceil((p.q[2] + r - g.lo[2]) / h));
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const n = i + nnx * (j + nny * k); if (!onNode[n]) continue;
+      const x = nodePos(n); if (Math.hypot(x[0] - p.q[0], x[1] - p.q[1], x[2] - p.q[2]) <= r) out.push(n);
+    }
+    return out;
+  };
+  const fixed = new Uint8Array(3 * nn), sets = {};
+  for (const p of P) sets[p.name] = nodesOf(p);
+  for (const p of P) if (p.role === "support") for (const n of sets[p.name]) fixed[3 * n] = fixed[3 * n + 1] = fixed[3 * n + 2] = 1;
+  // ---- loads: force spread evenly, moment as forces w x r with w = J^-1 M (J the nodes' polar inertia) - exact sums
+  const loads = cases.map((c) => {
+    const f = new Float64Array(3 * nn);
+    for (const p of P) {
+      if (p.role !== "load") continue;
+      const L = c.loads[p.name]; if (!L) continue;
+      const ns = sets[p.name]; if (!ns.length) continue;
+      const F = rot(fr, L.F || [0, 0, 0]), M = rot(fr, L.M || [0, 0, 0]);
+      const X = ns.map((n) => nodePos(n).map((v) => v / 1e3)), cg = [0, 1, 2].map((k) => X.reduce((s, x) => s + x[k], 0) / X.length);
+      const R = X.map((x) => [x[0] - cg[0], x[1] - cg[1], x[2] - cg[2]]);
+      let w = [0, 0, 0];
+      if (M.some((v) => Math.abs(v) > 1e-9) && R.length > 2) {
+        const J = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+        for (const r of R) { const rr = r[0] * r[0] + r[1] * r[1] + r[2] * r[2]; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) J[a][b] += (a === b ? rr : 0) - r[a] * r[b]; }
+        w = solve3(J, M);
+      }
+      ns.forEach((n, t) => {
+        const r = R[t], fw = [w[1] * r[2] - w[2] * r[1], w[2] * r[0] - w[0] * r[2], w[0] * r[1] - w[1] * r[0]];
+        for (let d = 0; d < 3; d++) f[3 * n + d] += F[d] / ns.length + fw[d];
+      });
+    }
+    return f;
+  });
+  let nact = 0; for (const v of mask) nact += v;
+  const spec = { nx, ny, nz, h: h / 1e3, mask, passive, fixed, loads, E: material.E_GPa * 1e9, nu: material.nu, volfrac, rmin, penal: 3, move: 0.1 };
+  const meta = { grid: { nx, ny, nz, h_mm: h, lo_mm: g.lo }, frame: fr, elements: nact, cadElements: cad, cases: cases.map((c) => c.name),
+    pickups: P.map((p) => ({ name: p.name, role: p.role, q: p.q, r: p.r, nodes: sets[p.name].length })), rho: material.rho, yield_MPa: material.yield_MPa };
+  const lonely = meta.pickups.filter((p) => (p.role === "support" || p.role === "load") && !p.nodes);
+  if (lonely.length) throw new Error(`no grid nodes at ${lonely.map((p) => p.name).join(", ")}: make its boss bigger or the grid finer`);
+  return { spec, meta };
+}
+
+function solve3(A, b) {
+  const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const D = det(A); if (Math.abs(D) < 1e-30) return [0, 0, 0];
+  return [0, 1, 2].map((c) => det(A.map((row, i) => row.map((v, j) => (j === c ? b[i] : v)))) / D);
+}

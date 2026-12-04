@@ -10,7 +10,7 @@
 "use strict";
 
 PAGES.splice(PAGES.findIndex((p) => p.id === "lap") + 1, 0,
-  { id: "multibody", label: "Multibody", lap: true,
+  { id: "multibody", label: "Multibody Dynamics", lap: true,
     intro: "The car as a multibody system: pitch, roll, heave, yaw and tire lag instead of a string of steady states. The minimum-lap-time solve finds the fastest racing line and inputs for the chassis model; the transient check drives the car in the time domain along the quasi-steady speed profile." });
 
 const MB = {
@@ -181,6 +181,30 @@ async function runTransient(btn, msg) {
   clearInterval(tick); MB.running = false; btn.disabled = false;
 }
 
+/* Which studio inputs are in the car, and which of the models read them. Every studio writes into S.overrides; the
+   quasi-steady lap and the transient check build the car from those, so the studios are part of both. */
+const MB_STUDIOS = [
+  ["Engine studio", "Powertrain", (k) => /^pt:(engine|intake|fuel|exhaust)\./.test(k), "the R6's torque curve (restrictor, fuel, mixture, tuned lengths, spark and compression as a torque scale)"],
+  ["Differential studio", "Powertrain", (k) => k.startsWith("pt:differential."), "the Drexler's type, preload and ramps: how the drive splits between the rear wheels"],
+  ["Suspension studio", "Suspension", (k) => /^vehicle:(front|rear)\.(spring_rate|arb_blade_length|static_camber_deg|damping_ratio_)/.test(k) || /^vehicle:adjust\.(camber_shim|tie_rod|pull_rod)_/.test(k), "springs, anti-roll bars, camber, toe, ride height and dampers"],
+  ["Wing designer and studio", "Aero", (k) => k.startsWith("vehicle:aero."), "downforce, drag and mass of each wing"],
+  ["Topology", "Structures", (k) => k === "vehicle:mass.mass_no_driver", "the car's mass after the optimised parts"],
+  ["Other inputs", "Inputs", null, "set on the Inputs page or the workbench"]];
+V("multibody", "mb_studios", "The studios in the multibody car", "What the engine, differential, suspension, wing and topology studios have put into the car, and which models drive with it.", (b) => {
+  const ov = S.overrides[S.car] || {}, keys = Object.keys(ov), used = new Set();
+  const rows = MB_STUDIOS.map(([name, page, test, what]) => {
+    const ks = keys.filter((k) => !used.has(k) && (test ? test(k) : true)); ks.forEach((k) => used.add(k));
+    return [name, page, ks.length ? ks.map((k) => `${k.replace(/^(pt|vehicle):/, "")} = ${typeof ov[k] === "number" ? +ov[k].toPrecision(5) : ov[k]}`).join(", ") : "as built", what];
+  });
+  b.append(table({ columns: ["studio", "page", "in the car now", "what it changes"], rows }));
+  const tr = MB.trOv[S.car], inTr = tr && same(tr, ov);
+  b.append(el("ul", { class: "prose muted", style: "font-size:12.5px" },
+    el("li", {}, el("b", {}, "Quasi-steady lap: "), "reads all of them on Run simulation."),
+    el("li", {}, el("b", {}, "Transient check (multibody, in your browser): "), "reads all of them; the rear drive goes through the same differential model, wheel by wheel. ",
+      keys.length ? (inTr ? "The run below includes them." : "Press Run transient check to drive the car with them.") : ""),
+    el("li", {}, el("b", {}, "Minimum-lap-time solve: "), "solved natively for the car as built (the engine at its 85 hp calibration). Its chassis lumps each axle, so it has no left and right rear wheel for the differential to split between; the transient check is where the diff acts.")));
+}, { wide: true, car: "ic" });
+
 V("multibody", "tr_run", "Transient check", "The car driven through each event in the time domain (pitch, roll, heave, yaw and tire lag, 2 ms steps) by a driver model following the quasi-steady speed profile. Runs in your browser with the inputs as they stand.", (b) => withMB(b, () => {
   const d = MB.tr[S.car], ov = MB.trOv[S.car] || {}, nOv = Object.keys(ov).length, nNow = Object.keys(S.overrides[S.car]).length;
   const msg = el("span", { class: "muted" });
@@ -216,6 +240,15 @@ V("multibody", "tr_handling", "Transient handling", "Steer, body slip, yaw rate 
     { title: "path error [m]", series: [{ name: "lateral error", x: s, y: c.e_lat, color: PAL[2] }] }]);
 }), { wide: true, off: true });
 
+V("multibody", "tr_diff", "Transient differential", "Each rear wheel's drive force, the torque the differential moves across and its lock torque, and the yaw moment it puts on the car, wheel by wheel in the time domain.", (b) => withMB(b, () => {
+  const x = needTr(), c = x.channels, s = c.s, p = plotDiv();
+  if (!c.Fx_rl) throw new Error("this transient run has no differential channels: press Run transient check");
+  b.append(p);
+  mbStack(p, [{ title: "rear drive force [N]", series: [{ name: "RL", x: s, y: c.Fx_rl, color: CORNER_COL.rl, width: 1.3 }, { name: "RR", x: s, y: c.Fx_rr, color: CORNER_COL.rr, width: 1.3 }] },
+    { title: "torque across the diff [N·m]", series: [{ name: "moved across", x: s, y: c.diff_dT, color: C_TR }, { name: "lock torque", x: s, y: c.diff_lock, color: C_QSS, width: 1.2, dash: "dot" }] },
+    { title: "yaw moment [N·m]", series: [{ name: "from the diff", x: s, y: c.diff_Mz, color: NAVY }] }]);
+}), { wide: true, car: "ic" });
+
 V("multibody", "tr_loads", "Transient wheel loads", "Each corner, with the dynamic load transfer.", (b) => withMB(b, () => {
   const x = needTr(), c = x.channels, s = c.s, p = plotDiv(); b.append(p);
   mbStack(p, [{ title: "wheel load [N]", series: ["fl", "fr", "rl", "rr"].map((w) => ({ name: w.toUpperCase(), x: s, y: c["Fz_" + w], color: CORNER_COL[w], width: 1.3 })) },
@@ -231,6 +264,6 @@ V("multibody", "tr_aero", "Transient aero", "Downforce and front-wing ground cle
 V("multibody", "mb_about", "What the two models are", "", (b) => b.append(el("div", { class: "prose", html: `
 <ul>
 <li><b>Minimum-lap-time solve</b> (<code>fsae_vd.mb_study</code>, <code>ocp</code>, <code>chassis_sym</code>): a 15-state lumped-axle chassis in path coordinates, with the engine and gearbox drive limit, tire relaxation, heave, pitch and roll. The racing line, speed, steering, drive and brake come out of one optimisation (Radau collocation, IPOPT). It is graded A to F by its constraint violation, IPOPT's optimality, a time-domain replay of its inputs, the quasi-steady lap and the logged runs.</li>
-<li><b>Transient check</b> (<code>fsae_vd.multibody</code>): the same car as the lap simulation driven in the time domain by a path-following driver model on the quasi-steady speed profile. It shows whether the quasi-steady lap is drivable and how far the attitude lags it.</li>
+<li><b>Transient check</b> (<code>fsae_vd.multibody</code>): the same car as the lap simulation driven in the time domain by a path-following driver model on the quasi-steady speed profile. Each rear wheel spins on its own and the drive reaches them through the differential model (the Drexler&rsquo;s preload and ramps), so the engine, differential, wing and mass inputs from the studios all act here. It shows whether the quasi-steady lap is drivable and how far the attitude lags it.</li>
 <li>The optimal-control solve needs IPOPT, which is not in the browser build of CasADi, so it is computed natively (<code>python web/export_mb.py</code>) for the baseline car. The transient check is plain NumPy and runs here.</li>
 </ul>` })), { wide: true, off: true });

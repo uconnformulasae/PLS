@@ -13,16 +13,16 @@ PAGES.splice(PAGES.findIndex((p) => p.id === "about") + 1, 0,
 
 /* The Analyze menu, grouped by subsystem. A page added later that is not listed here lands in "More". */
 const NAV_GROUPS = [
-  ["Vehicle dynamics", ["tires", "suspension", "multibody", "lap"]],
+  ["Vehicle Dynamics", ["tires", "suspension", "multibody", "lap"]],
   ["Powertrain", ["powertrain", "energy"]],
   ["Aerodynamics", ["aero"]],
-  ["Chassis & frame", ["chassis", "topology"]],
+  ["Chassis & Frame", ["chassis", "topology"]],
   ["Brakes", ["brakes"]],
   ["Driver", ["drivers"]],
-  ["Studies & data", ["studies", "inputs", "data", "team"]],
+  ["Studies & Data", ["studies", "inputs", "data", "team"]],
 ];
 const NAV_TOP = ["about", "garage", "build", "@analyze", "overview", "optimise", "race"];
-const NAV_LABEL = { about: "Home", overview: "Full-car sim", optimise: "Optimize" };
+const NAV_LABEL = { about: "Home", overview: "Full Car Simulation", optimise: "Optimize" };
 const SHELL_PAGES = { garage: () => (typeof CATALOG !== "undefined" ? CATALOG.page() : garagePage()), build: buildPage, race: racePage };
 const short = (t) => { t = String(val(t) || ""); const i = t.indexOf(". "); t = i > 0 ? t.slice(0, i) : t.replace(/\.$/, ""); return t.length > 72 ? t.slice(0, 70) + "…" : t; };
 const goPage = (id) => { location.hash = `${S.car}/${id}`; };
@@ -89,7 +89,8 @@ function drawNav() {
     const top = $("header.top");
     top.insertBefore(nav, $(".top-controls"));
     top.insertBefore(el("button", { class: "btn ghost-light small navtoggle", "aria-label": "Menu", onclick: () => top.classList.toggle("navopen") }, "Menu"), nav);
-    $(".top-controls").prepend(el("a", { class: "wslink", href: "workspace.html", title: "The engineering workspace (model tree, 3-D, data)" }, "Workspace"));
+    $(".top-controls").prepend(el("a", { class: "wslink", href: "workspace.html", title: "The engineering workspace (model tree, 3-D, topology)" }, "Workspace"),
+      el("a", { class: "wslink", href: "data.html", title: "Data analysis: logged runs against the lap sim" }, "Data"));
     document.addEventListener("click", (e) => { if (!e.target.closest(".mainnav .dd")) closeMenus(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
     const fit = () => document.documentElement.style.setProperty("--hdr-h", top.offsetHeight + "px");
@@ -161,30 +162,61 @@ const CAR_PATH = "M18 35 C18 27 40 24 70 24 L110 20 C140 17 175 19 200 24 L246 2
 const carSvg = () => { const s = sv("svg", { viewBox: "0 0 290 70", "aria-hidden": "true" }); s.append(sv("path", { d: CAR_PATH })); return s; };
 
 // ------------------------------------------------------------------ Home hero
+/* The track on the right shows one event at a time; swipe it (or use the arrows, the dots or a time tile) to change
+   event. Only the track moves: the copy and the tiles stay put. */
+const HERO_EVENTS = ["acceleration", "skidpad", "autocross", "endurance"];
+const HERO_NAME = { acceleration: "Acceleration", skidpad: "Skidpad", autocross: "Autocross", endurance: "Endurance" };
+const V_TOP = 100;                                           // km/h at the red end of the legend
+let heroEv = "autocross";
 function hero() {
   const res = R(), ev = res.events || {}, car = S.car;
-  const stat = (v, l) => el("div", {}, el("b", {}, v), el("span", {}, l));
-  const t = (e) => (ev[e] && ev[e].time_s != null ? ev[e].time_s.toFixed(e === "endurance" ? 0 : 2) + " s" : "—");
+  const t = (e) => (ev[e] && ev[e].time_s != null ? (e === "endurance" ? mmss(ev[e].time_s) : ev[e].time_s.toFixed(2) + " s") : "—");
+  const tile = (e) => el("button", { class: "stat ev-" + e, title: `Show the ${HERO_NAME[e].toLowerCase()} track`, onclick: () => show(e) },
+    el("b", {}, t(e)), el("span", {}, HERO_NAME[e]));
   const copy = el("div", { class: "copy" },
     el("span", { class: "kicker" }, `${carName(car)} · Michigan 2026 baseline`),
     el("h1", { html: "Design.<br>Simulate.<br><em>Go faster.</em>" }),
     el("p", {}, "UConn Formula SAE's predictive lap simulation. Build the car subsystem by subsystem, run all four dynamic events and see the points at Michigan, all in your browser."),
     el("div", { class: "ctas" },
-      el("button", { class: "btn primary", onclick: () => goPage("build") }, "Build your car"),
-      el("button", { class: "btn ghost-light", onclick: () => goPage("overview") }, "Full-car simulation"),
+      el("button", { class: "btn primary", onclick: () => goPage("build") }, "Build Your Car"),
+      el("button", { class: "btn ghost-light", onclick: () => goPage("overview") }, "Full Car Simulation"),
       el("button", { class: "btn ghost-light", onclick: () => goPage("garage") }, "Garage")),
-    el("div", { class: "stats" }, stat(t("autocross"), "Autocross"), stat(t("acceleration"), "Acceleration"),
-      stat(t("skidpad"), "Skidpad"), stat(totalPoints(res).toFixed(0), "Dynamic points")));
-  const viz = el("div", { class: "viz" });
+    el("div", { class: "stats" }, ...HERO_EVENTS.map(tile),
+      el("div", { class: "pts" }, el("b", {}, totalPoints(res).toFixed(0)), el("span", {}, "Dynamic Points"))));
+  const viz = el("div", { class: "viz", tabindex: "0", "aria-label": "Track animation: swipe or use the arrow keys to change event" });
+  const mid = el("span", { class: "mid" });
+  const dots = el("div", { class: "segbar evdots", style: "grid-column:1/-1" }, ...HERO_EVENTS.map((e) =>
+    el("button", { title: HERO_NAME[e], "aria-label": `Show ${HERO_NAME[e]}`, onclick: () => show(e) })));
   const box = el("section", { class: "hero bp" }, ...frame(), el("div", { class: "hdrrow", style: "grid-column:1/-1" },
-    el("span", {}, "Predictive lap sim"), el("span", { class: "mid" }, "Autocross · speed trace"), el("span", {}, carName(car))),
-    el("div", { class: "segbar", style: "grid-column:1/-1" }, ...[0, 1, 2, 3, 4].map((i) => el("i", { class: i < 1 ? "done" : i === 1 ? "on" : "" }))),
-    copy, viz);
-  try { trackViz(viz, res.laps.autocross); } catch (e) { /* no lap: the copy stands alone */ }
+    el("span", {}, "Predictive lap sim"), mid, el("span", {}, carName(car))), dots, copy, viz);
+  let dir = 0;
+  function show(e) {
+    const k = HERO_EVENTS.indexOf(e); if (k < 0) return;
+    dir = Math.sign(k - HERO_EVENTS.indexOf(heroEv)); heroEv = e;
+    mid.textContent = `${HERO_NAME[e]} · speed trace`;
+    dots.querySelectorAll("button").forEach((d, i) => { d.className = i === k ? "on" : ""; });
+    copy.querySelectorAll(".stat").forEach((s) => s.classList.toggle("on", s.classList.contains("ev-" + e)));
+    viz.replaceChildren();
+    const L = res.laps && res.laps[e];
+    if (!L || L.error || !L.x) viz.append(el("div", { class: "trkmsg" }, `No ${HERO_NAME[e].toLowerCase()} lap in this run.`));
+    else try { trackViz(viz, L, HERO_NAME[e], e === "endurance" || !ev[e] || ev[e].time_s == null ? null : ev[e].time_s); } catch (err) { viz.append(el("div", { class: "trkmsg" }, "The track could not be drawn.")); }
+    viz.append(el("button", { class: "trknav prev", "aria-label": "Previous event", onclick: () => step(-1) }, "‹"),
+      el("button", { class: "trknav next", "aria-label": "Next event", onclick: () => step(1) }, "›"));
+    if (dir) { viz.classList.remove("in-l", "in-r"); void viz.offsetWidth; viz.classList.add(dir > 0 ? "in-r" : "in-l"); }
+  }
+  const step = (d) => show(HERO_EVENTS[(HERO_EVENTS.indexOf(heroEv) + d + HERO_EVENTS.length) % HERO_EVENTS.length]);
+  // swipe: a mostly-horizontal drag over the track only; vertical drags still scroll the page (touch-action: pan-y)
+  let x0 = null, y0 = 0;
+  viz.addEventListener("pointerdown", (e) => { if (e.target.closest(".trknav")) return; x0 = e.clientX; y0 = e.clientY; });
+  viz.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1); });
+  viz.addEventListener("pointercancel", () => { x0 = null; });
+  viz.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); step(e.key === "ArrowRight" ? 1 : -1); } });
+  show(heroEv);
   return box;
 }
 
-function trackViz(host, lap) {
+function trackViz(host, lap, name = "Autocross", tShown = null) {
   const xs = lap.x, ys = lap.y, v = lap.channels.v, tt = lap.channels.t, n = Math.min(xs.length, ys.length, v.length);
   if (!n) return;
   let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
@@ -194,14 +226,14 @@ function trackViz(host, lap) {
   const P = (i) => [ox + (xs[i] - x0) * sc, H - (oy + (ys[i] - y0) * sc)];
   let vmin = Infinity, vmax = -Infinity, imin = 0, imax = 0;
   for (let i = 0; i < n; i++) { if (v[i] < vmin) { vmin = v[i]; imin = i; } if (v[i] > vmax) { vmax = v[i]; imax = i; } }
-  const svg = sv("svg", { class: "trk", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Autocross lap coloured by speed" });
+  const svg = sv("svg", { class: "trk", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": `${name} lap coloured by speed` });
   const all = []; for (let i = 0; i < n; i++) all.push(P(i).map((q) => q.toFixed(1)).join(","));
   svg.append(sv("polyline", { class: "shadow", points: all.join(" ") }));
   const CH = 90, step = Math.ceil(n / CH);
   for (let k = 0, j = 0; k < n - 1; k += step, j++) {
     const e = Math.min(n - 1, k + step), pts = [], vm = [];
     let len = 0; for (let i = k; i <= e; i++) { const p = P(i); if (pts.length) { const q = pts[pts.length - 1]; len += Math.hypot(p[0] - q[0], p[1] - q[1]); } pts.push(p); vm.push(v[i]); }
-    const f = (vm.reduce((a, b) => a + b, 0) / vm.length - vmin) / (vmax - vmin || 1);
+    const f = (vm.reduce((a, b) => a + b, 0) / vm.length) * 3.6 / V_TOP;       // fixed scale: 0 to 100 km/h, same colours on every event
     svg.append(sv("polyline", { class: "seg draw", points: pts.map((p) => p.map((q) => q.toFixed(1)).join(",")).join(" "), stroke: speedColor(f),
       style: `--len:${len.toFixed(1)};animation-delay:${(j / CH * 1.8).toFixed(3)}s;animation-duration:.35s` }));
   }
@@ -217,7 +249,7 @@ function trackViz(host, lap) {
   callout(imin, "Slowest " + kmh(vmin), side(imin), 40);
   const dot = sv("circle", { class: "car", r: 7, cx: P(0)[0], cy: P(0)[1] }); svg.append(dot);
   host.append(svg, el("div", { class: "legend" }, el("span", { class: "kicker" }, "Speed"), el("div", { class: "bar" }),
-    el("div", { class: "ends" }, el("span", {}, kmh(vmin)), el("span", {}, kmh(vmax))), el("div", { class: "note" }, `Lap ${tt[n - 1].toFixed(2)} s · shown 4× speed`)));
+    el("div", { class: "ends" }, el("span", {}, "0 km/h"), el("span", {}, V_TOP + " km/h")), el("div", { class: "note" }, `${name}${tShown == null ? " lap" : ""} ${(tShown == null ? tt[n - 1] : tShown).toFixed(2)} s · shown 4× speed`)));
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const T = tt[n - 1], t0 = performance.now() + 2000; let i = 0;
   const tick = (now) => {
@@ -240,17 +272,17 @@ function garagePage() {
     return el("button", { class: "carcard" + (c === S.car ? " cur" : ""), onclick: () => { location.hash = `${c}/overview`; } },
       el("span", { class: "tag " + c }, c === "ev" ? "Electric" : "Combustion"),
       el("h3", {}, carName(c)), carSvg(),
-      el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, f("autocross"))), el("div", {}, el("dt", {}, "Accel"), el("dd", {}, f("acceleration"))),
+      el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, f("autocross"))), el("div", {}, el("dt", {}, "Acceleration"), el("dd", {}, f("acceleration"))),
         el("div", {}, el("dt", {}, "Mass"), el("dd", {}, r && r.mass_kg ? r.mass_kg.toFixed(0) + " kg" : "…")),
-        el("div", {}, el("dt", {}, "Dyn. points"), el("dd", {}, r ? totalPoints(r).toFixed(0) : "…"))));
+        el("div", {}, el("dt", {}, "Dynamic Points"), el("dd", {}, r ? totalPoints(r).toFixed(0) : "…"))));
   };
   const empty = (title, text) => el("div", { class: "carcard empty" }, el("span", { class: "soon" }, "Phase 2"), el("b", {}, title), el("span", {}, text));
   return el("section", { class: "panel bp" }, ...frame(),
-    el("span", { class: "kicker" }, "Garage · Catalog"), el("h2", {}, "The cars"),
+    el("span", { class: "kicker" }, "Garage · Catalog"), el("h2", {}, "The Cars"),
     el("p", {}, "Every car in the catalog with its baseline results. Open one to analyse it; the Build and Optimize sections start from the car picked here."),
     el("div", { class: "showroom" }, card("ic"), card("ev"),
-      empty("Older UConn cars", "CT-14 to CT-16 join the catalog once their specs are in."),
-      empty("Your team", "Import a team pack (car file, hard points, dyno, tire fit, CAD) and keep your own catalog.")));
+      empty("Older UConn Cars", "CT-14 to CT-16 join the catalog once their specs are in."),
+      empty("Your Team", "Import a team pack (car file, hard points, dyno, tire fit, CAD) and keep your own catalog.")));
 }
 
 // ------------------------------------------------------------------ Build
@@ -259,7 +291,7 @@ const BUILD_STEPS = [
   ["suspension", "Suspension", "Hard points, rockers, springs and anti-roll bars, re-solved against the frame.", ["suspension", "tires"]],
   ["powertrain", "Powertrain", (c) => (c === "ev" ? "Motor, inverter, reduction and accumulator." : "Restricted engine, gearbox, chain, cooling and fuel."), ["powertrain", "energy"]],
   ["aero", "Aero", "Wings, endplates and undertray: downforce, drag and balance.", ["aero"]],
-  ["car", "Full car", "Driver in, then all four events and the points at Michigan.", ["drivers", "overview"]],
+  ["car", "Full Car", "Driver in, then all four events and the points at Michigan.", ["drivers", "overview"]],
 ];
 const buildKey = () => `lapsim.build.${S.car}`;
 const buildState = () => { try { return JSON.parse(localStorage.getItem(buildKey())) || {}; } catch (e) { return {}; } };
@@ -269,11 +301,11 @@ function buildPage() {
   const label = (id) => { const p = PAGES.find((x) => x.id === id); return p ? val(p.label) : id; };
   return el("section", { class: "panel bp" }, ...frame(),
     el("span", { class: "kicker" }, `Build · ${carName(S.car)} as the starting point`),
-    el("h2", {}, "Build your car"),
+    el("h2", {}, "Build Your Car"),
     el("p", {}, "Work through the car from the frame out in the 3-D builder: a SolidWorks-style workspace with the step tree, PropertyManager, the whole car in 3-D, drag-to-move hard points and CAD import (STEP, IGES, STL, OBJ, GLB). Skip a step and it keeps the most recent car's configuration. Or use each subsystem's page below."),
     el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px;position:relative;z-index:1" },
-      el("a", { class: "btn primary", href: "workspace.html#build", style: "text-decoration:none" }, "Open the 3-D builder"),
-      el("a", { class: "btn ghost-light", href: "workspace.html#design", style: "text-decoration:none" }, "Design workspace")),
+      el("a", { class: "btn primary", href: "workspace.html#build", style: "text-decoration:none" }, "Open the 3-D Builder"),
+      el("a", { class: "btn ghost-light", href: "workspace.html#design", style: "text-decoration:none" }, "Design Workspace")),
     el("div", { class: "segbar", style: "margin:0 0 16px" }, ...BUILD_STEPS.map(([id], i) => el("i", { class: st[id] ? "done" : i === done ? "on" : "" }))),
     el("div", { class: "steps" }, BUILD_STEPS.map(([id, name, text, pages]) => el("div", { class: "step" },
       el("h3", {}, name), el("p", {}, val(text)),
@@ -285,6 +317,6 @@ function buildPage() {
 // ------------------------------------------------------------------ Race
 function racePage() {
   if (typeof RACE !== "undefined") return RACE.page();
-  return el("section", { class: "panel bp" }, ...frame(), el("h2", {}, "Race your build"), el("p", {}, "The race page did not load. Reload the site."));
+  return el("section", { class: "panel bp" }, ...frame(), el("h2", {}, "Race Your Build"), el("p", {}, "The race page did not load. Reload the site."));
 }
 })();

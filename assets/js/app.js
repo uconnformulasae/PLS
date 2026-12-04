@@ -68,21 +68,21 @@ const pretty = (k) => {
 // ------------------------------------------------------------------ pages
 const PAGES = [
   { id: "about", label: "Home", intro: "Orientation: what this site is, what each section does and how to use it." },
-  { id: "overview", label: "Full car simulation", groups: ["events"], lap: true,
+  { id: "overview", label: "Full Car Simulation", groups: ["events"], lap: true,
     intro: "The whole car on all four events: times and points, where it is limited around the lap, and what the model is assuming. The driver chosen under Driver is the one in the car." },
   { id: "drivers", label: "Driver", intro: "Who is in the car. A driver's mass, seating and driving numbers go into the full car simulation." },
-  { id: "lap", label: "Lap explorer", lap: true, intro: "Every channel the simulation produces, along any event. Pick channels to stack them on a shared axis." },
+  { id: "lap", label: "Lap Explorer", lap: true, intro: "Every channel the simulation produces, along any event. Pick channels to stack them on a shared axis." },
   { id: "powertrain", label: "Powertrain", groups: ["powertrain"], lap: true,
     intro: (c) => c === "ic" ? "Restricted engine, six-speed gearbox, chain drive and differential." : "Motor, inverter, reduction, regen and the limits that cap drive torque at each speed." },
-  { id: "energy", label: (c) => c === "ev" ? "Accumulator" : "Cooling & fuel", groups: (c) => c === "ev" ? ["accumulator"] : ["cooling"],
+  { id: "energy", label: (c) => c === "ev" ? "Accumulator" : "Cooling & Fuel", groups: (c) => c === "ev" ? ["accumulator"] : ["cooling"],
     intro: (c) => c === "ev" ? "State of charge, pack voltage, current and temperatures carried lap by lap through endurance." : "Coolant and oil temperature, fan duty and fuel carried lap by lap through endurance." },
-  { id: "tires", label: "Tires & grip", groups: ["tires"], lap: true, intro: "The grip envelope the lap solver drives on, and the wheel loads behind it." },
+  { id: "tires", label: "Tires & Grip", groups: ["tires"], lap: true, intro: "The grip envelope the lap solver drives on, and the wheel loads behind it." },
   { id: "suspension", label: "Suspension", groups: ["suspension"], lap: true, intro: "Kinematics solved from the hardpoints, rates and roll stiffness, and body attitude around the lap." },
-  { id: "aero", label: "Aero", groups: ["aero"], intro: "Downforce, drag and balance from the component aero model at the aero-loaded ride height." },
+  { id: "aero", label: "Aerodynamic Elements", groups: ["aero"], intro: "Downforce, drag and balance from the component aero model at the aero-loaded ride height." },
   { id: "brakes", label: "Brakes", groups: ["brakes"], lap: true, intro: "Brake balance against the ideal split, rotor temperatures, and the corner hardware." },
-  { id: "chassis", label: "Chassis & frame", groups: ["chassis"], intro: "Mass, geometry and the spaceframe tube model." },
+  { id: "chassis", label: "Chassis & Frame", groups: ["chassis"], intro: "Mass, geometry and the spaceframe tube model." },
   { id: "studies", label: "Studies", intro: "Sweep any input and see what it does to each event. Studies run in your browser." },
-  { id: "inputs", label: "All inputs", intro: "Every input of the model. Values are SI unless you type a unit, e.g. 350 lbf/in, 11 in, 80 kW." },
+  { id: "inputs", label: "All Inputs", intro: "Every input of the model. Values are SI unless you type a unit, e.g. 350 lbf/in, 11 in, 80 kW." },
 ];
 const val = (v) => (typeof v === "function" ? v(S.car) : v);
 

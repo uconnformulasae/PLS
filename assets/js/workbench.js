@@ -5,7 +5,7 @@
 
 PAGES.splice(PAGES.findIndex((p) => p.id === "studies") + 1, 0,
   { id: "optimise", label: "Optimization", intro: "Set the prediction against what the car did on track, find which inputs matter, and let the optimiser search for a better set-up. These use the lap simulation's own tools and run in your browser." },
-  { id: "data", label: "Import & export", intro: "Take the changed car out to CAD and the config files, and bring CAD geometry and analysis results in." },
+  { id: "data", label: "Import & Export", intro: "Take the changed car out to CAD and the config files, and bring CAD geometry and analysis results in." },
   { id: "team", label: "Team", intro: "Design decisions the whole team shares: car designs, the driver list and corner assemblies. Publishing here changes what everyone sees; running a simulation never does." });
 
 const download = (name, text, type = "text/plain") => { const a = el("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); };

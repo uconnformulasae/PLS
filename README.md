@@ -7,13 +7,16 @@ fsae_ev_bms; `web/bridge/`), checked out next to this one as `../PLS-main` (`git
 
 ```
 index.html             the page
-workspace.html         the engineering workspace (Design / Data / Simulate; see assets/ws/README.md)
+workspace.html         the engineering workspace (Design / Simulate / Build / Topology; see assets/ws/README.md)
+data.html              data analysis: logged runs (RaceStudio / MoTeC CSV), laps, math channels and filters, the real
+                       car against the lap sim, and the lap sim's optimiser on the calibrated real car (assets/da/)
 _config.yml            GitHub Pages settings
 docs/website.md        how the site works: build, publishing, every page, pre-computed data
 assets/
   css/  js/  img/      style sheets (app.css = layout, theme.css = look), scripts (shell.js = navigation, Home, Garage, Build, Race), logo
   py/                  the bridge (lapsim_web.py, copied from main's web/bridge), wing sections, the bundle (lapsim.zip)
-  ws/                  the workspace's modules and style sheet
+  ws/                  the workspace's modules and style sheet (ws/topo/: the 3-D topology solver, its workers and mesher)
+  da/                  the data-analysis page: log.js (parsing, laps, sectors, math, filters), main.js (views), da.css
   data/                baseline results, drivers, pre-computed multibody and CFD runs, team designs (team/),
                        the Garage catalog (catalog/: one team pack per file, see docs/catalog.md)
 .github/
