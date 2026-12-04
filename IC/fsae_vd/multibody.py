@@ -114,6 +114,11 @@ class Chassis:
                        tp.cornering_stiffness_per_load, tp.mux_over_muy)
         self.bias = veh.bias if veh.bias is not None else 0.6
         self.crr = veh.crr + veh.toe_drag_coef
+        # rear differential: the car's own (fsae_pt: the Drexler ramp-and-plate LSD, preload + ramp locking), as the
+        # quasi-steady lap uses it; a plain fsae_vd car keeps the grip-proportional split
+        self.diff = getattr(veh, "diff", None)
+        self.r_drive = float(veh.dt.r) if hasattr(veh, "dt") else float(c.tires.tire_radius)
+        self._dlast = (0.0, 0.0, 0.0)                  # torque moved to the left rear wheel [N m], lock torque, kappa_t
         # drive-force limit (best gear, WOT) on a speed grid
         vg = np.linspace(0.0, 45.0, 451)
         try:
@@ -260,7 +265,15 @@ class Chassis:
             w.append((fy0, Dmax, fxmax, fx_lim))
         # longitudinal demand per wheel: drive shared by the rear wheels in proportion to the grip
         # they have left (locked / limited-slip diff); brakes by the fixed bias
-        if Fx_cmd >= 0:
+        if Fx_cmd >= 0 and self.diff is not None:
+            # the differential: inside wheel = the one on the side the car turns to (left for yaw rate > 0)
+            kap_t = self.tr * abs(r) / max(u, 1.0)
+            ii, io = (2, 3) if r >= 0 else (3, 2)
+            # capacities = the longitudinal grip the slip angle leaves (the same limit the wheels are clipped to below)
+            Fi, Fo, dT_in = self.diff.split_scalar(Fx_cmd, w[ii][3], w[io][3], Fz[ii], Fz[io], kap_t, self.r_drive)
+            fx_d = (0.0, 0.0, Fi, Fo) if ii == 2 else (0.0, 0.0, Fo, Fi)
+            self._dlast = (dT_in if ii == 2 else -dT_in, self.diff.lock_torque_scalar((Fi + Fo) * self.r_drive), kap_t)
+        elif Fx_cmd >= 0:
             lr_, rr_ = w[2][3], w[3][3]
             sh = lr_ / max(lr_ + rr_, 1e-6)
             fx_d = (0.0, 0.0, Fx_cmd * sh, Fx_cmd * (1 - sh))
@@ -281,6 +294,8 @@ class Chassis:
             Fxb += fbx; Fyb += fby
             Mz += xi * fby - yi * fbx
             ftire.append((fx, fy, Fz[i], fy0, Dmax))
+        if Fx_cmd >= 0 and self.diff is not None:      # torque difference as applied (after the per-wheel grip clip)
+            self._dlast = ((ftire[2][0] - ftire[3][0]) * self.r_drive, self._dlast[1], self._dlast[2])
         dy, info = self._body(y, Fxb, Fyb, Mz, aero, Sf, Sr, Jf, Jr, u, vy, r, ph, self.crr)
         return dy + dal, (Fz, ftire, Fxb, info[0], info[1], Fy_front, Sf, Sr, None)
 
@@ -291,7 +306,12 @@ class Chassis:
         ux, uy, om = y[16:20], y[20:24], y[24:28]
         # driver torque demand per wheel from the force command (loaded radius as the lever)
         Rl = [self.tstruct.radii(self.tstruct.deflection(Fz[i], corners[i].p))[0] for i in range(4)]
-        if Fx_cmd >= 0:
+        if Fx_cmd >= 0 and self.diff is not None:      # the differential on the spinning wheels
+            T_ax = Fx_cmd * 0.5 * (Rl[2] + Rl[3])
+            tl, tr_, dT = self.diff.torque_split(T_ax, y[26], y[27])
+            Td, Tb = (0.0, 0.0, tl, tr_), (0.0, 0.0, 0.0, 0.0)
+            self._dlast = (dT, self.diff.lock_torque_scalar(T_ax), self.tr * abs(r) / max(u, 1.0))
+        elif Fx_cmd >= 0:
             sh = Fz[2] / max(Fz[2] + Fz[3], 1e-6) if self.veh.cfg.powertrain.diff == "load_proportional" else 0.5
             Td = (0.0, 0.0, Fx_cmd * sh * Rl[2], Fx_cmd * (1 - sh) * Rl[3])
             Tb = (0.0, 0.0, 0.0, 0.0)
@@ -468,8 +488,8 @@ class Chassis:
             s_q = float(s_p[idx]) + 0.5 + 0.05 * u                  # small look-ahead on the speed profile
             if closed:
                 s_q = s_q % sq_end
-            # adaptive grip margin: back off while any tire is saturated or the car runs wide
-            util_prev = max(util_last)          # lateral (pure-slip) utilisation of the tires
+            # adaptive grip margin: back off while an axle is saturated or the car runs wide
+            util_prev = max(util_last)          # lateral (pure-slip) utilisation of the front / rear axle
             if util_prev > 0.995 or abs(e_y) > self.e_backoff:
                 g_scale = max(g_scale - self.back_off * dt, 0.80)
             else:
@@ -501,8 +521,11 @@ class Chassis:
             if dyn is not None:     # temperatures: once per step from the start-of-step state
                 for i, (o, vxw, vyw) in enumerate(dyn):
                     self.corners[i].update_thermal(dt, o[0], o[1], o[7], vyw, Fz[i], vxw)
-            util_last = [abs(ft[3]) / max(ft[4], 1) for ft in ftire]
-            g_min = min(g_min, g_scale)
+            # per axle (left + right), so a lightly loaded inside wheel at its peak does not back the driver off
+            # while the outside wheel still has grip; a saturated axle (the car sliding) still does
+            util_last = [(abs(ftire[i][3]) + abs(ftire[j][3])) / max(ftire[i][4] + ftire[j][4], 1) for i, j in ((0, 1), (2, 3))]
+            if not closed or t >= 0.5:   # closed track: skip the start-up settling (starts at speed with zero slip)
+                g_min = min(g_min, g_scale)
             if step % record_every == 0:
                 cm = Adet.get("comps", {})
                 fw = cm.get("front_wing", {})
@@ -518,14 +541,17 @@ class Chassis:
                     "zf_mm": 1e3 * (y[6] + self.a * y[8]), "zr_mm": 1e3 * (y[6] - self.b * y[8]),
                     "Fz_fl": Fz[0], "Fz_fr": Fz[1], "Fz_rl": Fz[2], "Fz_rr": Fz[3],
                     "alpha_f_deg": math.degrees(0.5 * (y[12] + y[13])), "alpha_r_deg": math.degrees(0.5 * (y[14] + y[15])),
-                    "util_max": max(util), "e_lat": e_y,
+                    "util_max": max(util), "util_axle_max": max(util_last), "e_lat": e_y,
                     "aero_F": float(Adet["F"]), "aero_front": float(Adet["F_front"]), "aero_rear": float(Adet["F_rear"]),
                     "aero_balance": float(Adet["balance"]), "drag": float(Adet["D"]), "aero_Mz": aero[2],
                     "aero_Fy": aero[1], "aero_Mx": aero[3], "beta_air_deg": math.degrees(beta_air),
                     "fw_yaw_deg": float(fw.get("yaw_deg", np.nan)) * (1 if y[5] >= 0 else -1),
                     "rw_yaw_deg": float(rw.get("yaw_deg", np.nan)) * (1 if y[5] >= 0 else -1),
                     "fw_clear_mm": 1e3 * float(fw.get("clearance_min", np.nan)),
-                    "F_cmd": F_cmd, "grip_scale": g_scale})
+                    "F_cmd": F_cmd, "grip_scale": g_scale,
+                    "Fx_rl": ftire[2][0], "Fx_rr": ftire[3][0],
+                    "diff_dT": self._dlast[0] if F_cmd > 0 else 0.0, "diff_lock": self._dlast[1] if F_cmd > 0 else 0.0,
+                    "diff_Mz": (ftire[3][0] - ftire[2][0]) * self.tr / 2})
                 if dyn is not None:
                     rec[-1].update(self._tire_channels(y, Fz, dyn))
             y = [yi + dt / 6 * (a1 + 2 * a2 + 2 * a3 + a4) for yi, a1, a2, a3, a4 in zip(y, k1, k2, k3, k4)]

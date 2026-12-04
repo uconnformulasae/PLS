@@ -266,8 +266,12 @@ class MBChassisModel:
         else:
             T_hi, T_lo, I_dl, T_ax = 1e5, -1e5, 0.0, Td_in
             P_src = T_ax * w_axle
-        sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if cm.diff_load else 0.5
-        Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
+        if cm.diff is not None:                          # the car's Drexler LSD (smooth form)
+            from fsae_vd.chassis_corner_sym import drexler_torques
+            Td = drexler_torques(cm.diff, T_ax, om[2], om[3], ca.sqrt, ca.tanh)
+        else:
+            sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if cm.diff_load else 0.5
+            Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
 
         ch = {k: [] for k in ("Fx", "Fy", "slip_ratio", "slip_angle", "lean", "util", "vxw", "vyw", "R_loaded",
                               "steer", "travel", "camber", "toe", "rc_height", "F_susp", "F_spring", "F_damper")}

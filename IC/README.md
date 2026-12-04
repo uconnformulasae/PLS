@@ -155,7 +155,8 @@ sensitivity, camber and a friction ellipse; yaw-moment balance per axle. The GGV
 a forward/backward lap solver.
 
 Not modelled: transients (yaw inertia, damper rates affect only the reported damping values),
-sidewall camber compliance, chassis torsion, differential behaviour (equal rear split assumed),
+sidewall camber compliance, chassis torsion, differential behaviour in this vehicle-only lap (equal rear split; the
+powertrain lap `fsae_pt` and the multibody models drive the rear wheels through the Drexler model),
 the endurance driver change, and the effect of tire pressure on grip. Inside-wheel lift is
 treated as a limit, which is conservative. Without ARB data the springs are the only roll-stiffness
 lever, so the optimiser will push spring rates toward their bounds; add the ARB motion ratio and
@@ -265,7 +266,10 @@ goes unstable on the plateau. So each multibody model has its own factor, `tires
 `ocp.calibrate_lambda_skidpad(veh, 5.159, "corner")`. Laps apply it through `fsae_vd.for_model(veh, model)`; it is a
 ratio, so a re-calibration of `lambda_mu` to new logs carries over. Re-fit the ratios when the tire data change.
 
-Fit quality on the real TTC Round 8 data (43075 LC0, 7 in rim): lateral R^2 0.995, aligning moment R^2 0.86.
+Fit quality on the real TTC Round 8 data (43075 LC0, 8 in rim, the car's): lateral R^2 0.994, aligning moment R^2 0.87.
+The lateral shape is bounded (PCY1 >= 1.4, PEY1 <= 0.3, |PEY3| <= 0.5) so Fy peaks at the edge of the +-12 deg sweep
+instead of rising to 40 deg. `ct17_43075_LC0_rim7_mf61.tir` is the 7 in rim fit with the same bounds
+(`tools/compare_rim_width.py`); `ct17_43075_LC0_mf61.tir` is the original unbounded 7 in rim fit.
 Braking/drive and combined slip use proxy drive/brake data from other tires (TTC project 1654), see
 `MISSING_DATA.md`.
 
@@ -401,7 +405,8 @@ frame, tube material, and body-panel CAD behind the front hoop.
 | effective rolling radius | 0.189 m (93 % of 8 in) with 11/32 | logged rpm / GPS speed - low; check tire OD / GPS speed |
 | motor dyno | 40.16 ft-lb @ 9800, 79.2 hp @ 11 000 (normal tune) | binder p.61, digitised to `data/dyno/` - model fit rms 0.7 N m |
 | hub dyno | 73.2 hp -> crank-to-hub efficiency 92.5 % | binder p.63 - every stage loss scaled x0.78 |
-| Michigan ambient | 95.9 kPa (engine-off MAP), intake air ~30 °C | logs - the model predicts 73 hp at the crank there |
+| spec sheet | 85 hp at the crank | CT-17 IC spec; `engine.spec_power`, met at the dyno correction air (101.325 kPa, 25 °C) by fitting `eta_indicated` = 0.4142 (`calibrate.fit_spec_power`) |
+| Michigan ambient | 95.9 kPa (engine-off MAP), intake air ~30 °C | logs - the 85 hp engine makes 79.0 hp at the crank there (motor dyno 79.2 hp) |
 | track torque factor | 0.89 (IQR 0.72-0.97) of the dyno engine at Michigan | logged WOT acceleration; `TRACK_CALIBRATE` in the notebook |
 | fuel flow | model within 4 % of the logged injector flow at WOT | S8 fuel channel + lambda |
 | Drexler V3 | 43 N m preload, 60° accel, 45° decel; lock-up 0.51 / tan(ramp) | binder p.45 (88 / 60 / 51 % at 30 / 40 / 45°) |

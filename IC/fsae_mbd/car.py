@@ -209,8 +209,12 @@ class MultibodyCar:
             Fz = max(fz_spring - self.c_tire * hdot, 0.0) if dz > 0 else 0.0
             Fz_all.append(Fz)
             geo.append((d, d1, d2, s, v_wc, dz))
-        sh = Fz_all[2] / (Fz_all[2] + Fz_all[3] + 1.0) if cm.diff_load else 0.5
-        Tdrv = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
+        if getattr(cm, "diff", None) is not None:        # the car's Drexler LSD on the spinning rear wheels
+            from fsae_vd.chassis_corner_sym import drexler_torques
+            Tdrv = drexler_torques(cm.diff, T_ax, Om[2], Om[3], math.sqrt, math.tanh)
+        else:
+            sh = Fz_all[2] / (Fz_all[2] + Fz_all[3] + 1.0) if cm.diff_load else 0.5
+            Tdrv = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
 
         dux, duy = np.zeros(4), np.zeros(4)
         for i, c in enumerate(self.corners):

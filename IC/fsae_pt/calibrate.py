@@ -102,3 +102,17 @@ def build_car(root, log_dir=None, skidpad_time=5.159, use_logs=True, verbose=Tru
         if "lambda_mu" in info:
             print(f"grip: lambda_mu = {info['lambda_mu']:.3f} (skidpad {skidpad_time} s)")
     return cfg, pt, logs, info
+
+
+def fit_spec_power(pt, power=None, lo=0.25, hi=0.55):
+    """Gross indicated efficiency (engine.eta_indicated) for which the peak crank power at the dyno correction air
+    (engine.dyno_pressure, dyno_temperature) equals ``power`` [W] (default engine.spec_power, the spec sheet).
+    Shape of the curve (VE, restrictor, friction) is kept; only the efficiency moves. Returns the fitted value."""
+    target = float(power if power is not None else pt.engine.spec_power)
+    rpm = np.arange(4000.0, float(pt.engine.rev_limit) + 1, 50.0)
+
+    def f(eta):
+        p = pt.copy()
+        p.engine.eta_indicated = float(eta)
+        return float(idf.dyno_engine(p).wot(rpm)["power"].max()) - target
+    return float(brentq(f, lo, hi, xtol=1e-6))

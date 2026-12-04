@@ -18,7 +18,7 @@ from fsae_vd.units import G0
 
 ROOT = Path(__file__).resolve().parents[1]
 CFG = ROOT / "configs" / "ct17_baseline.yaml"
-TIRS = [ROOT / "data" / "ttc" / "ct17_43075_LC0_mf61.tir"]      # fitted to the real TTC data
+TIRS = [ROOT / "data" / "ttc" / "ct17_43075_LC0_rim8_mf61.tir"]      # fitted to the real TTC data (baseline, 8 in rim)
 
 
 @pytest.fixture(scope="module")

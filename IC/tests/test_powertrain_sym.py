@@ -105,8 +105,9 @@ def test_ic_full_throttle_acceleration(ic_veh):
     n = 0
     for ch in C[50::50]:
         assert ch["T_drive"][0] <= ch["T_drive_max"][0] + 1.0
-        if ch["T_drive"][0] < 0.99 * ch["T_drive_max"][0]:
-            continue                       # slip limiter active: the wheels' spin-down adds Fx, the formula does not hold
+        if ch["T_drive"][0] < 0.99 * ch["T_drive_max"][0] or ch["slip_ratio"][2:].max() > 0.08:
+            continue                       # slip limiter active (its band starts at 0.08 slip): the wheels spin up or
+                                           # down, the formula (no wheel spin acceleration) does not hold
         n += 1
         Iw = 2 * M.inertia[0] + 2 * M.inertia[2] + ch["I_driveline"][0]
         exp = (ch["T_drive"][0] / M.pt.r - ch["drag"][0]) / (M.m + Iw / M.pt.r ** 2)

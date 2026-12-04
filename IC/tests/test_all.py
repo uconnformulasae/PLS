@@ -55,7 +55,7 @@ def test_adjustment_optimiser_never_worse():
     assert r["best_time"] <= r["baseline_time"] + 1e-9
 
 
-CT17_TIR = "data/ttc/ct17_43075_LC0_mf61.tir"     # MF 6.1 fitted to the real TTC Round 8 data (+ proxy Fx)
+CT17_TIR = "data/ttc/ct17_43075_LC0_rim8_mf61.tir"     # baseline (8 in rim) MF 6.1 fitted to the real TTC Round 8 data (+ proxy Fx)
 
 
 def test_mf61_consistency_and_tir_roundtrip(tmp_path):
@@ -72,7 +72,7 @@ def test_mf61_consistency_and_tir_roundtrip(tmp_path):
 
 
 def test_mf61_fit_on_real_ttc():
-    """MF 6.1 lateral fit to the CT17 tire's TTC Round 8 sweeps (43075 LC0, 7 in rim)."""
+    """MF 6.1 lateral fit to the CT17 tire's TTC Round 8 sweeps (43075 LC0, 8 in rim)."""
     from fsae_vd import load_ttc, notebook_utils as nu
     from fsae_vd.mf61_fit import fit_mf61
     files = nu.ttc_files()

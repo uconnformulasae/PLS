@@ -39,6 +39,19 @@ import pandas as pd
 from .units import G0, INCH, LBF
 
 EVENTS = ("acceleration", "skidpad", "autocross", "endurance", "brake_test")
+def corridor_half_width(track, settings, event=None):
+    """Mean half width of the corridor the optimal lap is held in [m] (the track's own cone corridor if it has
+    one, else settings.half_width; 5 cm on the centre line)."""
+    if settings.centre_line:
+        return 0.05
+    if getattr(track, "has_boundaries", False):
+        return float(np.mean(0.5 * (np.asarray(track.w_left, float) + np.asarray(track.w_right, float))))
+    return min(settings.half_width, SKIDPAD_HALF_WIDTH) if event == "skidpad" else settings.half_width
+
+
+# cone corridors of the events the tool builds itself (the track files carry their own w_left_m / w_right_m):
+ACCEL_HALF_WIDTH = 4.9 / 2      # m, FSAE rules: acceleration course at least 4.9 m between the cone bases
+SKIDPAD_HALF_WIDTH = 3.0 / 2    # m, FSAE rules: (21.25 - 15.25) / 2 m lane between the circles
 
 # the car-setup values the panel offers: (label, config path, display unit in SI, step)
 # a path starting with "pt:" is in the powertrain config (fsae_pt)
@@ -72,7 +85,8 @@ class MBSettings:
     model: str = "corner"            # "mbd" (full-car multibody, 31 states + 14 algebraic), "corner" (31 states)
                                      # or "axle" (15 states, ~5x faster)
     ds: float = 2.0                  # m per collocation interval
-    half_width: float = 1.75         # m, centre line to edge of the track (skidpad: its 3 m lane, 1.5)
+    half_width: float = 1.75         # m, centre line to edge, only for a track without its own cone corridor
+                                     # (every event track has one: see ACCEL_HALF_WIDTH, the track files' w_left_m)
     centre_line: bool = False        # hold the car on the centre line (|n| <= 5 cm): no racing line
     margin: float = 0.10             # m kept from the edge
     steer_rate: float = 2.0          # rad/s at the road wheels
@@ -131,8 +145,7 @@ class MBResult:
              "replay max speed error [-]": rp.max_speed_error if rp is not None else np.nan,
              "finer mesh [s]": self.mesh_time if self.mesh_time is not None else np.nan,
              "mesh [m]": self.settings.ds,
-             "half width [m]": 0.05 if self.settings.centre_line else (min(self.settings.half_width, 1.5)
-                                                                     if self.event == "skidpad" else self.settings.half_width),
+             "half width [m]": corridor_half_width(self.track, self.settings, self.event),
              "wall time [s]": self.elapsed, "setup changes": len(self.setup)}
         return pd.Series(d, name=self.name or self.event)
 
@@ -178,8 +191,11 @@ def assess(r: MBResult) -> MBResult:
     if r.qss is not None and np.isfinite(o.time):
         ratio = o.time / float(r.qss.time)
         if ratio < 0.85:
-            ch.append(("warn", f"{100 * (1 - ratio):.0f} % faster than the quasi-steady lap: mostly the racing line. "
-                               "Check that the track half width matches the cones (slaloms!) before trusting it"))
+            own = getattr(r.track, "has_boundaries", False)
+            ch.append(("warn", f"{100 * (1 - ratio):.0f} % faster than the quasi-steady lap: mostly the racing line"
+                               + (" inside the track's cone corridor (the quasi-steady lap follows the centre line)"
+                                  if own else ". Check that the track half width matches the cones (slaloms!) "
+                                              "before trusting it")))
         elif ratio > 1.05:
             ch.append(("warn", f"{100 * (ratio - 1):.0f} % slower than the quasi-steady lap: the multibody car has "
                                "less grip or power here than the quasi-steady one - compare the setups"))
@@ -299,10 +315,10 @@ class Study:
             return self._tracks[event]
         from .track import circle, straight
         cfg = self.cfg0
-        if event == "acceleration":
-            tr = straight(cfg.events.accel_length, 0.5, name="acceleration")
-        elif event == "skidpad":
-            tr = circle(cfg.events.skidpad_radius, 0.25, name="skidpad")
+        if event == "acceleration":     # FSAE rules: course at least 4.9 m wide between the edge cones
+            tr = straight(cfg.events.accel_length, 0.5, name="acceleration").with_width(ACCEL_HALF_WIDTH)
+        elif event == "skidpad":        # FSAE rules: 15.25 m inner / 21.25 m outer circles, a 3.0 m lane
+            tr = circle(cfg.events.skidpad_radius, 0.25, name="skidpad").with_width(SKIDPAD_HALF_WIDTH)
         else:
             tr = None
             if self.ts is not None:
@@ -425,19 +441,23 @@ class Study:
             for k, d in logs.items():
                 if "autox" not in k.lower():
                     continue
-                for a, b, dur in log_run_times(d):
+                for a, b, _dur in log_run_times(d):
                     seg = d[(d["t"] >= a) & (d["t"] <= b)]
-                    dist = float(seg["s"].iloc[-1] - seg["s"].iloc[0])
-                    if dist > 0.9 * track.length:
-                        full.append((dur, k, a, b, dist))
+                    sl = (seg["s"] - seg["s"].iloc[0]).to_numpy()
+                    if sl[-1] < track.length:              # did not reach the finish line
+                        continue
+                    # launch to the finish line (the logged runs go on ~100 m past it, slowing to rest)
+                    t_fin = float(np.interp(track.length, sl, seg["t"].to_numpy()))
+                    full.append((t_fin - a, k, a, t_fin, float(sl[-1])))
             if not full:
                 return None
             dur, k, a, b, dist = min(full)
             seg = logs[k][(logs[k]["t"] >= a) & (logs[k]["t"] <= b)]
-            s = (seg["s"] - seg["s"].iloc[0]).to_numpy() * track.length / dist
+            s = (seg["s"] - seg["s"].iloc[0]).to_numpy()
             trace = pd.DataFrame({"s": s, "v": seg["v_s"].to_numpy()})
             return {"time": float(dur), "trace": trace,
-                    "what": f"fastest of {len(full)} full runs ({k}); logged distance {dist:.0f} m vs track {track.length:.0f} m"}
+                    "what": f"fastest of {len(full)} full runs ({k}), launch to the finish line ({track.length:.0f} m; "
+                            f"the log runs on to rest at {dist:.0f} m)"}
         return None
 
     # ------------------------------------------------------------------ run

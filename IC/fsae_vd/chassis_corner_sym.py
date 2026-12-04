@@ -64,6 +64,18 @@ Z_NAMES = ("ax", "ay")
 I_ZU, I_ZUD, I_UX, I_UY, I_OM = 11, 15, 19, 23, 27
 
 
+
+def drexler_torques(diff, T_ax, w_l, w_r, sqrt, tanh, k_couple=60.0):
+    """Rear wheel torques [0, 0, left, right] through a Drexler ramp-and-plate LSD, smooth so that CasADi can
+    differentiate it (``sqrt``/``tanh`` from math or casadi). diff = (preload, L_drive, L_coast): the plate pack moves
+    torque to the slower wheel, up to preload + L |T_ax| (L of the drive ramp on power, of the coast ramp off it);
+    below that the pack acts as a stiff damper k_couple [N m/(rad/s)]."""
+    p0, Ld, Lc = diff
+    L = 0.5 * (Ld + Lc) + 0.5 * (Ld - Lc) * tanh(T_ax / 5.0)
+    lim = p0 + L * sqrt(T_ax * T_ax + 1.0)
+    dT = lim * tanh(k_couple * (w_r - w_l) / lim)
+    return [0.0, 0.0, T_ax / 2 + dT / 2, T_ax / 2 - dT / 2]
+
 @dc.dataclass
 class CornerSmoothing:
     force: float = 5.0          # N: lift-off, |F|
@@ -299,6 +311,10 @@ class CornerChassisModel:
         self.tan_squat = an["anti_squat"] * k_h
         self.bias = bias
         self.diff_load = c.powertrain.diff == "load_proportional"
+        # the car's own limited-slip diff (fsae_pt: Drexler, preload + ramp locking) for the wheel-spin models
+        d = getattr(veh, "diff", None)
+        self.diff = (float(d.c.preload), float(d.locking_coef(False)), float(d.locking_coef(True))) \
+            if d is not None and d.type == "drexler" else None
         # ---- tires
         td = c.tire_dynamics
         self.S = S = TireStructure(c)
@@ -464,8 +480,11 @@ class CornerChassisModel:
         else:
             T_hi, T_lo, I_dl, T_ax = 1e5, -1e5, 0.0, Td_in
             P_src = T_ax * w_axle
-        sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if self.diff_load else 0.5
-        Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
+        if self.diff is not None:
+            Td = drexler_torques(self.diff, T_ax, om[2], om[3], ca.sqrt, ca.tanh)
+        else:
+            sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if self.diff_load else 0.5
+            Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
         inertia = [self.inertia[0], self.inertia[1], self.inertia[2] + I_dl / 2, self.inertia[3] + I_dl / 2]
 
         # ---- tires: carcass slip, wheel spin, forces

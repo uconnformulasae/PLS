@@ -261,7 +261,10 @@ def powertrain_channels(veh: PTVehicle, T: PTTables, v, ax, ay, kappa, t, gear, 
     dw = np.abs(kappa) * veh.tr * v / dt.r                          # wheel-speed difference [rad/s]
     lockT = np.abs(F_ro - F_ri) * dt.r
     lock_cap = veh.diff.lock_torque(np.abs(F_req) * dt.r, coast=False)
-    plate_slip = np.where(np.isfinite(lock_cap), lockT * dw, 0.0)
+    # the plates only slip (and dissipate dT * dw) once the torque difference reaches the lock torque; below it the
+    # pack is locked, both wheels turn together and the speed difference is taken up as tire scrub instead
+    slipping = np.isfinite(lock_cap) & (lockT >= 0.999 * lock_cap)
+    plate_slip = np.where(slipping, lockT * dw, 0.0)
     plate_slip = np.where(veh.diff.type in ("open",), 0.0, plate_slip)
     # wheel slip ratio estimate from the tire's longitudinal stiffness
     k_s = pt.wheels.slip_stiffness_per_load

@@ -17,7 +17,7 @@ md(r"""
 Runs the full chain: **car configuration → data in the folders → logged-data cleaning → parameter identification → vehicle model → four dynamic events → every track → sensitivity → optimisation → recommendation.**
 
 * Edit the car in `configs/ct17_baseline.yaml` (every value is commented with its source) or with `cfg.set(...)` below.
-* Data used (all from `data/`): the track set chosen by `TRACK_SET` (default `configs/tracks/ic_2026.yaml` → `data/tracks/ic_tracks2026`, layouts in `data/tracks/trackpdfs`), the CT17 hardpoints (`data/hardpoints`), the Michigan 2026 logs (`data/logs`: autocross for cleaning / fusion / laps, skidpad + autocross for grip, accel for power), the real **TTC Round 8** tire data for the 43075 16×7.5-10 LC0 on a 7-inch rim (`data/ttc`), and the engine identified from the motor dyno + logs (`data/dyno`, via `fsae_pt`).
+* Data used (all from `data/`): the track set chosen by `TRACK_SET` (default `configs/tracks/ic_2026.yaml` → `data/tracks/ic_tracks2026`, layouts in `data/tracks/trackpdfs`), the CT17 hardpoints (`data/hardpoints`), the Michigan 2026 logs (`data/logs`: autocross for cleaning / fusion / laps, skidpad + autocross for grip, accel for power), the real **TTC Round 8** tire data for the 43075 16×7.5-10 LC0 on an 8-inch rim (`data/ttc`), and the engine identified from the motor dyno + logs (`data/dyno`, via `fsae_pt`).
 * Every figure and table of a run goes to `results/vehicle_dynamics/<date_time>/` (`results/vehicle_dynamics/latest` = the newest run).
 """)
 code(r"""
@@ -153,12 +153,12 @@ else:
 md("""
 ## 4. Identify parameters from data
 ### Tire model — real TTC data
-Two models share one interface: `pacejka_simple` (peak friction with load sensitivity and camber, Magic-Formula lateral curve, friction ellipse) and **`mf61`**, the full Pacejka Magic Formula 6.1. Both are fitted to the **FSAE TTC Round 8** free-rolling cornering runs of the CT17 tire (43075 16×7.5-10 LC0, 7-inch rim: runs 18 and 19 = slip-angle sweeps at 8–14 psi, three loads, camber −4…+4°). The cornering runs have no drive/brake data for this tire. **Braking/drive and combined slip come from a PROXY**: TTC project 1654 drive/brake runs of six other FSAE tires (`data/ttc/RunData_10inch_DriveBrake_ASCII_USCS_18x6`). Their curve *shape* (slip stiffness, curvature, combined-slip weighting) is fitted and the *peak* is set to (their own μx/μy, median over the six) × the CT17 tire's measured μy, so load and pressure sensitivity stay the CT17's. When real 43075 LC0 drive/brake runs are downloaded, list them in `notebook_utils.CT17_DRIVEBRAKE` and they are fitted directly instead.
+Two models share one interface: `pacejka_simple` (peak friction with load sensitivity and camber, Magic-Formula lateral curve, friction ellipse) and **`mf61`**, the full Pacejka Magic Formula 6.1. Both are fitted to the **FSAE TTC Round 8** free-rolling cornering runs of the CT17 tire (43075 16×7.5-10 LC0, 8-inch rim (the car's): runs 15 and 16 = slip-angle sweeps at 8–14 psi, three loads, camber −4…+4°). The cornering runs have no drive/brake data for this tire. **Braking/drive and combined slip come from a PROXY**: TTC project 1654 drive/brake runs of six other FSAE tires (`data/ttc/RunData_10inch_DriveBrake_ASCII_USCS_18x6`). Their curve *shape* (slip stiffness, curvature, combined-slip weighting) is fitted and the *peak* is set to (their own μx/μy, median over the six) × the CT17 tire's measured μy, so load and pressure sensitivity stay the CT17's. When real 43075 LC0 drive/brake runs are downloaded, list them in `notebook_utils.CT17_DRIVEBRAKE` and they are fitted directly instead.
 
 The rig's belt gives more grip than asphalt; `lambda_mu` (next cell) scales the tire to the track.
 """)
 code(r"""
-ttc_files = nu.ttc_files()                                                   # real TTC: CT17 tire, 7-inch rim
+ttc_files = nu.ttc_files()                                                   # real TTC: CT17 tire, 8-inch rim
 print("TTC runs:", [p.name for p in ttc_files])
 ttc_data = vd.load_ttc(ttc_files)
 fit = ident.fit_ttc(ttc_data)
@@ -176,7 +176,7 @@ if USE_MF61:
     display(save_table(pd.DataFrame(stages).T, "tire_mf61_fit_quality"))  # RMS error and R^2 of each fitting stage
     cfg.tires.model, cfg.tires.tir_file = "mf61", str(tir)
     from fsae_vd.mf61 import MF61Tire
-    save(plots.tire_curves(MF61Tire(coef), ttc_data, title="MF 6.1 fit to TTC Round 8 (43075 LC0, 7 in rim)"), "tire_mf61")
+    save(plots.tire_curves(MF61Tire(coef), ttc_data, title="MF 6.1 fit to TTC Round 8 (43075 LC0, 8 in rim)"), "tire_mf61")
 """)
 md("""
 ### Grip on track, powertrain, drag

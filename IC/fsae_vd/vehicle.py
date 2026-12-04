@@ -5,8 +5,10 @@ For any (v, ax, ay) the model computes, vectorised over arrays:
   split into geometric (roll centres), elastic (roll-stiffness distribution) and
   unsprung parts; body roll; heave and pitch with anti-dive/lift/squat; camber
   of every wheel from static camber, roll, FVSA camber gain and steer (caster,
-  KPI, Ackermann); tire grip per wheel with load sensitivity and camber; and
-  combined-slip (friction-ellipse) capacity per axle.
+  KPI, Ackermann); tire grip per wheel with load sensitivity and camber;
+  combined-slip (friction-ellipse) capacity per axle; and the loss of axle grip
+  when the inner and outer tires are steered to different slip angles
+  (Ackermann, static toe, bump steer: ``sim.slip_spread``).
 
 From these it finds the performance envelope (GGV): the largest lateral
 acceleration at each speed with both axles in yaw equilibrium, and the largest
@@ -146,6 +148,9 @@ class Vehicle:
         # rear-slip estimate for the body slip angle (aero yaw): cornering stiffness per load
         self._cpl = cpl
         self.cornering_drag = bool(c.sim.cornering_drag)
+        # the slip-spread term needs Fy(slip angle): an MF 6.1 tire or a cornering stiffness
+        self.slip_spread = bool(getattr(c.sim, "slip_spread", True)) and \
+            (c.tires.model == "mf61" or c.tires.cornering_stiffness_per_load is not None)
         self._straight_table()
 
     # ---------------------------------------------------------------- aero
@@ -260,6 +265,22 @@ class Vehicle:
         u = np.clip(req / D, 0.0, 0.999)
         return np.tan(np.arcsin(u) / C) / np.maximum(B, 1e-6)
 
+    _SPREAD_ALPHA = np.radians(np.linspace(-2.0, 18.0, 201))[None, :]     # 0.1 deg steps
+
+    def _slip_spread_eta(self, Fo, Fi, go, gi, d, p):
+        """Share of the two tires' summed peak lateral force an axle can give when the inside tire runs a
+        slip angle d [rad] more than the outside one (both at one axle slip angle; d from Ackermann, toe,
+        bump steer). Each tire peaks at its own slip angle (the light inside tire earlier), so a car can only
+        reach the sum of both peaks at one particular d; any other d loses some grip. 1 = no loss."""
+        a = self._SPREAD_ALPHA
+        Fo, Fi = np.maximum(np.ravel(Fo), 1.0)[:, None], np.maximum(np.ravel(Fi), 1.0)[:, None]
+        go, gi, d = np.ravel(go)[:, None], np.ravel(gi)[:, None], np.ravel(d)[:, None]
+        fo = self.tire.fy(a, Fo, go, p)
+        fi = self.tire.fy(a + d, Fi, gi, p)
+        best = (fo + fi).max(1)
+        sep = np.maximum(fo.max(1) + fi.max(1), 1e-6)
+        return np.clip(best / sep, 0.0, 1.0)
+
     def _beta(self, v, aay, kappa, Wr, req_r):
         """Body slip angle at the CG (+ = velocity points into the turn): b/R - alpha_rear."""
         if self._cpl is None:
@@ -325,6 +346,25 @@ class Vehicle:
                "ro": cr + self.Ar.dcamber(zro) + phid,
                "ri": -(cr + self.Ar.dcamber(zri)) + phid}
         mu = {k: self.tire.mu(Fz[k], gam[k], self.p_f if k[0] == "f" else self.p_r) for k in Fz}
+        # slip-angle spread across each axle (inside minus outside tire, rad): the steer of the inside wheel
+        # beyond (Ackermann < 1) or short of the path it follows, toe (+ in) of each wheel at its travel
+        # (static toe + bump steer; toe-in adds slip on the outside wheel and removes it on the inside one)
+        toe = {"fo": self.Af.toe(zfo), "fi": self.Af.toe(zfi), "ro": self.Ar.toe(zro), "ri": self.Ar.toe(zri)}
+        toe = {k: np.radians(np.broadcast_to(np.asarray(t, float), v.shape)) for k, t in toe.items()}
+        di_ideal, _ = kin.ackermann_angles(R, self.L, self.tf, 1.0)
+        d_f = (di - do) - (di_ideal - do) - toe["fo"] - toe["fi"]
+        d_r = -toe["ro"] - toe["ri"]
+        eta_f = eta_r = np.ones_like(v)
+        if self.slip_spread:
+            turning = aay > 0.05 * G0
+            if np.any(turning):
+                eta_f, eta_r = np.ones_like(v), np.ones_like(v)
+                ix = np.flatnonzero(turning)
+                sel = lambda x: np.ravel(x)[ix]
+                eta_f.flat[ix] = self._slip_spread_eta(sel(Fz["fo"]), sel(Fz["fi"]), sel(gam["fo"]), sel(gam["fi"]),
+                                                       sel(d_f), self.p_f)
+                eta_r.flat[ix] = self._slip_spread_eta(sel(Fz["ro"]), sel(Fz["ri"]), sel(gam["ro"]), sel(gam["ri"]),
+                                                       sel(d_r), self.p_r)
         # tire cornering drag: lateral force x sin(slip angle) of each axle opposes the motion
         F_cd = np.zeros_like(v)
         if self.cornering_drag and self._cpl is not None:
@@ -343,7 +383,8 @@ class Vehicle:
                 "downforce": Faf + Far, "steer_inner": di, "steer_outer": do,
                 "aero": aero_st, "aero_front": Faf, "aero_rear": Far, "aero_balance": A["balance"],
                 "beta": beta, "beta_deg": np.degrees(beta), "kappa": kappa, "drs": drs, "phi": phi,
-                "cornering_drag": F_cd}
+                "cornering_drag": F_cd, "slip_spread_front": d_f, "slip_spread_rear": d_r,
+                "slip_eta_front": eta_f, "slip_eta_rear": eta_r}
 
     def aero_detail(self, st):
         """Per-component aero at a solved state: downforce, drag, side force, local flow angle
@@ -357,7 +398,8 @@ class Vehicle:
         for k in st["Fz"]:
             fy, over = self.tire.lateral_capacity(st["Fz"][k], st["camber"][k], fx.get(k, 0.0),
                                                   self.p_f if k[0] == "f" else self.p_r)
-            cap[k], cap[k + "_xover"] = fy, over
+            eta = st.get("slip_eta_front" if k[0] == "f" else "slip_eta_rear", 1.0)
+            cap[k], cap[k + "_xover"] = fy * eta, over
         return cap
 
     def _wheel_fx(self, v, ax, st=None):
@@ -465,8 +507,9 @@ class Vehicle:
             alpha = {}
             for ax_, (o, i) in {"f": ("fo", "fi"), "r": ("ro", "ri")}.items():
                 pr = self.p_f if ax_ == "f" else self.p_r
+                d = float(np.ravel(st["slip_spread_front" if ax_ == "f" else "slip_spread_rear"])[0])
                 f = lambda al: (self.tire.fy(al, st["Fz"][o], st["camber"][o], pr)
-                                + self.tire.fy(al, st["Fz"][i], st["camber"][i], pr) - req[ax_]).item()
+                                + self.tire.fy(al + d, st["Fz"][i], st["camber"][i], pr) - req[ax_]).item()
                 grid = np.radians(np.linspace(0, 20, 201))
                 vals = np.array([f(a) for a in grid])
                 pos = np.flatnonzero(vals >= 0)

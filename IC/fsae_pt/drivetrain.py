@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import dataclasses as dc
 
+import math
+
 import numpy as np
 
 from .config import PTConfig
@@ -110,6 +112,61 @@ class Differential:
         cap = np.maximum(0.5 * (np.asarray(cap_i, float) + np.asarray(cap_o, float)), 1.0)
         lin = self.k_slip * 0.5 * (fz_i + fz_o) * kappa_t
         return 2 * cap * np.tanh(lin / (2 * cap))
+
+    # ---------------------------------------------------------------- scalar forms for the time-domain models
+    # (fsae_vd.multibody.Chassis and fsae_mbd.MultibodyCar call these every step, so they are plain Python floats)
+    def lock_torque_scalar(self, t_in, coast=False):
+        if self.type == "open":
+            return 0.0
+        if self.type in ("spool", "ideal"):
+            return math.inf
+        return float(self.c.preload) + self._L[1 if coast else 0] * abs(t_in)
+
+    @property
+    def _L(self):
+        if not hasattr(self, "_Lc"):
+            self._Lc = (self.locking_coef(False), self.locking_coef(True)) if self.type == "drexler" else (0.0, 0.0)
+        return self._Lc
+
+    def split_scalar(self, D, cap_i, cap_o, fz_i, fz_o, kappa_t, r, n_iter=18):
+        """``split`` for one instant (floats): drive force of the inside and outside rear wheel for total drive D [N],
+        and the torque difference inside minus outside [N m] (as the lap's diff_dT, signed)."""
+        if self.type == "ideal":
+            tot = max(fz_i + fz_o, 1e-6)
+            return D * fz_i / tot, D * fz_o / tot, 0.0
+        if self.type == "open" or D <= 0:
+            return D / 2, D / 2, 0.0
+        ci, co = max(cap_i, 1.0), max(cap_o, 1.0)
+        ki, ko = self.k_slip * fz_i, self.k_slip * fz_o
+        F = lambda km: (ci * math.tanh(ki * (km + kappa_t / 2) / ci), co * math.tanh(ko * (km - kappa_t / 2) / co))
+        lo, hi = -1.0, 1.0
+        for _ in range(n_iter):                          # mean slip of the locked axle that carries D
+            mid = 0.5 * (lo + hi)
+            a, b = F(mid)
+            lo, hi = (mid, hi) if a + b < D else (lo, mid)
+        fi_k, fo_k = F(0.5 * (lo + hi))
+        dk = fi_k - fo_k
+        lim = self.lock_torque_scalar(D * r) / r
+        dF = math.copysign(min(abs(dk), lim), dk)        # the plate pack slips beyond its lock torque
+        Fi, Fo = D / 2 + dF / 2, D / 2 - dF / 2
+        if Fi > cap_i:                                   # inside tire saturated: it spins up, the rest goes outside,
+            # but only as far as the plate pack can hold: T_o - T_i <= preload + L (T_i + T_o)  (the torque bias ratio),
+            # so the axle then delivers less than D (diff-limited traction, the lap's ``feasible`` = False)
+            L = self._L[0]
+            Fo_max = (cap_i * (1 + L) + float(self.c.preload) / r) / max(1 - L, 1e-6) if self.type == "drexler" else math.inf
+            Fi, Fo = cap_i, min(D - cap_i, Fo_max)
+        return Fi, Fo, (Fi - Fo) * r
+
+    def torque_split(self, t_in, w_left, w_right, coast=False, k_couple=60.0):
+        """For models that integrate wheel spin: axle torque t_in [N m] to (left, right) and the torque moved to the
+        slower wheel. The plate pack holds the two wheels together up to its lock torque; below it the clutch is a
+        stiff damper k_couple [N m/(rad/s)] (an ideal stuck clutch is a discontinuity an explicit integrator cannot hold)."""
+        if self.type == "open":
+            return t_in / 2, t_in / 2, 0.0
+        dT = k_couple * (w_right - w_left)              # > 0: right faster, torque to the slower left wheel
+        lim = self.lock_torque_scalar(t_in, coast)
+        dT = max(-lim, min(lim, dT))
+        return t_in / 2 + dT / 2, t_in / 2 - dT / 2, dT
 
     def coast_moment_force(self, t_brake_axle, fz_i, fz_o, kappa_t, r, cap_i=None, cap_o=None):
         """Force difference (outside braked more) from the coast ramp + preload."""

@@ -229,7 +229,7 @@ TTC_RUNS = {
     ("43070 16x6.0-10 LC0", 6): (20, [21, 22]),
     ("43070 16x6.0-10 LC0", 7): (23, [24, 25]),
 }
-CT17_TIRE = ("43075 16x7.5-10 LC0", 7)       # 16.0 in OD x 7.5 in (B10, B22), LC0 compound
+CT17_TIRE = ("43075 16x7.5-10 LC0", 8)       # 16.0 in OD x 7.5 in (B10, B22), LC0 compound, on the car's 8 in rim
 
 
 def ttc_files(tire=CT17_TIRE, sweeps: bool = True, root: Path | None = None) -> list:

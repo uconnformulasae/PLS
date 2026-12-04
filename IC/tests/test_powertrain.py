@@ -78,6 +78,21 @@ def test_diff_bias_limits():
     assert not ok_open                                                  # open diff limited to 2 x inside wheel
 
 
+def test_diff_scalar_split_holds_the_lock_limit():
+    """Time-domain split: once the inside tire saturates, the outside wheel gets no more than the plate pack can
+    hold (torque bias ratio), so the axle delivers less than asked; below saturation it matches the vectorised split."""
+    _, p = _car()
+    d, r = fp.Differential(p), 0.2
+    Fi, Fo, dT = d.split_scalar(3000.0, 300.0, 1600.0, 200.0, 1200.0, 0.08, r)
+    assert Fi == pytest.approx(300.0)
+    assert Fo - Fi <= d.lock_torque_scalar((Fi + Fo) * r) / r + 1e-6       # at the lock limit, not beyond it
+    assert Fi + Fo < 3000.0 and dT == pytest.approx((Fi - Fo) * r)
+    a, b, _ = d.split_scalar(1200.0, 900.0, 1600.0, 600.0, 1100.0, 0.05, r)
+    A, B, ok = d.split(np.array([1200.0]), np.array([900.0]), np.array([1600.0]), np.array([600.0]),
+                       np.array([1100.0]), np.array([0.05]), r)
+    assert ok[0] and a == pytest.approx(A[0], abs=0.5) and b == pytest.approx(B[0], abs=0.5) and a + b == pytest.approx(1200.0, abs=0.1)
+
+
 def test_events_and_coupled_frame():
     c, p = _car()
     th = np.linspace(0, 2 * np.pi, 400)

@@ -11,7 +11,7 @@ TAGS = ("ASSUMED", "PLACEHOLDER", "MISSING", "CHECK", "PROXY")
 
 # data that would replace removed synthetic verification or is needed by a model (most important first)
 GAPS = [
-    ("Tire", "Drive/brake (longitudinal + combined) TTC runs of the CT17 tire, 43075 16x7.5-10 LC0 on a 7 in rim",
+    ("Tire", "Drive/brake (longitudinal + combined) TTC runs of the CT17 tire, 43075 16x7.5-10 LC0 on an 8 in rim",
      "Braking/drive grip and combined slip use proxy data from other tires (TTC project 1654); list the runs in "
      "fsae_vd/notebook_utils.CT17_DRIVEBRAKE when downloaded"),
     ("Tire", "Run guide of TTC project 1654", "which tire each proxy drive/brake group is"),

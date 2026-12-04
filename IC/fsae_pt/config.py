@@ -45,6 +45,7 @@ class Engine:
     dyno_pressure: float = F(101325.0, "dyno correction pressure", "ASSUMED", "Pa")
     dyno_temperature: float = F(25.0, "dyno correction temperature", "ASSUMED", "degC")
     hub_dyno_power: Optional[float] = F(None, "power at the hubs", "PT63", "W")
+    spec_power: Optional[float] = F(None, "peak crank power on the spec sheet, at the dyno correction air; eta_indicated is fitted to it (calibrate.fit_spec_power)", "SPEC", "W")
     hub_dyno_rpm: Optional[float] = F(None, "", "PT63", "rpm")
     torque_scale: float = F(1.0, "tune factor on brake torque (endurance tune ~0.973)", "PT64", "-")
     exhaust_event_duration: float = F(232.0, "ED in P = 850 ED / rpm - 3", "ASSUMED", "deg")

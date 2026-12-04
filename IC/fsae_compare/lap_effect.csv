@@ -78,7 +78,7 @@ vd.front.arb_od,yes,0.6385301119712494,ok
 vd.front.arb_id,yes,0.9749335872182884,ok
 vd.front.arb_G,yes,0.1108161910179106,ok
 vd.front.static_camber_deg,yes,0.1388422461989193,ok
-vd.front.static_toe_deg,no,0.0,ok
+vd.front.static_toe_deg,yes,0.017132496108935413,ok
 vd.front.roll_center_height,no,0.0,ok
 vd.front.fvsa_length,no,0.0,ok
 vd.front.caster_deg,no,0.0,ok
@@ -111,7 +111,7 @@ vd.rear.arb_od,yes,2.2653539426014504,ok
 vd.rear.arb_id,yes,0.628207426432482,ok
 vd.rear.arb_G,yes,0.1685324847294396,ok
 vd.rear.static_camber_deg,yes,0.0967413255441442,ok
-vd.rear.static_toe_deg,no,0.0,ok
+vd.rear.static_toe_deg,yes,0.01850056784928711,ok
 vd.rear.roll_center_height,no,0.0,ok
 vd.rear.fvsa_length,no,0.0,ok
 vd.rear.caster_deg,no,0.0,ok
@@ -123,7 +123,7 @@ vd.rear.use_hardpoint_anti,yes,0.0002212833610428,ok
 vd.anti.anti_dive,no,0.0,ok
 vd.anti.anti_lift,no,0.0,ok
 vd.anti.anti_squat,no,0.0,ok
-vd.steering.ackermann_fraction,yes,0.0017126010277479,ok
+vd.steering.ackermann_fraction,yes,0.050681038952575364,ok
 vd.steering.steer_ratio,no,0.0,ok
 vd.steering.steering_arm,no,0.0,ok
 vd.steering.pinion_radius,no,0.0,ok

@@ -358,6 +358,9 @@ class SimSettings:
     load_transfer_iterations: int = F(6, "fixed-point iterations for load transfer", "", "")
     cornering_drag: bool = F(True, "tire cornering drag (Fy sin(slip angle)) in the resistance; needs "
                              "tires.cornering_stiffness_per_load or an MF 6.1 tire", "", "")
+    slip_spread: bool = F(True, "per-axle grip loss when the inner and outer tires run different slip angles "
+                          "(Ackermann, static toe, bump steer); needs tires.cornering_stiffness_per_load or an MF 6.1 "
+                          "tire", "", "")
 
 
 @dc.dataclass

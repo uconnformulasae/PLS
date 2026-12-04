@@ -74,7 +74,7 @@ def _git():
 
 def event_json(r, settings):
     """One MBResult -> the page's JSON."""
-    from fsae_vd.mb_study import racing_line
+    from fsae_vd.mb_study import racing_line, corridor_half_width
     df, tr, o = r.df, r.track, r.ocp
     s, n = df["s"].to_numpy(float), df["n"].to_numpy(float)
     m = r.mass if np.isfinite(r.mass) else 280.0
@@ -126,7 +126,8 @@ def event_json(r, settings):
         "optimal": bool(getattr(o, "optimal", False)), "consistent": bool(o.success),
         "constraint_violation": _f(getattr(o, "constr_viol", float("nan")), 3),
         "iterations": int(o.iterations), "solve_s": _f(o.solve_seconds, 3), "wall_s": _f(r.elapsed, 3),
-        "length_m": _f(tr.length, 5), "closed": bool(tr.closed), "ds": settings.ds, "half_width": hw,
+        "length_m": _f(tr.length, 5), "closed": bool(tr.closed), "ds": settings.ds,
+        "half_width": _f(corridor_half_width(tr, settings, r.event), 4),
         "mass_kg": _f(m, 5), "intervals": int(len(df) - 1),
         "channels": {k: _a(np.asarray(v, float), 5) for k, v in ch.items()},
         "line": {"x": _a(x), "y": _a(y)}, "edges": edges,
@@ -168,7 +169,7 @@ def export(car, events, model="axle", mesh_check=False, logs=True):
     data["events"] = {e: data["events"][e] for e in order + [e for e in data["events"] if e not in order]}
     OUT.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False))
-    print(f"wrote {path.relative_to(WEB)} ({path.stat().st_size // 1024} kB)")
+    print(f"wrote {os.path.relpath(path, WEB)} ({path.stat().st_size // 1024} kB)")
 
 
 def main():

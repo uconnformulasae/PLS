@@ -30,6 +30,8 @@ engine:
   dyno_pressure: 101.325 kPa      # ASSUMED  dyno correction standard (hub dyno screen shows BARO 29.92 inHg, PT63)
   dyno_temperature: 25            # ASSUMED  degC
   hub_dyno_power: 73.17 hp        # PT63/PT8 at the hubs -> driveline efficiency 73.2/79.2 = 92.3 %
+  spec_power: 85 hp               # SPEC     CT-17 IC spec sheet, peak crank power at the dyno correction air above;
+                                  #          eta_indicated is fitted to it (fsae_pt.calibrate.fit_spec_power)
   hub_dyno_rpm: 11108             # PT63
   torque_scale: 1.0               # tune: 1.0 normal; endurance tune 0.973 (PT64: 77.35 vs 79.48 hp)
   rev_limit: 13000                # LOG      rpm (logged max 13 029, rev-limit flag seen)
@@ -40,7 +42,8 @@ engine:
   # restricted R6; fsae_pt.identify.fit_engine() replaces it with the logged-data fit.
   ve_rpm: [3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000]
   ve:     [0.62, 0.70, 0.78, 0.84, 0.88, 0.92, 0.95, 0.97, 0.98, 0.97, 0.94, 0.90]
-  eta_indicated: 0.37             # ASSUMED  gross indicated efficiency at lambda 0.9 (fit from logs)
+  eta_indicated: 0.4142           # fit      gross indicated efficiency at lambda 0.9: 85 hp spec at 101.3 kPa (was 0.37 ASSUMED);
+                                  #          at the track's 95.9 kPa the engine makes 79.0 hp (motor dyno, PT17: 79.2 hp)
   lambda_wot: 0.92                # LOG      median WOT lambda (S8_lam1_01 0.90-1.0)
   lambda_part: 1.00               # LOG      part load
   # friction mean effective pressure  FMEP = a + b*Sp + c*Sp^2  [kPa], Sp = mean piston speed [m/s]

@@ -526,3 +526,129 @@ def study(cfg, part="rocker", axle="front", volfrac=0.3, thickness=0.00635, mate
                                      "delta_s": (t[e] - base_t[e]) if t.get(e) is not None and base_t.get(e) is not None else None,
                                      "points": pts.get(e), "baseline_points": base_p.get(e)} for e in events}}
     return out
+
+
+# =========================================================================== 5. 3-D parts (for a 3-D design space)
+"""The 3-D version of steps 1-2, for an optimiser that works on a voxel design space (the website's Topology
+workspace: a CAD body or a box around the pickups, hex elements, SIMP). Every part gets its pickups as 3-D points in
+car axes, a local frame (origin + three unit axes) to lay the voxel grid along, and per load case the 3-D forces and
+moments on its pickups.
+
+Corner statics: the upright assembly is held by six two-force links (lower wishbone fore and aft, upper wishbone
+fore and aft, toe link, push / pull rod), solved at static ride height for the contact-patch force of each load case
+less the unsprung weight. Drive torque comes in through the halfshaft, so a drive force acts at the hub; braking
+(outboard brakes) acts at the contact patch. A rod bolted to a wishbone (the file's Attachment row) is carried by that
+wishbone: its force goes on the wishbone at the rod mount and comes off the ball joint."""
+
+LINKS = (("lower fore", "UPRI_LowPnt", "CHAS_LowFor"), ("lower aft", "UPRI_LowPnt", "CHAS_LowAft"),
+         ("upper fore", "UPRI_UppPnt", "CHAS_UppFor"), ("upper aft", "UPRI_UppPnt", "CHAS_UppAft"),
+         ("toe link", "UPRI_TiePnt", "CHAS_TiePnt"), ("rod", "NSMA_PPAttPnt", "ROCK_RodPnt"))
+PARTS3D = ("rocker", "upright", "lower_wishbone", "upper_wishbone")
+
+
+def link_forces(c, F, at_hub=False, m_us=0.0):
+    """Tension [N] in the six links (LINKS order) for a contact-patch force F (x forward, y left, z up) on the
+    left corner ``c`` (hardpoints.Corner). at_hub: F acts at the wheel centre (drive through the halfshaft)."""
+    P = c.P
+    wc, cp = c.wc0, c.cp0
+    E, r = [], []
+    for _, out, inn in LINKS:
+        e = P[inn] - P[out]
+        E.append(e / np.linalg.norm(e))
+        r.append(P[out] - wc)
+    A = np.zeros((6, 6))
+    for k, (e, rk) in enumerate(zip(E, r)):
+        A[:3, k] = e
+        A[3:, k] = np.cross(rk, e)
+    F = np.asarray(F, float) - np.array([0.0, 0.0, m_us * G0])
+    arm = np.zeros(3) if at_hub else cp - wc
+    b = -np.concatenate([F, np.cross(arm, F)])
+    T = np.linalg.lstsq(A, b, rcond=None)[0]
+    return T, E
+
+
+def _frame(origin, u, w):
+    w = w / np.linalg.norm(w)
+    u = u - (u @ w) * w
+    u /= np.linalg.norm(u)
+    return {"origin": origin, "axes": np.array([u, np.cross(w, u), w])}
+
+
+def parts3d(cfg, cases, axle="front"):
+    """{part: {"name", "count", "sprung", "frame", "pickups", "cases", "notes"}} for the axle's left corner.
+
+    pickups: [{"name", "p" (3,) m car axes, "hole", "boss" m, "role": "support" | "load" | "boss"}]
+    cases:   [{"name", "loads": {pickup: {"F": (3,) N, "M": (3,) N m}}}] in the order of ``cases``."""
+    c = _hp_corner(cfg, axle)
+    P = c.P
+    m_us = (cfg.mass.unsprung_mass_front if axle == "front" else cfg.mass.unsprung_mass_rear) or 0.0
+    rod_on = getattr(c, "rod_on", "upright")
+    rear_drive = axle == "rear"
+    solved = []
+    for lc in cases:
+        F = np.array([lc["Fx"], lc["Fy"], lc["Fz"]])
+        at_hub = rear_drive and lc["Fx"] > 0
+        T, E = link_forces(c, F, at_hub=at_hub, m_us=m_us)
+        solved.append((lc, F, at_hub, T, E))
+    pk = lambda name, key, role, hole=0.004, boss=0.010: {"name": name, "p": np.asarray(P[key], float), "hole": hole, "boss": boss, "role": role}
+    out = {}
+    # ---- rocker: pivot held, rod and coil-over loaded (coil-over force from moment balance about the rocker axis)
+    piv, rodp, coil = P["CHAS_RocPiv"], P["ROCK_RodPnt"], P["ROCK_CoiPnt"]
+    ax = c.rock_ax / np.linalg.norm(c.rock_ax)
+    e_coil = (P["CHAS_AttPnt"] - coil) / np.linalg.norm(P["CHAS_AttPnt"] - coil)
+    picks = [pk("pivot", "CHAS_RocPiv", "support", 0.0064, 0.015), pk("rod", "ROCK_RodPnt", "load"), pk("coil-over", "ROCK_CoiPnt", "load")]
+    notes = []
+    if "NSMA_UBarAttPnt" in P and np.linalg.norm(P["NSMA_UBarAttPnt"] - piv) < 0.25:
+        picks.append(pk("ARB link", "NSMA_UBarAttPnt", "boss", 0.0032, 0.008))
+        notes.append("the ARB drop-link pickup is kept as a boss but carries no load")
+    rc = []
+    for lc, F, at_hub, T, E in solved:
+        Fr = -T[5] * E[5]                                         # the rod on the rocker (tension pulls it toward the wheel)
+        arm_r, arm_c = float(np.cross(rodp - piv, Fr) @ ax), float(np.cross(coil - piv, e_coil) @ ax)
+        Cc = -arm_r / arm_c if abs(arm_c) > 1e-9 else 0.0
+        rc.append({"name": lc["name"], "loads": {"rod": {"F": Fr, "M": np.zeros(3)}, "coil-over": {"F": Cc * e_coil, "M": np.zeros(3)}},
+                   "info": {"rod_N": float(T[5]), "coil_N": float(-Cc)}})
+    out["rocker"] = {"name": f"rocker ({axle})", "count": 2, "sprung": True, "frame": _frame(piv, rodp - piv, ax), "pickups": picks, "cases": rc,
+                     "notes": notes + ["coil-over force from moment balance about the rocker axis; the pivot bore is held"]}
+    # ---- upright: the wheel's force and moment at the bearing bore, ball joints and toe link held
+    wc = c.wc0
+    picks = [{"name": "bearing bore", "p": np.asarray(wc, float), "hole": 0.026, "boss": 0.036, "role": "load"},
+             pk("lower ball joint", "UPRI_LowPnt", "support", 0.005, 0.012), pk("upper ball joint", "UPRI_UppPnt", "support", 0.005, 0.012),
+             pk("toe link", "UPRI_TiePnt", "support", 0.004, 0.010)]
+    if rod_on == "upright":
+        picks.append(pk("rod mount", "NSMA_PPAttPnt", "load"))
+    uc = []
+    for lc, F, at_hub, T, E in solved:
+        Fe = F - np.array([0.0, 0.0, m_us * G0])
+        M = np.zeros(3) if at_hub else np.cross(c.cp0 - wc, Fe)
+        loads = {"bearing bore": {"F": Fe, "M": M}}
+        if rod_on == "upright":
+            # the rod is not a support here: its pull is a load, so the ball joints and toe link carry the rest
+            loads["rod mount"] = {"F": T[5] * E[5], "M": np.zeros(3)}
+        uc.append({"name": lc["name"], "loads": loads, "info": {}})
+    out["upright"] = {"name": f"upright ({axle})", "count": 2, "sprung": False, "frame": _frame(wc, np.array([1.0, 0, 0]), np.array([0, 1.0, 0])),
+                      "pickups": picks, "cases": uc,
+                      "notes": ["brake torque acts through the bearing bore (the hard-point file has no caliper mounts)",
+                                "the ball joints and the toe link are held; the wheel's load goes in at the bearing bore"]}
+    # ---- wishbones: chassis pickups held, ball joint (and the rod mount, if the rod is bolted to it) loaded
+    for arm, bj, fore, aft, kf, ka in (("lower", "UPRI_LowPnt", "CHAS_LowFor", "CHAS_LowAft", 0, 1), ("upper", "UPRI_UppPnt", "CHAS_UppFor", "CHAS_UppAft", 2, 3)):
+        picks = [pk("ball joint", bj, "load", 0.005, 0.012), pk("front pivot", fore, "support", 0.005, 0.011), pk("rear pivot", aft, "support", 0.005, 0.011)]
+        carries = rod_on == arm
+        if carries:
+            picks.append(pk("rod mount", "NSMA_PPAttPnt", "load"))
+        wcs = []
+        for lc, F, at_hub, T, E in solved:
+            B = T[kf] * E[kf] + T[ka] * E[ka]                     # what the two links put on the upright
+            R = T[5] * E[5] if carries else np.zeros(3)
+            loads = {"ball joint": {"F": -(B + R), "M": np.zeros(3)}}
+            if carries:
+                loads["rod mount"] = {"F": R, "M": np.zeros(3)}
+            wcs.append({"name": lc["name"], "loads": loads, "info": {"front_link_N": float(T[kf]), "rear_link_N": float(T[ka])}})
+        mid = 0.5 * (P[fore] + P[aft])
+        n = np.cross(P[fore] - P[aft], P[bj] - mid)
+        out[f"{arm}_wishbone"] = {"name": f"{arm} wishbone ({axle})", "count": 2, "sprung": False,
+                                   "frame": _frame(mid, P[bj] - mid, n), "pickups": picks, "cases": wcs,
+                                   "notes": ["the two chassis pivots are held"] + (["the push / pull rod is bolted to this wishbone"] if carries else [])}
+    for p in out.values():
+        p["notes"].append("links solved at static ride height for each load case (six two-force members)")
+    return out

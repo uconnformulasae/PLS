@@ -95,7 +95,10 @@ class AxleModel:
                                if k.blade is not None else None)
             self.blade_len_file = s.get("blade_length_in_file")
             self.anti = {kk: s[kk] for kk in ("anti_dive", "anti_lift", "anti_squat") if kk in s}
-            self.toe_static = float(np.interp(self.z_static, k.travel, k.toe))
+            # static toe (+ in) set in the config adds to the toe of the hardpoint linkage (a toe change
+            # without moving a point, like a tie-rod turn the hardpoint file does not record)
+            self.toe_offset = float(ax.static_toe_deg or 0.0)
+            self.toe_static = float(np.interp(self.z_static, k.travel, k.toe)) + self.toe_offset
             if not ax.use_hardpoint_rc and ax.roll_center_height is not None:
                 off = ax.roll_center_height - float(np.interp(0.0, k.travel, k.rc_height))
                 self._rc = lambda z: np.interp(z, k.travel, k.rc_height) + off
@@ -115,7 +118,8 @@ class AxleModel:
             self.blade_rate = None
             self.blade_len_file = None
             self.anti = {}
-            self.toe_static = ax.static_toe_deg
+            self.toe_offset = 0.0
+            self.toe_static = ax.static_toe_deg or 0.0
             rc0 = ax.roll_center_height
             self._rc = lambda z: np.full(np.shape(z), rc0, float) if np.ndim(z) else rc0
 
@@ -140,7 +144,7 @@ class AxleModel:
     def toe(self, z=0.0):
         if self.k is None:
             return self.toe_static
-        return np.interp(self.z_static + np.asarray(z, float), self.k.travel, self.k.toe)
+        return np.interp(self.z_static + np.asarray(z, float), self.k.travel, self.k.toe) + self.toe_offset
 
     # -------------------------------------------------------------- ARB
     def arb_roll_stiffness(self):
