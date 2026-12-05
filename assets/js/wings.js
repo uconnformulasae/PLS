@@ -183,9 +183,9 @@ V("aero", "wingdesign", "Wing designer", "Every element where it sits on the car
     if (!WD.last) return;
     const lines = [];
     for (const x of WD.last) { const k = `vehicle:aero.components.${x.wing}.`, ratio = x.est / x.estBase, f1 = wdFinite(x.wing, true), f0 = wdFinite(x.wing, false);
-      const df = inputOf(k + "cfd_downforce"), dr = inputOf(k + "cfd_drag"), ind = (inputOf(k + "induced_drag") || {}).value ?? 0.5, ms = inputOf(k + "mass");
-      if (df && df.value != null) { setOv(k + "cfd_downforce", +(df.value * ratio).toPrecision(6), { quiet: true }); lines.push(`${x.wing.replace("_", " ")}: downforce × ${ratio.toFixed(3)}`); }
-      if (dr && dr.value != null) setOv(k + "cfd_drag", +(dr.value * (1 - ind + ind * ratio * ratio * f0.ARe / f1.ARe)).toPrecision(6), { quiet: true });
+      const ind = (inputOf(k + "induced_drag") || {}).value ?? 0.5, ms = inputOf(k + "mass");
+      // k_lift / k_drag act after the coast-down calibration, so the car's total downforce and drag move with the wing
+      setOv(k + "k_lift", +ratio.toPrecision(6), { quiet: true }); setOv(k + "k_drag", +(1 - ind + ind * ratio * ratio * f0.ARe / f1.ARe).toPrecision(6), { quiet: true }); lines.push(`${x.wing.replace("_", " ")}: downforce × ${ratio.toFixed(3)}`);
       const dm = wdWingEls(x.wing).reduce((t, e) => t + e.mass - e.base.span * wdBaseOutlinePerimeter(e.base) * 1.0, 0) + wdPlates(x.wing).reduce((t, p) => t + p.mass - p.baseMass, 0);
       if (ms && ms.value != null && Math.abs(dm) > 1e-3) { setOv(k + "mass", +(ms.value + dm).toFixed(4), { quiet: true }); lines.push(`${x.wing.replace("_", " ")}: mass ${dm > 0 ? "+" : ""}${dm.toFixed(2)} kg`); } }
     pending(); alert(lines.length ? "Written into the car's aero inputs:\n" + lines.join("\n") + "\n\nPress Run simulation to see what it does to the lap." : "Nothing changed.");

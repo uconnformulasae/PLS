@@ -32,7 +32,7 @@ function studio(spec) {
   const cache = { };
 
   function solve() {
-    const car = carOf(), ov = fullOv(), args = [car, ov], key = JSON.stringify(args);
+    const car = carOf(), ov = fullOv(), args = [car, ov, ...(spec.extraArgs ? spec.extraArgs(st) : [])], key = JSON.stringify(args);
     if (st.res && st.key === key) return Promise.resolve(st.res);
     if (st.busy) return st.busy.then(() => solve());
     setStatus(`Solving the ${spec.short || spec.title.toLowerCase()} in your browser…`, "busy");
@@ -80,7 +80,7 @@ function studio(spec) {
       const n = need();
       if (n === "lap" || n === "endurance") { const e = evOf(spec.steps[st.step]); lap(e).then(() => alive() && refresh(), () => alive() && refresh()); }
     };
-    const changed = () => { clearTimeout(timer); timer = setTimeout(() => { st.sweep = null; solve().then(() => { if (alive()) { refresh(); drawCtl(); } runNeeds(); }, () => { if (alive()) refresh(); }); }, 260); };
+    const changed = () => { clearTimeout(timer); timer = setTimeout(() => { st.sweep = null; solve().then(() => { if (spec.afterSolve && spec.afterSolve(X)) { changed(); return; } if (alive()) { refresh(); drawCtl(); } runNeeds(); }, () => { if (alive()) refresh(); }); }, 260); };
     const go = (i) => { st.step = i; redraw(); runNeeds(); };
 
     // ---------------------------------------------------------------- the context each studio draws with
@@ -246,7 +246,7 @@ function studio(spec) {
     }
     new IntersectionObserver((e) => { visible = e[0].isIntersecting; }).observe(stage);
     redraw();
-    solve().then(() => { if (alive()) redraw(); runNeeds(); }, () => { if (alive()) redraw(); });
+    solve().then(() => { if (spec.afterSolve && spec.afterSolve(X)) { changed(); return; } if (alive()) redraw(); runNeeds(); }, () => { if (alive()) redraw(); });
     raf = requestAnimationFrame(frame);
   }, Object.assign({ wide: true, first: true }, spec.car ? { car: spec.car } : {}));
 }

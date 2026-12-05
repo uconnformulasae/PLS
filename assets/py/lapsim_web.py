@@ -2861,5 +2861,5 @@ def _studio(name):
     return fn
 
 
-for _n in ("tire_studio", "brake_studio", "chassis_studio", "gear_studio", "cool_studio", "edrive_studio", "pack_studio", "studio_sweep", "studio_values"):
+for _n in ("tire_studio", "brake_studio", "chassis_studio", "gear_studio", "cool_studio", "edrive_studio", "pack_studio", "aero_studio", "studio_sweep", "studio_values"):
     globals()[_n] = _studio(_n)

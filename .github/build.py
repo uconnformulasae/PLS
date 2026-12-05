@@ -138,7 +138,7 @@ def baseline(zip_path: Path, studies=True):
 def stamp_assets():
     """index.html asks for its scripts and style sheet with ?v=<hash of their contents>, so a browser never runs an
     old cached copy of one file against a new copy of another."""
-    names = ["css/app.css", "css/theme.css"] + [f"js/{n}.js" for n in ("app", "editors", "cfd3d", "wings", "wingstory", "wingstudio", "enginestudio", "diffstudio", "suspstudio", "studiokit", "tirestudio", "brakestudio", "chassisstudio", "gearstudio", "coolstudio", "edrivestudio", "packstudio", "workbench", "multibody", "topology", "worker", "catalog", "analyses", "fullcar", "optimizer", "race", "shell")]
+    names = ["css/app.css", "css/theme.css"] + [f"js/{n}.js" for n in ("app", "editors", "cfd3d", "wings", "wingstory", "wingstudio", "enginestudio", "diffstudio", "suspstudio", "studiokit", "tirestudio", "brakestudio", "chassisstudio", "gearstudio", "coolstudio", "edrivestudio", "packstudio", "aerostudio", "workbench", "multibody", "topology", "worker", "catalog", "analyses", "fullcar", "optimizer", "race", "shell")]
     h = hashlib.sha1(b"".join((ASSETS / n).read_bytes() for n in names)).hexdigest()[:10]
     f = SITE / "index.html"
     f.write_text(re.sub(r'(assets/(?:%s))(\?v=\w+)?"' % "|".join(re.escape(n) for n in names), r'\1?v=%s"' % h, f.read_text()))

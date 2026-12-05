@@ -1,7 +1,7 @@
 {
- "built": "2026-12-05 01:39",
- "commit": "4453c14",
- "bundle_kB": 711,
+ "built": "2026-12-04 22:22",
+ "commit": "c39ce57",
+ "bundle_kB": 715,
  "files": [
   "IC/fsae_vd/__init__.py",
   "IC/fsae_vd/adjust.py",

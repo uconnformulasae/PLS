@@ -187,7 +187,7 @@ const MB_STUDIOS = [
   ["Engine studio", "Powertrain", (k) => /^pt:(engine|intake|fuel|exhaust)\./.test(k), "the R6's torque curve (restrictor, fuel, mixture, tuned lengths, spark and compression as a torque scale)"],
   ["Differential studio", "Powertrain", (k) => k.startsWith("pt:differential."), "the Drexler's type, preload and ramps: how the drive splits between the rear wheels"],
   ["Suspension studio", "Suspension", (k) => /^vehicle:(front|rear)\.(spring_rate|arb_blade_length|static_camber_deg|damping_ratio_)/.test(k) || /^vehicle:adjust\.(camber_shim|tie_rod|pull_rod)_/.test(k), "springs, anti-roll bars, camber, toe, ride height and dampers"],
-  ["Wing designer and studio", "Aero", (k) => k.startsWith("vehicle:aero."), "downforce, drag and mass of each wing"],
+  ["Wing designer, wing and aero studios", "Aero", (k) => k.startsWith("vehicle:aero.") || /^vehicle:(front|rear)\.ride_height$/.test(k), "downforce, drag and mass of each wing, the balance, ride height and front wing clearance"],
   ["Topology", "Structures", (k) => k === "vehicle:mass.mass_no_driver", "the car's mass after the optimised parts"],
   ["Gearbox studio", "Powertrain", (k) => /^pt:(final_drive|gearbox)\./.test(k), "sprockets, upshift time, lowest gear and shift rpm"],
   ["Cooling and fuel studio", "Energy", (k) => /^pt:(cooling\.|fuel\.start_fill)/.test(k), "radiator, duct, fan, pump and the fuel fill"],

@@ -249,9 +249,10 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
       const res = await stuSolve(), lines = [];
       STU.lap = { running: true, before: JSON.parse(JSON.stringify(R().events)) }; drawSide();
       for (const w of ["front_wing", "rear_wing"]) { const f1 = wdFinite(w, true), f0 = wdFinite(w, false), est = res[w].design.total * f1.keep, base = res[w].base.total * f0.keep, ratio = base ? est / base : 1, k = `vehicle:aero.components.${w}.`;
-        const df = inputOf(k + "cfd_downforce"), dr = inputOf(k + "cfd_drag"), ind = (inputOf(k + "induced_drag") || {}).value ?? 0.5, ms = inputOf(k + "mass");
-        if (df && df.value != null && Math.abs(ratio - 1) > 1e-6) { setOv(k + "cfd_downforce", +(df.value * ratio).toPrecision(6), { quiet: true }); lines.push(`${w}: downforce × ${ratio.toFixed(3)}`); }
-        if (dr && dr.value != null && Math.abs(ratio - 1) > 1e-6) setOv(k + "cfd_drag", +(dr.value * (1 - ind + ind * ratio * ratio * f0.ARe / f1.ARe)).toPrecision(6), { quiet: true });
+        const ind = (inputOf(k + "induced_drag") || {}).value ?? 0.5, ms = inputOf(k + "mass");
+        // k_lift / k_drag scale the wing after the car is calibrated to the coast-down, so the total changes too
+        // (a new cfd_downforce only moved the split: the calibration put the total back)
+        if (Math.abs(ratio - 1) > 1e-6) { setOv(k + "k_lift", +ratio.toPrecision(6), { quiet: true }); setOv(k + "k_drag", +(1 - ind + ind * ratio * ratio * f0.ARe / f1.ARe).toPrecision(6), { quiet: true }); lines.push(`${w}: downforce × ${ratio.toFixed(3)}`); }
         const dm = wdWingEls(w).reduce((t, e) => t + e.mass - e.base.span * wdBaseOutlinePerimeter(e.base) * 1.0, 0) + wdPlates(w).reduce((t, p) => t + p.mass - p.baseMass, 0);
         if (ms && ms.value != null && Math.abs(dm) > 1e-3) setOv(k + "mass", +(ms.value + dm).toFixed(4), { quiet: true }); }
       pending(); STU.lap.lines = lines;
