@@ -189,8 +189,13 @@ const MB_STUDIOS = [
   ["Suspension studio", "Suspension", (k) => /^vehicle:(front|rear)\.(spring_rate|arb_blade_length|static_camber_deg|damping_ratio_)/.test(k) || /^vehicle:adjust\.(camber_shim|tie_rod|pull_rod)_/.test(k), "springs, anti-roll bars, camber, toe, ride height and dampers"],
   ["Wing designer and studio", "Aero", (k) => k.startsWith("vehicle:aero."), "downforce, drag and mass of each wing"],
   ["Topology", "Structures", (k) => k === "vehicle:mass.mass_no_driver", "the car's mass after the optimised parts"],
+  ["Gearbox studio", "Powertrain", (k) => /^pt:(final_drive|gearbox)\./.test(k), "sprockets, upshift time, lowest gear and shift rpm"],
+  ["Cooling and fuel studio", "Energy", (k) => /^pt:(cooling\.|fuel\.start_fill)/.test(k), "radiator, duct, fan, pump and the fuel fill"],
+  ["Tire studio", "Tires", (k) => /^vehicle:tires?\./.test(k), "pressures, rim and tire file, grip scale"],
+  ["Brake studio", "Brakes", (k) => k.startsWith("vehicle:brakes."), "bias, rear pressure ratio, rotor mass"],
+  ["Chassis studio", "Chassis", (k) => /^vehicle:mass\.(?!mass_no_driver)/.test(k), "driver mass, weight distribution and CG height"],
   ["Other inputs", "Inputs", null, "set on the Inputs page or the workbench"]];
-V("multibody", "mb_studios", "The studios in the multibody car", "What the engine, differential, suspension, wing and topology studios have put into the car, and which models drive with it.", (b) => {
+V("multibody", "mb_studios", "The studios in the multibody car", "What the engine, differential, suspension, wing, gearbox, cooling, tire, brake, chassis and topology studios have put into the car, and which models drive with it.", (b) => {
   const ov = S.overrides[S.car] || {}, keys = Object.keys(ov), used = new Set();
   const rows = MB_STUDIOS.map(([name, page, test, what]) => {
     const ks = keys.filter((k) => !used.has(k) && (test ? test(k) : true)); ks.forEach((k) => used.add(k));

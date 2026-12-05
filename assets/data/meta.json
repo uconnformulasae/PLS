@@ -1,7 +1,7 @@
 {
- "built": "2026-12-04 22:42",
- "commit": "2444355",
- "bundle_kB": 702,
+ "built": "2026-12-04 20:33",
+ "commit": "4453c14",
+ "bundle_kB": 711,
  "files": [
   "IC/fsae_vd/__init__.py",
   "IC/fsae_vd/adjust.py",
@@ -110,6 +110,7 @@
   "ev/fsae_ev_bms/fsae_ev_bms/units.py",
   "ev/fsae_ev_bms/configs/ev_accumulator.yaml",
   "bridge/lapsim_web.py",
+  "bridge/studios_web.py",
   "bridge/wing_sections.json"
  ]
 }
