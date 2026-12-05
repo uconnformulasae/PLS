@@ -48,3 +48,31 @@ def test_sweep_moves_the_lap():
     r = lapsim_web.studio_sweep("ic", {}, "vehicle:brakes.front_bias", [0.55, 0.65], ["autocross"])
     a, b = r["rows"]
     assert a["value"] == 0.55 and a["autocross"] and b["autocross"] and a["autocross"] != b["autocross"]
+
+
+def test_aero_studio_map_and_wings():
+    r = lapsim_web.aero_studio("ic", {}, {"rear_wing": {"main": 0, "flap": 3}})
+    assert _finite(r)
+    g = r["grid"]
+    assert len(g["ClA"]) == len(g["rear_mm"]) and len(g["ClA"][0]) == len(g["front_mm"])
+    i, j = g["front_mm"].index(0.0), g["rear_mm"].index(0.0)
+    assert g["ClA"][j][i] == pytest.approx(r["static"]["ClA"], rel=1e-3)     # the car at its reference ride height
+    assert r["wings"]["rear_wing"]["k_lift"] > 1.0 and r["wings"]["front_wing"]["k_lift"] == pytest.approx(1.0)
+
+
+def _aero(ov):
+    a = lapsim_web.preview("ic", ov, blocks=("aero",))["blocks"]["aero"]
+    return a["downforce_front_N"][20] + a["downforce_rear_N"][20], a["drag_N"][20]
+
+
+def test_wing_change_moves_the_total():
+    """k_lift acts after the coast-down calibration: more front wing is more downforce on the car, not just a new split."""
+    d0, _ = _aero({})
+    d1, _ = _aero({"vehicle:aero.components.front_wing.k_lift": 1.3})
+    assert d1 > d0 * 1.1
+
+
+def test_ride_height_reaches_the_aero():
+    d0, _ = _aero({})
+    d1, _ = _aero({"vehicle:front.ride_height": 2.75 * 0.0254 - 0.010})       # 10 mm lower at the front
+    assert d1 > d0

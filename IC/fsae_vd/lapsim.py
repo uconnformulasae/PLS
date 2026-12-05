@@ -54,6 +54,13 @@ class LapResult:
             d[f"Fz_{k}"] = self.state["Fz"][k]
             d[f"camber_{k}"] = self.state["camber"][k]
             d[f"damper_{k}"] = self.state["damper"][k]
+        st = self.state
+        if "heave_front" in st:                       # aero: body drop at each axle (+ = lower) and the aero loads
+            d["heave_front_mm"] = 1e3 * np.asarray(st["heave_front"], float)
+            d["heave_rear_mm"] = 1e3 * np.asarray(st["heave_rear"], float)
+        for k, n in (("aero_front", "aero_front_N"), ("aero_rear", "aero_rear_N"), ("drag", "drag_N"), ("beta_deg", "beta_deg")):
+            if k in st:
+                d[n] = np.broadcast_to(np.asarray(st[k], float), np.shape(self.s))
         return pd.DataFrame(d)
 
 

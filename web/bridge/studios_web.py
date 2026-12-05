@@ -461,3 +461,110 @@ def studio_values(car="ic", overrides=None, keys=()):
         else:
             out[k] = None
     return out
+
+
+# --------------------------------------------------------------------------- aero
+CFD_STATES = {"base": (0.0, 0.0, 0.0), "heave": (15.0, 15.0, 0.0), "pitch": (10.0, -10.0, 0.0), "yaw": (0.0, 0.0, 5.0)}  # drop f / r [mm], sideslip [deg]
+WING_ELEMENTS = {"front_wing": ("F1", "F2", "F3"), "rear_wing": ("R1", "R2", "R3", "R4")}
+
+
+def _wing_sections(angles, speed, rho):
+    """Each wing's span zones solved with the 2-D panel method (as they sit on the car, in ground effect) at the CAD
+    angles and with ``angles`` = {wing: {"main": deg, "flap": deg}} added (main: the first element, flap: the rest,
+    trailing edge up = more wing). The downforce ratio of the whole span sets k_lift; the drag that follows CL^2
+    sets k_drag."""
+    out = {}
+    for wing in WING_ELEMENTS:
+        a = (angles or {}).get(wing) or {}
+        zones, base_t, new_t = [], 0.0, 0.0
+        for z in W.wing_zones():
+            if z["wing"] != wing:
+                continue
+            d = {n: float(a.get("main", 0.0) if k == 0 else a.get("flap", 0.0)) for k, n in enumerate(z["elements"])}
+            b0 = W.wing_stack(z["elements"], speed, rho)
+            b1 = W.wing_stack(z["elements"], speed, rho, d_angle=d) if any(d.values()) else b0
+            base_t += float(b0["downforce_N_per_m"]) * z["width"]
+            new_t += float(b1["downforce_N_per_m"]) * z["width"]
+            zones.append({"y": z["y"], "width": z["width"], "elements": z["elements"], "d_angle": d, "base": b0, "design": b1})
+        out[wing] = {"zones": zones, "downforce_2d_N": _num(new_t), "downforce_2d_base_N": _num(base_t),
+                     "ratio": _num(new_t / base_t if base_t else 1.0, 5), "angles": {"main": float(a.get("main", 0.0)), "flap": float(a.get("flap", 0.0))}}
+    return out
+
+
+def aero_studio(car="ic", overrides=None, angles=None):
+    """The aero map and every load behind it. The lap's component model (fsae_vd.aero, calibrated to the coast-down
+    and then changed by the studio's settings) on a grid of front and rear drop from the ride height the aero data
+    was taken at, against sideslip and roll, and the ride height the car settles at with speed; the model at the
+    four CFD states (for the CFD comparison on the page); each part of the model (downforce, drag, side force, centre
+    of pressure, ground clearance) and the wing sections from the panel method at ``angles``."""
+    car, objs, cfg, veh = _setup(car, overrides)
+    am = veh.aero_model
+    A = cfg.aero
+    v = 20.1                                                  # the CFD runs' speed
+    q = 0.5 * am.rho * v ** 2
+    dz0f, dz0r = float(am.dz0_front), float(am.dz0_rear)
+    ev = lambda zf, zr, phi=0.0, beta=0.0, detail=False: am.evaluate(v, np.asarray(zf) - dz0f, np.asarray(zr) - dz0r,  # noqa: E731
+                                                                    np.radians(phi), np.radians(beta), detail=detail)
+    # map: drop from the aero reference ride height [mm], + = lower
+    hf = np.arange(-25.0, 25.01, 2.5)
+    hr = np.arange(-25.0, 25.01, 2.5)
+    ZF, ZR = np.meshgrid(hf / 1e3, hr / 1e3)                  # [rear][front]
+    E = ev(ZF, ZR)
+    F = np.asarray(E["F"])
+    grid = {"front_mm": _j(hf), "rear_mm": _j(hr), "ClA": _j(F / q, 4), "CdA": _j(np.asarray(E["D"]) / q, 4),
+            "front_share": _j(np.asarray(E["F_front"]) / np.where(np.abs(F) > 1e-9, F, np.nan), 4),
+            "LD": _j(F / np.asarray(E["D"]), 4)}
+    # sideslip and roll at the car's static ride height
+    bet = np.linspace(-10, 10, 41)
+    Eb = ev(dz0f, dz0r, 0.0, bet)
+    yaw = {"beta_deg": _j(bet), "ClA": _j(np.asarray(Eb["F"]) / q, 4), "CdA": _j(np.asarray(Eb["D"]) / q, 4), "CyA": _j(np.asarray(Eb["Fy"]) / q, 4),
+           "yaw_moment_Nm": _j(np.asarray(Eb["Mz"]), 3)}
+    phis = np.linspace(0, 3, 13)
+    Er = ev(dz0f, dz0r, phis)
+    roll = {"roll_deg": _j(phis), "ClA": _j(np.asarray(Er["F"]) / q, 4), "roll_moment_Nm": _j(np.asarray(Er["Mx"]), 3)}
+    # the ride the car settles at in a straight line, against speed (springs + tires against the aero load)
+    vs = np.linspace(5, 35, 13)
+    try:
+        st = veh._aero_state(vs, np.zeros_like(vs), np.zeros_like(vs))
+        ride = {"v": _j(vs), "front_mm": _j(1e3 * (np.asarray(st["heave_front"]) + dz0f), 3), "rear_mm": _j(1e3 * (np.asarray(st["heave_rear"]) + dz0r), 3),
+                "downforce_N": _j(np.asarray(st["aero"]["F"])), "drag_N": _j(np.asarray(st["aero"]["D"]))}
+    except Exception as e:                                    # noqa: BLE001
+        ride = {"error": str(e)}
+    # the model at the CFD states (the page compares it with the saved runs)
+    cfd = {}
+    for k, (f_, r_, b_) in CFD_STATES.items():
+        e = ev(f_ / 1e3, r_ / 1e3, 0.0, b_, detail=True)
+        cfd[k] = {"ClA": _num(float(e["F"]) / q, 4), "CdA": _num(float(e["D"]) / q, 4), "front_share": _num(float(e["F_front"]) / float(e["F"]), 4),
+                  "downforce_N": _num(float(e["F"])), "drag_N": _num(float(e["D"])), "side_N": _num(float(e["Fy"])),
+                  "parts": {n: {"down": _num(float(c["F"])), "drag": _num(float(c["D"])), "side": _num(float(c["Fy"]))} for n, c in e["comps"].items()}}
+    # each part of the model at the car's static ride height
+    e0 = ev(dz0f, dz0r, detail=True)
+    parts = []
+    for c in am.comps:
+        d = e0["comps"].get(c.name, {})
+        parts.append({"name": c.name, "ClA": _num(c.ClA, 4), "CdA": _num(c.CdA, 4), "x_from_front_axle": _num(c.x, 4), "z": _num(c.z, 4),
+                      "span": _num(c.span, 4), "chord": _num(c.chord, 4), "k_lift": _num(c.k_lift, 4), "k_drag": _num(c.k_drag, 4),
+                      "down_N": _num(float(d.get("F", np.nan))), "drag_N": _num(float(d.get("D", np.nan))),
+                      "clearance_mm": _num(1e3 * float(d.get("clearance", np.nan))), "dClA_dpitch": _num(c.dClA_dalpha, 4),
+                      "yaw_loss_10deg": _num(c.yaw_loss_10deg, 3), "mass": _num(c.mass, 3), "drs_cl_ratio": _num(c.drs_cl_ratio, 3)})
+    wings = _safe(_wing_sections, angles, v, am.rho)
+    ind = {c.name: c.induced_drag for c in am.comps}
+    if isinstance(wings, dict) and "error" not in wings:
+        for w, d in wings.items():
+            r = float(d["ratio"] or 1.0)
+            d["k_lift"] = _num(r, 5)
+            d["k_drag"] = _num(1 - ind.get(w, 0.5) + ind.get(w, 0.5) * r * r, 5)
+    return {"car": car, "speed": v, "rho": _num(am.rho, 5), "q": _num(q), "wheelbase": _num(veh.L, 4), "a": _num(veh.a, 4),
+            "reference_ride_height": {"front": _num(getattr(A, "reference_ride_height_front", None), 5), "rear": _num(getattr(A, "reference_ride_height_rear", None), 5)},
+            "ride_height": {"front": _num(cfg.front.ride_height, 5), "rear": _num(cfg.rear.ride_height, 5)},
+            "static_drop_mm": {"front": _num(1e3 * dz0f, 3), "rear": _num(1e3 * dz0r, 3)},
+            "static": {"ClA": _num(float(e0["F"]) / q, 4), "CdA": _num(float(e0["D"]) / q, 4), "front_share": _num(float(e0["F_front"]) / float(e0["F"]), 4),
+                       "balance_cop": _num(float(e0["balance"]), 4), "downforce_N": _num(float(e0["F"])), "drag_N": _num(float(e0["D"]))},
+            "calib": {"ClA": _num(A.calib_ClA, 4), "CdA": _num(A.calib_CdA, 4), "front_axle_share": _num(A.calib_front_axle_share, 4), "speed": _num(A.calib_speed, 3)},
+            "drs": {"enabled": bool((A.drs or {}).get("enabled")), "max_ay_g": _num(float((A.drs or {}).get("max_ay", 0.4 * 9.81)) / 9.81, 3)},
+            "grid": grid, "yaw": yaw, "roll": roll, "ride": ride, "cfd_states": cfd, "parts": parts, "wings": wings,
+            "notes": list(am.notes),
+            "options": {"ride_front_mm": _j(np.round(1e3 * (cfg.front.ride_height or 0.07) + np.arange(-15, 15.1, 5), 2)),
+                        "ride_rear_mm": _j(np.round(1e3 * (cfg.rear.ride_height or 0.105) + np.arange(-15, 15.1, 5), 2)),
+                        "fw_clearance_mm": [80, 90, 100, 115, 130, 145], "front_axle_share": [0.48, 0.50, 0.52, 0.534, 0.55, 0.57, 0.60],
+                        "ClA": _j(np.round(np.array([0.8, 0.9, 1.0, 1.1, 1.2]) * (A.calib_ClA or 2.0), 3))}}

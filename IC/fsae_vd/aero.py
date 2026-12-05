@@ -83,6 +83,8 @@ class Component:
     drs_cd_ratio: float | None = None
     cfd_lift: float | None = None           # binder CFD split [N] (sets the shares before calibration)
     cfd_drag: float | None = None
+    k_lift: float = 1.0                     # change of this part's ClA from the calibrated car (a wing design or angle
+    k_drag: float = 1.0                     # change); applied after the calibration, so it moves the whole car's total
 
     @classmethod
     def from_dict(cls, name, d: dict):
@@ -115,10 +117,15 @@ class AeroModel:
         self.drs = dict(drs or {})
         self.constant = constant            # True: no attitude sensitivity (original model)
         self.notes = []
+        self.dz0_front = 0.0                # static drop from the aero reference ride height [m] (+ = lower), added to heave
+        self.dz0_rear = 0.0
 
     # ------------------------------------------------------------------ construction
     @classmethod
-    def from_config(cls, cfg: CarConfig, L: float, a: float):
+    def from_config(cls, cfg: CarConfig, L: float, a: float, defer_changes: bool = False):
+        """``defer_changes``: keep the design changes (k_lift / k_drag, static ride height against the aero reference)
+        for apply_changes(), so a caller that scales the model to a measurement (Vehicle) does it on the car as
+        measured and the changes then move the result."""
         A = cfg.aero
         rho = A.density()
         comps = []
@@ -145,6 +152,7 @@ class AeroModel:
                 c.CdA = c.cfd_drag / td * tgt_d
         # centre of pressure: solve the one unknown x (normally the body) from the measured balance
         unk = [c for c in comps if c.x is None]
+        ks = [c for c in comps if c.k_lift != 1.0 or c.k_drag != 1.0]
         if len(unk) > 1:
             raise MissingDataError("aero.components: only one component may have x = null "
                                    f"(solved from calib_front_fraction); got {[c.name for c in unk]}")
@@ -171,7 +179,28 @@ class AeroModel:
                 m.notes.append(f"aero: {c0.name} centre of pressure solved at x = {c0.x:+.3f} m from the front axle "
                                f"to give {share:.1%} of the aero load on the front axle (drag transfer included; "
                                f"downforce centre of pressure {(share * tot * L + drag_moment) / (tot * L):.1%})")
+        # design changes from the calibrated car (after the balance solve, so the body stays where the measurement put it)
+        rf, rr = getattr(A, "reference_ride_height_front", None), getattr(A, "reference_ride_height_rear", None)
+        m._changes = (ks, float(rf - cfg.front.ride_height) if rf is not None and cfg.front.ride_height is not None else 0.0,
+                      float(rr - cfg.rear.ride_height) if rr is not None and cfg.rear.ride_height is not None else 0.0)
+        if not defer_changes:
+            m.apply_changes()
         return m
+
+    def apply_changes(self):
+        """Apply the design changes kept by from_config: each part's k_lift / k_drag and the static ride height against
+        the aero reference (+ = car lower, as heave). Once."""
+        ks, dzf, dzr = getattr(self, "_changes", ((), 0.0, 0.0))
+        self._changes = ((), 0.0, 0.0)
+        for c in ks:
+            c.ClA *= c.k_lift
+            c.dClA_dalpha *= c.k_lift
+            c.dClA_dh *= c.k_lift
+            c.CdA *= c.k_drag
+            self.notes.append(f"aero: {c.name} ClA x {c.k_lift:.3f}, CdA x {c.k_drag:.3f} from the calibrated car")
+        self.dz0_front, self.dz0_rear = dzf, dzr
+        if dzf or dzr:
+            self.notes.append(f"aero: static ride height {1e3 * dzf:+.1f} mm front, {1e3 * dzr:+.1f} mm rear lower than the aero reference")
 
     def scale(self, k_lift=1.0, k_drag=1.0):
         for c in self.comps:
@@ -220,6 +249,7 @@ class AeroModel:
                                             (v, zf, zr, phi, beta, kappa, drs))
         q = 0.5 * self.rho * v ** 2
         L, a = self.L, self.a
+        zf, zr = zf + self.dz0_front, zr + self.dz0_rear          # static ride height against the aero reference
         pitch = (zf - zr) / L                                 # rad, + nose down
         Ftot = np.zeros(shape); Mfront = np.zeros(shape); D = np.zeros(shape)
         Fy = np.zeros(shape); Mz = np.zeros(shape); Mx = np.zeros(shape); Fyz = np.zeros(shape)

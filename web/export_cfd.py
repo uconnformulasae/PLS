@@ -14,6 +14,8 @@ streamlines. For each run it writes <website>/assets/data/cfd/<state>.json:
     cp           pressure coefficient at each vertex x 100 (sampled one cell off the surface)
     lines        streamlines of the mean flow: points [mm], speed / free-stream x 100, time along the line [ms]
     summary      loads with confidence intervals; group table; run set-up
+    parts        every part's mean load from the solver (force, moment, axle loads, centroid, centre of pressure)
+                 and its block of faces
 
 The car's surface mesh is in these files: publishing the site publishes it.
 """
@@ -91,6 +93,46 @@ def streamlines(res, n_y=15, n_z=9, ds=0.035, n_steps=190):
     return lines
 
 
+def part_table(res, parts):
+    """Every part's mean aero load from the solver itself (pressure + friction, time-averaged over the run's
+    averaging window): force, moment about the front-axle ground point, the axle loads it causes, where it sits
+    and the centre of pressure on its line of action. ``parts``: (part, first face, number of faces) in the
+    order of the exported face list."""
+    from fsae_cfd.forces import axle_loads
+    L = res.loads
+    wb = float(res.meta.get("reference", {}).get("wheelbase") or L.wheelbase)
+    out = []
+    for prt, f0, nf in parts:
+        if prt.name not in L.labels:
+            continue
+        F, M, Ff = L.mean(prt.name)
+        v, f = prt.mesh.vertices, prt.mesh.faces
+        tri = v[f]
+        area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+        c = (tri.mean(1) * area[:, None]).sum(0) / max(area.sum(), 1e-12)
+        lo, hi = v.min(0), v.max(0)
+        fr, rr = axle_loads(F[None], M[None], wb)
+        # centre of pressure: where the line of action (M = r x F) crosses the part's mid-plane across the
+        # biggest force component (the horizontal plane at its centroid for a lifting part, the vertical one
+        # across the flow for a drag part)
+        cop = None
+        if np.linalg.norm(F) > 0.05:
+            if abs(F[2]) >= abs(F[0]):
+                z = c[2]
+                cop = [(z * F[0] - M[1]) / F[2], (M[0] + z * F[1]) / F[2], z]
+            else:
+                x = c[0]
+                cop = [x, (x * F[1] - M[2]) / F[0], (M[1] + x * F[2]) / F[0]]
+            pad = 0.25 * (hi - lo) + 0.02
+            cop = np.clip(cop, lo - pad, hi + pad)
+        out.append({"name": prt.name, "group": prt.group, "faces": [int(f0), int(nf)], "area_m2": _f(area.sum(), 4),
+                    "F": [_f(x, 3) for x in F], "F_friction": [_f(x, 3) for x in Ff], "M": [_f(x, 3) for x in M],
+                    "front_axle_N": _f(fr[0], 3), "rear_axle_N": _f(rr[0], 3),
+                    "centroid": [_f(x, 4) for x in c], "lo": [_f(x, 4) for x in lo], "hi": [_f(x, 4) for x in hi],
+                    "cop": None if cop is None else [_f(x, 4) for x in cop]})
+    return out
+
+
 def export(run: Path, faces_ref):
     from fsae_cfd import CarResult, VehicleMotion, build_car
     from fsae_cfd import post
@@ -103,13 +145,14 @@ def export(run: Path, faces_ref):
         print(f"  SKIPPED {run.name}: it was solved with parts that are no longer in configs/ct17_cfd.yaml ({', '.join(gone[:4])}"
               f"{' ...' if len(gone) > 4 else ''}). Re-solve it:  python tools/cfd_lapsim.py --stage cfd --resolution {m['resolution']}")
         return faces_ref, None
-    verts, faces, cps, groups, n0, f0 = [], [], [], {}, 0, 0
+    verts, faces, cps, groups, n0, f0, plist = [], [], [], {}, 0, 0, []
     parts = sorted(post.surface_pressure(res), key=lambda pc: pc[0].group)          # one block of faces per group
     for p, cp in parts:
         v, f = p.mesh.vertices, p.mesh.faces
         verts.append(v)
         faces.append(f + n0)
         cps.append(np.nan_to_num(cp, nan=0.0))
+        plist.append((p, f0, len(f)))
         g = groups.setdefault(p.group, [f0, 0])
         g[1] += len(f)
         n0 += len(v)
@@ -125,6 +168,7 @@ def export(run: Path, faces_ref):
            "summary": {str(r["quantity"]): [_f(r["mean"], 4), _f(r["95% CI +/-"], 4)] for _, r in summ.iterrows()},
            "group_table": {"columns": [str(c) for c in res.group_table().columns],
                            "rows": [[_f(v) for v in r] for r in res.group_table().itertuples(index=False)]},
+           "parts": part_table(res, plist),
            "lines": streamlines(res)}
     same_faces = faces_ref is not None and faces_ref.shape == F.shape and np.array_equal(faces_ref, F)
     if faces_ref is not None and not same_faces:

@@ -178,6 +178,11 @@ class Aero:
                                       "", "")
     drs: dict = FL(dict, "{enabled, cl_ratio, cd_ratio, max_ay}: rear-wing DRS (not fitted to CT-17)", "aero binder", "")
     aero_iterations: int = F(3, "fixed-point iterations aero <-> ride height / roll / slip angle", "", "")
+    reference_ride_height_front: Optional[float] = F(None, "front static ride height the aero data (CFD, coast-down) was taken at; "
+                                                     "a different front.ride_height lowers / raises the car in the aero model. "
+                                                     "null: no static offset", "B49 (setup of the aero runs)", "m")
+    reference_ride_height_rear: Optional[float] = F(None, "rear static ride height the aero data was taken at (as the front)",
+                                                    "B49 (setup of the aero runs)", "m")
 
     def density(self):
         """Air density: rho if given, else from the ambient pressure and temperature (dry air)."""

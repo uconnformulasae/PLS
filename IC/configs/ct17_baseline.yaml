@@ -179,6 +179,8 @@ aero:
   CdA: null                         # only used with model: constant
   aero_map_file: null
   aero_iterations: 3
+  reference_ride_height_front: 2.75 in   # ASSUMED: the aero data (coast-down AB38, CFD AB22/33) was taken at the B49 setup;
+  reference_ride_height_rear: 4.125 in   #   a different front/rear.ride_height lowers or raises the car in the aero model
   components:
     front_wing:                     # 4 elements FX76mp120 / GOE-448 / Ah7476 x2 (AB44)
       cfd_downforce: 42.7 lbf       # AB22 3D full-car CFD split (FL = 42.7 + 56.864 - 17.1)

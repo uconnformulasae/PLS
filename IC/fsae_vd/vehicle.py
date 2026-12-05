@@ -167,8 +167,7 @@ class Vehicle:
             self.warnings.append("aero: no downforce data - downforce omitted")
         if c.aero.model == "constant" and c.aero.CdA is None:
             self.warnings.append("aero: CdA not set (fit from coast-down) - drag omitted")
-        self.aero_model = AeroModel.from_config(c, self.L, self.a)
-        self.warnings += self.aero_model.notes
+        self.aero_model = AeroModel.from_config(c, self.L, self.a, defer_changes=True)
         self.aero_iters = 1 if self.aero_model.constant else max(1, int(c.aero.aero_iterations))
         self._tab = None
         # scale to the measured whole-car values at the measured speed (ride height solved there)
@@ -181,6 +180,8 @@ class Vehicle:
                 self.aero_model.scale(kl, kd)
                 if abs(kl - 1) < 1e-4 and abs(kd - 1) < 1e-4:
                     break
+        self.aero_model.apply_changes()               # design / ride-height changes on top of the measured car
+        self.warnings += self.aero_model.notes
         q1 = 0.5 * self.rho
         st0 = self.aero_model.evaluate(np.ones(1))
         # nominal (static attitude) coefficients - kept for code that reads claf / clar / cda
