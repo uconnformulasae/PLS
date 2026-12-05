@@ -2847,3 +2847,19 @@ def susp_sweep(car="ic", settings=None, overrides=None, key="spring_f", values=N
         rows.append({"value": _num(val), **{e: (ev_.get(e) or {}).get("time_s") for e in events},
                      "points": _num(sum(float((ev_.get(e) or {}).get("points") or 0.0) for e in events), 6)})
     return {"key": key, "events": list(events), "rows": rows}
+
+
+# --------------------------------------------------------------------------- the subsystem studios (studios_web.py)
+import studios_web as _studios  # noqa: E402  (looked up at call time: either module may be imported first)
+
+
+def _studio(name):
+    def fn(*a, **k):
+        return getattr(_studios, name)(*a, **k)
+    fn.__name__ = name
+    fn.__doc__ = f"studios_web.{name}"
+    return fn
+
+
+for _n in ("tire_studio", "brake_studio", "chassis_studio", "gear_studio", "cool_studio", "edrive_studio", "pack_studio", "studio_sweep", "studio_values"):
+    globals()[_n] = _studio(_n)

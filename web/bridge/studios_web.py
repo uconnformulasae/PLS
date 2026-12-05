@@ -1,0 +1,463 @@
+"""The subsystem studios' model data: tires, brakes, chassis, gearbox, cooling and fuel (IC), electric drive and
+accumulator (EV). Each ``*_studio(car, overrides)`` returns the curves a studio draws, computed by the same models the
+lap simulation and the multibody car use (fsae_vd, fsae_pt, fsae_ev), with the studio's settings already applied as
+overrides. Laps and endurance runs come from ``lapsim_web.run``; ``studio_sweep`` steps one input through its options.
+
+Imported at the end of lapsim_web (its helpers are defined by then), so the browser reaches these through the same
+``call(name, args)`` as everything else."""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+import lapsim_web as W
+
+G = 9.80665
+PSI, INCH = 6894.757, 0.0254
+
+
+def _num(x, sig=5):
+    return W._num(x, sig)
+
+
+def _j(x, sig=5):
+    return W._j(x, sig)
+
+
+def _vehicle(car, objs):
+    if car == "ic":
+        import fsae_pt as pt
+        return pt.PTVehicle(objs["vehicle"], objs["pt"])
+    import fsae_ev as ev
+    return ev.EVVehicle(objs["vehicle"], objs["ev"], objs["pack"])
+
+
+def _setup(car, overrides):
+    car = car.lower()
+    objs = W._load(car, overrides)
+    return car, objs, objs["vehicle"], _vehicle(car, objs)
+
+
+def _safe(fn, *a, **k):
+    try:
+        return fn(*a, **k)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+# --------------------------------------------------------------------------- the setup sweep, any input
+def studio_sweep(car, overrides=None, key="", values=None, events=("acceleration", "skidpad", "autocross")):
+    """Event times and points with one override ``key`` stepped through ``values`` (SI), the rest as given. With the
+    endurance in ``events`` each row also carries the endurance summary the energy studios compare (coolant, fuel,
+    state of charge, derating), and its points include the efficiency event the endurance scores."""
+    car = car.lower()
+    events = tuple(events)
+    endu = "endurance" in events
+    rows = []
+    for k, val in enumerate(values or []):
+        W._progress(f"Setup sweep: {key.split(':')[-1]} = {val} ({k + 1} of {len(values)})…")
+        ov = dict(overrides or {})
+        ov[key] = val
+        r = W.run(car, ov, events=events, detail=endu)
+        ev_ = r.get("events", {})
+        row = {"value": val if isinstance(val, str) else _num(val, 7), **{e: (ev_.get(e) or {}).get("time_s") for e in events},
+               "points": _num(sum(float((ev_.get(e) or {}).get("points") or 0.0) for e in events + (("efficiency",) if endu else ())), 6)}
+        if endu and r.get("endurance"):
+            t = r["endurance"]
+            col = {c: [x[i] for x in t["rows"]] for i, c in enumerate(t["columns"])}
+            num = lambda c, f: _num(f([float(x) for x in col[c] if x is not None])) if col.get(c) else None  # noqa: E731
+            row["endu"] = {"laps": len(t["rows"]), "coolant_max_C": num("coolant_end_C", max), "oil_max_C": num("oil_end_C", max),
+                         "fan_on_%": num("fan_on_%", np.mean), "derate_%": num("derate_%", np.mean), "fuel_L": num("fuel_L", sum),
+                         "fuel_left_L": num("fuel_left_L", min), "energy_kWh": num("energy_kWh", sum), "soc_end": num("soc_end", min),
+                         "cell_temp_max_C": num("cell_temp_end_C", max), "motor_temp_max_C": num("motor_temp_end_C", max)}
+        rows.append(row)
+    return {"key": key, "events": list(events), "rows": rows}
+
+
+# --------------------------------------------------------------------------- tires
+TIR_LAMBDA = {"ct17_43075_LC0_rim8_mf61.tir": (8, 0.561), "ct17_43075_LC0_mf61.tir": (7, 0.525)}   # rim [in], lambda_mu (config notes)
+
+
+def tire_studio(car="ic", overrides=None):
+    """The MF 6.1 tire as the car uses it: lateral force against slip angle at several loads, grip against load and
+    camber, the combined-slip envelope at each axle's static load, vertical stiffness against pressure and load, and
+    the rim / .tir choices."""
+    car, objs, cfg, veh = _setup(car, overrides)
+    T, tp = veh.tire, cfg.tires
+    pf, pr = veh.p_f, veh.p_r
+    m = veh.m
+    fz_f, fz_r = m * G * veh.ff / 2, m * G * (1 - veh.ff) / 2
+    al = np.linspace(-16, 16, 129)
+    loads = [250.0, 500.0, 750.0, 1000.0, 1250.0, 1500.0]
+    curves = [{"Fz": fz, "Fy": _j(T.fy(np.radians(al), fz, 0.0, pf))} for fz in loads]
+    gam = np.linspace(-5, 3, 33)
+    fz_g = np.linspace(100, 2500, 49)
+    cam0 = (float(veh.Af.static_camber()), float(veh.Ar.static_camber()))
+
+    def ellipse(fz, p):
+        fxd = float(np.asarray(T.peak_fx(fz, 0.0, p, True)))
+        fxb = float(np.asarray(T.peak_fx(fz, 0.0, p, False)))
+        fx = np.concatenate([np.linspace(-fxb, 0, 30, endpoint=False), np.linspace(0, fxd, 31)])
+        fy, _ = T.lateral_capacity(np.full(fx.size, fz), 0.0, fx, p)
+        return {"Fz": _num(fz), "Fx": _j(fx), "Fy": _j(fy), "peak_fx_drive": _num(fxd), "peak_fx_brake": _num(fxb),
+                "peak_fy": _num(float(np.asarray(T.peak_fy(fz, 0.0, p))))}
+
+    kp, kl, kr = np.asarray(tp.kt_pressures or [], float), np.asarray(tp.kt_loads or [], float), np.asarray(tp.kt_rates or [], float)
+    vert = None
+    if kp.size and kl.size and kr.size:
+        def kt_at(p, fz):
+            row = np.array([np.interp(fz, kl, kr[i]) for i in range(kp.size)])
+            return float(np.interp(p, kp, row))
+        vert = {"pressures": _j(kp), "loads": _j(kl), "rates": [_j(r) for r in kr],
+                "front": _num(kt_at(pf, fz_f)), "rear": _num(kt_at(pf if False else pr, fz_r))}
+    tir = Path(str(tp.tir_file)).name if tp.tir_file else None
+    p_grip = False
+    if tp.model == "mf61" and tp.tir_file:
+        from fsae_vd.mf61 import load_tir
+        co = load_tir(tp.tir_file)
+        p_grip = any(abs(co.get(k, 0.0)) > 0 for k in ("PPY1", "PPY2", "PPY3", "PPY4", "PPX1", "PPX3"))
+    rims = []
+    ttc = Path(str(tp.tir_file)).parent if tp.tir_file else (W.IC / "data" / "ttc")
+    for f in sorted(ttc.glob("*.tir")) if ttc.exists() else []:
+        if f.name in TIR_LAMBDA:
+            rim, lam = TIR_LAMBDA[f.name]
+            rims.append({"file": str(f), "name": f.name, "rim_in": rim, "lambda_mu": lam, "label": f"{rim} in rim"})
+    return {"car": car, "model": tp.model, "tir_file": tir, "lambda_mu": _num(tp.lambda_mu), "mux_over_muy": _num(tp.mux_over_muy),
+            "radius": _num(tp.tire_radius), "width": _num(tp.width), "pressure_front": _num(pf), "pressure_rear": _num(pr),
+            "pressure_moves_grip": bool(p_grip), "static": {"Fz_front": _num(fz_f), "Fz_rear": _num(fz_r), "camber_front": _num(cam0[0]), "camber_rear": _num(cam0[1])},
+            "alpha_deg": _j(al), "curves": curves,
+            "camber": {"gamma_deg": _j(gam), "mu_front": _j(T.mu(np.full(gam.size, fz_f), gam, pf)), "mu_rear": _j(T.mu(np.full(gam.size, fz_r), gam, pr))},
+            "load": {"Fz": _j(fz_g), "mu": _j(T.mu(fz_g, 0.0, pf)), "Fy_peak": _j(T.peak_fy(fz_g, 0.0, pf)),
+                     "C_alpha_N_per_deg": _j(np.radians(1.0) * np.asarray(T.cornering_stiffness(fz_g, 0.0, pf)))},
+            "combined": {"front": ellipse(fz_f, pf), "rear": ellipse(fz_r, pr)}, "vertical": vert,
+            "options": {"rims": rims, "pressures": _j(np.arange(8.0, 14.01, 0.5) * PSI)}}
+
+
+# --------------------------------------------------------------------------- brakes
+def _max_decel(veh, bias, v):
+    """Tire-limited deceleration [m/s^2] at speed v with the brake force split ``bias`` front, and which axle limits."""
+    ff_, fr_, D = (float(np.asarray(x)) for x in veh.aero(float(v)))
+    tire = veh.tire
+
+    def ok(a):
+        wf = veh.m * G * veh.ff + veh.m * a * veh.h / veh.L + ff_
+        wr = veh.m * G * (1 - veh.ff) - veh.m * a * veh.h / veh.L + fr_
+        if wr <= 0:
+            return False, "rear"
+        need = max(veh.m * a - D, 0.0)
+        capf = 2 * float(np.asarray(tire.peak_fx(wf / 2, 0.0, veh.p_f, False)))
+        capr = 2 * float(np.asarray(tire.peak_fx(wr / 2, 0.0, veh.p_r, False)))
+        if bias * need > capf:
+            return False, "front"
+        if (1 - bias) * need > capr:
+            return False, "rear"
+        return True, ""
+    lo, hi, lim = 0.0, 4.0 * G, "front"
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        good, which = ok(mid)
+        if good:
+            lo = mid
+        else:
+            hi, lim = mid, which
+    return lo, lim
+
+
+def brake_studio(car="ic", overrides=None):
+    """The brakes as the car uses them: the hydraulic torque per bar and the rear/front pressure relation, the force
+    share against the ideal split, the tire-limited deceleration and which axle locks first against the bias, a stop
+    from 100 km/h with line pressures and rotor heat, and repeated stops (fade)."""
+    from fsae_vd import brakes as B
+    car, objs, cfg, veh = _setup(car, overrides)
+    b = cfg.brakes
+    bias = float(b.front_bias if b.front_bias is not None else 0.6)
+    out = {"car": car, "bias": _num(bias), "mass_kg": _num(veh.m), "cg_height": _num(veh.h), "wheelbase": _num(veh.L),
+           "front_weight": _num(veh.ff), "tire_radius": _num(cfg.tires.tire_radius),
+           "hardware": _safe(B.hardware_summary, cfg),
+           "settings": {"front_bias": _num(bias), "rear_pressure_ratio": _num(b.rear_pressure_ratio), "rear_pressure_offset_bar": _num((b.rear_pressure_offset or 0) / 1e5),
+                        "rotor_mass_front": _num(b.rotor_mass_front), "rotor_mass_rear": _num(b.rotor_mass_rear), "rotor_radius_front": _num(b.rotor_radius_front),
+                        "rotor_outer_radius_front": _num(b.rotor_outer_radius_front), "rotor_thickness_front": _num(b.rotor_thickness_front),
+                        "pad_area_front": _num(b.pad_area_front)},
+           "options": {"bias": _j(np.round(np.arange(0.50, 0.7001, 0.025), 3))}}
+    g = np.linspace(0.0, 2.0, 41)
+    bal = {"decel_g": _j(g), "ideal_static": _j(B.ideal_front_fraction(veh, g)), "ideal_15": _j(B.ideal_front_fraction(veh, g, 15.0)),
+           "ideal_25": _j(B.ideal_front_fraction(veh, g, 25.0))}
+    try:
+        pf = np.array([B.line_pressure_for(veh, float(x), 15.0)[0] for x in g])
+        bal["p_front_bar"] = _j(pf / 1e5)
+        bal["p_rear_bar"] = _j(B.rear_pressure(cfg, pf) / 1e5)
+        bal["hydraulic_share"] = _j(np.where(pf > 0, B.force_fraction_front(cfg, np.maximum(pf, 1.0)), np.nan))
+        kf, kr = B._gains(cfg)
+        out["gains_Nm_per_bar"] = {"front": _num(kf * 1e5), "rear": _num(kr * 1e5)}
+    except Exception as e:  # noqa: BLE001
+        bal["error"] = f"{type(e).__name__}: {e}"
+    out["balance"] = bal
+    bs = np.linspace(0.40, 0.80, 33)
+    md = {}
+    for v in (10.0, 20.0, 30.0):
+        r = [_max_decel(veh, float(x), v) for x in bs]
+        md[str(int(v))] = {"decel_g": _j([a / G for a, _ in r], 4), "limit": [w for _, w in r]}
+    out["max_decel"] = {"bias": _j(bs, 4), "by_speed": md}
+    best = {v: float(bs[int(np.argmax(md[v]["decel_g"]))]) for v in md}
+    out["best_bias"] = {k: _num(x, 4) for k, x in best.items()}
+    # a stop from 100 km/h at the tire limit with this bias: line pressure, rotor power and temperature
+    try:
+        dt, v, t = 0.01, 100 / 3.6, 0.0
+        rows = []
+        while v > 0.3 and t < 10:
+            a, lim = _max_decel(veh, bias, v)
+            p_f, p_r = B.line_pressure_for(veh, a / G, v)
+            rows.append((t, v, a / G, p_f / 1e5, p_r / 1e5, lim))
+            v -= a * dt
+            t += dt
+        ts, vs, ag, pfb, prb, lims = (np.array([r[i] for r in rows]) for i in range(6))
+        Pf, Pr = B.wheel_brake_power(cfg, vs, pfb * 1e5, prb * 1e5)
+        rf, rr = B.rotors(cfg)
+        Tf = B.rotor_temperature(ts, Pf, vs, rf, 25.0, 25.0)
+        Tr = B.rotor_temperature(ts, Pr, vs, rr, 25.0, 25.0)
+        i = W._pick(len(ts), 300)
+        out["stop"] = {"t": _j(ts[i], 4), "v": _j(vs[i], 4), "decel_g": _j(ag[i], 4), "p_front_bar": _j(pfb[i], 4), "p_rear_bar": _j(prb[i], 4),
+                       "P_front_kW": _j(Pf[i] / 1e3, 4), "P_rear_kW": _j(Pr[i] / 1e3, 4), "T_front_C": _j(Tf[i], 4), "T_rear_C": _j(Tr[i], 4),
+                       "limit": [str(x) for x in lims[i]], "time_s": _num(ts[-1], 4), "distance_m": _num(float(np.sum(vs) * dt), 4),
+                       "rear_rotor_assumed": bool(getattr(rr, "rear_assumed", False))}
+    except Exception as e:  # noqa: BLE001
+        out["stop"] = {"error": f"{type(e).__name__}: {e}"}
+    try:
+        df, peaks = B.repeated_stops(veh, 100 / 3.6, 30 / 3.6, n=12, decel_g=1.4, accel_g=0.6)
+        i = W._pick(len(df), 500)
+        out["repeated"] = {"t": _j(df["t"].to_numpy()[i], 4), "v": _j(df["v"].to_numpy()[i], 4), "T_front_C": _j(df["T_front_C"].to_numpy()[i], 4),
+                           "T_rear_C": _j(df["T_rear_C"].to_numpy()[i], 4), "peak_front_C": _j(peaks["T_front_C"].to_numpy(), 4),
+                           "peak_rear_C": _j(peaks["T_rear_C"].to_numpy(), 4)}
+    except Exception as e:  # noqa: BLE001
+        out["repeated"] = {"error": f"{type(e).__name__}: {e}"}
+    return out
+
+
+# --------------------------------------------------------------------------- chassis
+def chassis_studio(car="ic", overrides=None):
+    """Mass, centre of gravity and corner weights, the wheel loads through lateral and longitudinal acceleration (the
+    lap model's own load transfer: roll, pitch, anti geometry, aero), the frame's torsional stiffness against the
+    suspension's roll stiffness, and the grip limit the mass and CG give."""
+    car, objs, cfg, veh = _setup(car, overrides)
+    ms = cfg.mass
+    m = veh.m
+    lf = float(ms.left_weight_fraction or 0.5)
+    W_ = m * G
+    corners = {"fl": W_ * veh.ff * lf, "fr": W_ * veh.ff * (1 - lf), "rl": W_ * (1 - veh.ff) * lf, "rr": W_ * (1 - veh.ff) * (1 - lf)}
+    v = 15.0
+    ay = np.linspace(0.0, 1.8, 37) * G
+    st = veh.state(np.full(ay.size, v), np.zeros(ay.size), ay, _need_tire=False)
+    lat = {"ay_g": _j(ay / G, 4), **{k: _j(st["Fz"][k]) for k in ("fo", "fi", "ro", "ri")}, "roll_deg": _j(np.asarray(st["roll_deg"], float), 4) if "roll_deg" in st else None}
+    ax = np.linspace(-1.6, 1.0, 37) * G
+    st2 = veh.state(np.full(ax.size, v), ax, np.zeros(ax.size), _need_tire=False)
+    lon = {"ax_g": _j(ax / G, 4), "front": _j(st2["Fz"]["fo"] + st2["Fz"]["fi"]), "rear": _j(st2["Fz"]["ro"] + st2["Fz"]["ri"])}
+    t_avg = 0.5 * (veh.tf + veh.tr)
+    out = {"car": car, "mass_kg": _num(m), "mass_no_driver": _num(ms.mass_no_driver), "driver_mass": _num(ms.driver_mass),
+           "front_weight": _num(veh.ff), "left_weight": _num(lf), "cg_height": _num(veh.h), "cg_height_static": _num(ms.cg_height),
+           "wheelbase": _num(veh.L), "track_front": _num(veh.tf), "track_rear": _num(veh.tr), "cg_to_front_axle": _num(veh.a),
+           "unsprung_front": _num(veh.mu_f), "unsprung_rear": _num(veh.mu_r), "sprung_mass": _num(veh.ms), "speed": _num(v),
+           "corners_N": {k: _num(x) for k, x in corners.items()},
+           "transfer_per_g": {"lateral_N": _num(m * G * veh.h / t_avg), "longitudinal_N": _num(m * G * veh.h / veh.L)},
+           "lateral": lat, "longitudinal": lon}
+    try:
+        sus = W._suspension(veh)
+        rows = {r[0]: r for r in sus["axles"]["rows"]}
+        tot = rows.get("roll stiffness total incl. tire [N*m/deg]")
+        kf, kr = (float(tot[1]), float(tot[2])) if tot else (None, None)
+        out["suspension"] = {"car": sus.get("car"), "roll_front": _num(kf), "roll_rear": _num(kr)}
+    except Exception as e:  # noqa: BLE001
+        out["suspension"] = {"error": f"{type(e).__name__}: {e}"}
+    try:
+        fr = W.frame_eval((overrides or {}).get("geom:frame"), cfg)
+        out["frame"] = {k: fr.get(k) for k in ("mass", "k_per_deg", "cg", "count", "length", "use_stiffness", "stiffness_error", "sizes")}
+    except Exception as e:  # noqa: BLE001
+        out["frame"] = {"error": f"{type(e).__name__}: {e}"}
+    out["ggv"] = W._ggv(veh.traction_ggv())
+    out["options"] = {"front_weight": _j(np.round(np.arange(0.46, 0.6001, 0.01), 3)), "cg_height": _j(np.round(np.arange(9.0, 13.01, 0.5) * INCH, 5)),
+                      "mass_no_driver": _j(np.round(float(ms.mass_no_driver) + np.arange(-15, 15.1, 5.0), 2))}
+    return out
+
+
+# --------------------------------------------------------------------------- gearbox and final drive (IC)
+def gear_studio(car="ic", overrides=None):
+    """The IC driveline: primary, six gears, chain and sprockets to the diff. Overall ratio and road speed at the rev
+    limit in each gear, tractive force per gear against the road load with the shift points, the loss in each stage
+    and the chain tension in each gear at the engine's peak torque."""
+    car, objs, cfg, veh = _setup("ic", overrides)
+    ptc = objs["pt"]
+    dt = veh.dt
+    p = W.preview("ic", overrides, blocks=("powertrain",))["blocks"].get("powertrain", {})
+    fd, gb = ptc.final_drive, ptc.gearbox
+    eng = p.get("engine", {})
+    es = p.get("engine_summary", {})
+    t_pk, rpm_pk = float(es.get("peak_torque_Nm") or 50.0), float(es.get("at_rpm") or 9000.0)
+    stages, chain = [], []
+    pitch = float(fd.chain_pitch or 0.015875)
+    r_cs = pitch / (2 * math.sin(math.pi / max(int(fd.front_sprocket), 3)))
+    for k in range(1, len(gb.gear_ratios) + 1):
+        try:
+            _, L = dt.transmit(np.array([t_pk]), np.array([rpm_pk]), np.array([k]))
+            loss = {a: _num(float(np.asarray(b).ravel()[0])) for a, b in L.losses.items()}
+            pin, pout = float(np.asarray(L.power_in).ravel()[0]), float(np.asarray(L.power_out).ravel()[0])
+            stages.append({"gear": k, "losses_W": loss, "power_in_W": _num(pin), "power_out_W": _num(pout), "efficiency": _num(pout / max(pin, 1e-9), 4)})
+        except Exception as e:  # noqa: BLE001
+            stages.append({"gear": k, "error": f"{type(e).__name__}: {e}"})
+        T_cs = t_pk * gb.primary_ratio * gb.gear_ratios[k - 1]
+        ten = T_cs / r_cs
+        chain.append({"gear": k, "T_countershaft_Nm": _num(T_cs), "tension_N": _num(ten),
+                      "safety_factor": _num(float(fd.chain_tensile_strength) / ten if fd.chain_tensile_strength else None, 3)})
+    return {"car": "ic", "primary": _num(gb.primary_ratio), "gears": _j(gb.gear_ratios), "front_sprocket": int(fd.front_sprocket), "rear_sprocket": int(fd.rear_sprocket),
+            "final": _num(fd.rear_sprocket / fd.front_sprocket, 5), "rev_limit": _num(ptc.engine.rev_limit), "tire_radius": _num(dt.r),
+            "upshift_time": _num(gb.upshift_time), "downshift_time": _num(gb.downshift_time), "shift_rpm": _num(gb.shift_rpm), "lowest_running_gear": int(gb.lowest_running_gear),
+            "chain_pitch": _num(pitch), "chain_tensile_N": _num(fd.chain_tensile_strength), "r_countershaft": _num(r_cs),
+            "engine": {k: eng.get(k) for k in ("rpm", "torque", "power")}, "engine_summary": es, "gears_table": p.get("gears"), "traction": p.get("traction"),
+            "stages": stages, "chain": chain,
+            "options": {"front_sprocket": list(fd.front_sprocket_options or [fd.front_sprocket]), "rear_sprocket": sorted(set(list(fd.rear_sprocket_options or []) + list(range(28, 37)))),
+                        "upshift_time": [0.05, 0.07, 0.09, 0.12, 0.15], "lowest_running_gear": [1, 2]}}
+
+
+# --------------------------------------------------------------------------- cooling and fuel (IC)
+def cool_studio(car="ic", overrides=None):
+    """The IC engine's cooling: radiator heat rejection against speed with the fan off and on (crossflow e-NTU, the
+    model the endurance run integrates), the thermostat, the share of fuel energy that goes to the coolant and oil,
+    and the fuel system (tank, fill, injector, fuel energy)."""
+    from fsae_pt.thermal import Thermal
+    car, objs, cfg, veh = _setup("ic", overrides)
+    ptc = objs["pt"]
+    c = ptc.cooling
+    th = Thermal(ptc)
+    v = np.linspace(0.0, 32.0, 65)
+    Tc = float(c.fan_on_temp)
+    q_off = np.array([th.radiator(Tc, x, 9000.0, False)[0] for x in v])
+    q_on = np.array([th.radiator(Tc, x, 9000.0, True)[0] for x in v])
+    air = np.array([th.radiator(Tc, x, 9000.0, False)[1] for x in v])
+    tc = np.linspace(60.0, 115.0, 56)
+    p = W.preview("ic", overrides, blocks=("powertrain",))["blocks"].get("powertrain", {})
+    eng = p.get("engine", {})
+    rpm, pw, bsfc = (np.asarray(eng.get(k) or [], float) for k in ("rpm", "power", "bsfc_g_kwh"))
+    fuel_kw = pw * bsfc / 3600.0 * 43.0 / 1000.0 if pw.size and bsfc.size else np.array([])     # g/kWh x kW -> g/s x 43 kJ/g
+    fu = ptc.fuel
+    return {"car": "ic", "ambient_C": _num(th.T_amb), "core_m2": _num(th.A), "v": _j(v, 4), "Q_rad_fan_off_kW": _j(q_off / 1e3, 4), "Q_rad_fan_on_kW": _j(q_on / 1e3, 4),
+            "air_m3_s": _j(air, 4), "at_coolant_C": _num(Tc),
+            "thermostat": {"T_C": _j(tc, 4), "open": _j(th.thermostat(tc), 4)},
+            "engine": {"rpm": _j(rpm), "power_kW": _j(pw), "fuel_power_kW": _j(fuel_kw), "to_coolant_kW": _j(fuel_kw * c.heat_to_coolant), "to_oil_kW": _j(fuel_kw * c.heat_to_oil)},
+            "settings": {k: (getattr(c, k) if isinstance(getattr(c, k), str) else _num(getattr(c, k))) for k in
+                         ("core_width", "core_height", "ua_ref", "air_flow_ref", "duct_ratio", "fan_flow", "fan_power", "fan_on_temp", "fan_off_temp",
+                          "thermostat_open", "thermostat_full", "pump_type", "pump_flow", "heat_to_coolant", "heat_to_oil", "thermal_mass_coolant",
+                          "thermal_mass_oil", "oil_to_coolant_ua", "start_temp", "radiator")},
+            "fuel": {"type": fu.type, "tank_L": _num(fu.tank_volume * 1e3), "start_fill_L": _num(fu.start_fill * 1e3),
+                     "binder_endurance_L": _num((fu.endurance_fuel_normal or 0) * 1e3), "binder_endurance_tune_L": _num((fu.endurance_fuel_endurance_tune or 0) * 1e3),
+                     "injectors": str(fu.injectors)},
+            "options": {"duct_ratio": [0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5], "core_width": _j(np.round(np.arange(0.22, 0.381, 0.04), 3)),
+                        "fan_on_temp": [88, 92, 95, 98, 102, 105], "start_fill": _j(np.round(np.arange(4.0, fu.tank_volume * 1e3 + 1e-6, 0.2) / 1e3, 6))}}
+
+
+# --------------------------------------------------------------------------- electric drive (EV)
+def edrive_studio(car="ev", overrides=None):
+    """The EV motor and inverter: torque and power against motor speed at full, half and low charge (the corner speed
+    moves with the pack voltage), the inverter current limit and the strategy's torque and power limits, the
+    efficiency map, and the tractive force each reduction ratio gives against the road load."""
+    car, objs, cfg, veh = _setup("ev", overrides)
+    evc = objs["ev"]
+    ep = veh.ep
+    mo, pack = ep.motor, ep.pack
+    mc = evc.motor
+    rpm = np.linspace(0.0, float(mc.max_rpm), 131)
+    env = {}
+    for s in (1.0, 0.5, 0.15):
+        vdc = float(pack.voc(s, 25.0))
+        tq = np.asarray(mo.torque_limit(rpm, vdc)[0], float)          # (torque, limiting code)
+        env[f"{s:.2f}"] = {"soc": s, "vdc": _num(vdc), "torque": _j(tq), "power_kW": _j(tq * rpm * math.pi / 30 / 1e3)}
+    p = W.preview("ev", overrides, blocks=("powertrain",))["blocks"].get("powertrain", {})
+    st = evc.strategy
+    plim = float(ep.power_limit())
+    # tractive force at the wheels for each ratio option (full charge, power limit at the accumulator ~ motor + inverter losses ignored)
+    v = np.linspace(0.5, 40.0, 80)
+    ratios = sorted(set(list(evc.drivetrain.ratio_options or []) + [float(ep.G)]))
+    vdc = float(pack.voc(0.9, 25.0))
+    trac = []
+    for G_ in ratios:
+        r_ = v / ep.r * G_ * 30 / math.pi
+        tq = np.where(r_ <= mc.max_rpm, np.asarray(mo.torque_limit(np.minimum(r_, mc.max_rpm), vdc)[0], float), 0.0)
+        if st.torque_limit:
+            tq = np.minimum(tq, float(st.torque_limit))
+        F = tq * G_ * ep.eta / ep.r
+        F = np.minimum(F, plim * 0.9 * ep.eta / v)
+        trac.append({"ratio": _num(G_), "force": _j(F), "v_top_kph": _num(mc.max_rpm * math.pi / 30 / G_ * ep.r * 3.6)})
+    res = np.array([float(veh.resist(x)) for x in v]) if hasattr(veh, "resist") else None
+    return {"car": "ev", "motor": {k: (getattr(mc, k) if isinstance(getattr(mc, k), str) else _num(getattr(mc, k))) for k in
+                                    ("name", "peak_torque", "continuous_torque", "peak_power", "max_rpm", "corner_rpm", "rated_voltage", "kt", "phase_resistance",
+                                     "rotor_inertia", "derate_start_temp", "derate_end_temp", "coolant_temp")},
+            "inverter": {k: (getattr(evc.inverter, k) if isinstance(getattr(evc.inverter, k), str) else _num(getattr(evc.inverter, k)))
+                         for k in ("name", "max_phase_current", "max_dc_current", "min_dc_voltage", "loss_const", "loss_per_amp")},
+            "ratio": _num(ep.G), "efficiency": _num(ep.eta), "tire_radius": _num(ep.r), "power_limit_kW": _num(plim / 1e3),
+            "torque_limit": _num(st.torque_limit), "regen": {"enabled": bool(evc.regen.enabled), "max_torque": _num(evc.regen.max_torque), "max_power_kW": _num(evc.regen.max_power / 1e3)},
+            "rpm": _j(rpm), "envelope": env, "inverter_torque": _num(mc.kt * evc.inverter.max_phase_current),
+            "efficiency_map": p.get("efficiency_map"), "v": _j(v, 4), "traction": trac, "resistance": _j(res) if res is not None else None,
+            "options": {"ratio": _j(ratios), "torque_limit": [None, 120, 150, 180, 200, 230], "regen_torque": [0, 40, 60, 80, 100, 120]}}
+
+
+# --------------------------------------------------------------------------- accumulator (EV)
+def pack_studio(car="ev", overrides=None):
+    """The EV accumulator as the lap simulation uses it: cells, series and parallel count, capacity and energy, the
+    pack's open-circuit voltage against charge, the sag resistance, terminal voltage against current, and the most
+    power it can give at each charge (current limit, minimum cell voltage, the rules' power limit)."""
+    car, objs, cfg, veh = _setup("ev", overrides)
+    evc, bcfg = objs["ev"], objs["pack"]
+    ep = veh.ep
+    pk = ep.pack
+    soc = np.linspace(0.0, 1.0, 51)
+    voc = np.array([float(pk.voc(s, 25.0)) for s in soc])
+    R = float(pk.r_sag(25.0))
+    i_lim = float(pk.discharge_current_limit(25.0))
+    v_min = pk.ns * float(np.asarray(pk.v_min).ravel()[0]) if np.ndim(pk.v_min) else pk.ns * float(pk.v_min)
+    pmax = []
+    for e in voc:
+        i_v = max((e - v_min) / max(R, 1e-6), 0.0)
+        i_p = e / (2 * max(R, 1e-6))
+        i = min(i_lim, i_v, i_p)
+        pmax.append(e * i - i * i * R)
+    cur = np.linspace(0.0, max(i_lim, 50.0), 41)
+    vi = {f"{s:.1f}": _j(np.maximum(float(pk.voc(s, 25.0)) - cur * R, 0.0)) for s in (0.9, 0.5, 0.2)}
+    temps = np.linspace(0.0, 60.0, 13)
+    try:
+        r_t = [_num(float(pk.r_sag(float(t)))) for t in temps]
+    except Exception:  # noqa: BLE001
+        r_t = None
+    try:
+        cell = getattr(bcfg, "cell", None)
+        cell_name = getattr(cell, "name", None) or getattr(bcfg, "name", None)
+    except Exception:  # noqa: BLE001
+        cell_name = None
+    lim = pk.lim
+    return {"car": "ev", "cell": str(cell_name) if cell_name else None, "series": pk.ns, "parallel": pk.npar, "cells": pk.ns * pk.npar,
+            "capacity_Ah": _num(pk.q / 3600.0), "energy_kWh": _num(pk.nominal_energy / 3.6e6), "R_sag_ohm": _num(R, 4), "R_ic_ohm": _num(pk.r_ic, 4),
+            "i_discharge_A": _num(i_lim), "v_min_pack": _num(v_min), "v_max_pack": _num(float(pk.voc(1.0, 25.0))), "rules_power_kW": _num(lim.max_power / 1e3),
+            "power_limit_kW": _num(ep.power_limit() / 1e3), "endurance_power_limit_kW": _num(ep.power_limit(True) / 1e3),
+            "cell_limits": {k: _num(getattr(lim, k)) for k in ("i_dis_peak", "i_chg_peak", "cell_t_max", "cell_t_derate", "cell_t_min_charge") if hasattr(lim, k)},
+            "start_soc": _num(evc.accumulator.start_soc), "soc_min": _num(evc.accumulator.soc_min), "aux_W": _num(evc.lv.aux_power),
+            "regen": {"enabled": bool(evc.regen.enabled), "max_power_kW": _num(evc.regen.max_power / 1e3), "max_soc": _num(evc.regen.max_soc)},
+            "soc": _j(soc, 4), "voc": _j(voc), "p_max_kW": _j(np.array(pmax) / 1e3), "current": _j(cur), "v_at_current": vi,
+            "temps_C": _j(temps), "R_vs_temp": r_t,
+            "options": {"endurance_power_limit": _j(np.arange(20, 81, 5) * 1e3), "start_soc": [0.8, 0.85, 0.9, 0.95, 0.98, 1.0],
+                        "regen_power": _j(np.array([0, 10, 20, 30, 40]) * 1e3)}}
+
+
+def studio_values(car="ic", overrides=None, keys=()):
+    """The current value of each override key (``vehicle:...``, ``pt:...``, ``ev:...``) with the overrides applied."""
+    objs = W._load(car.lower(), overrides)
+    out = {}
+    for k in keys or ():
+        try:
+            v = W._get(objs, k)
+        except (AttributeError, KeyError, TypeError):
+            v = None
+        if isinstance(v, (bool, str)) or v is None:
+            out[k] = v
+        elif isinstance(v, (int, float, np.floating, np.integer)):
+            out[k] = _num(float(v), 7)
+        else:
+            out[k] = None
+    return out
