@@ -56,6 +56,7 @@ FROM_LAPSIM = [
     ("IC/data/hardpoints", ["*.csv"]),
     ("IC/data/dyno", ["*.csv"]),
     ("IC/data/frame", ["*.csv"]),
+    ("IC/data/aero", ["*.csv"]),                  # the CFD attitude table the aero map is fitted to (web/export_cfd_loads.py)
     ("IC/data/ttc", ["*.tir"]),                   # the fitted MF 6.1 coefficients the IC config uses (not the raw data)
     ("IC/data/tracks/ic_tracks2026", ["*.csv"]),
     ("IC/data/tracks", ["*.csv"]),

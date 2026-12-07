@@ -300,10 +300,13 @@ function aeroIso(xs, ys, Z, level) {
           X.chart(90, 410, 520, 220, [{ pts: X.pts(y.beta_deg, y.yaw_moment_Nm), col: STU_COL.d, w: 2.6 }], { xl: "SIDESLIP [°]", yl: "AERO YAW MOMENT AT 20 M/S [N·M]" });
           X.chart(720, 410, 500, 220, [{ pts: X.pts(ro.roll_deg, ro.ClA), col: STU_COL.c, w: 2.6, label: "CLA" }], { xl: "ROLL [°]", yl: "CLA [M²] (FRONT WING GROUND EFFECT)", zero: false });
         } },
-      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S RIDE HEIGHTS ON THE MAP (COLOUR: SPEED) · RIGHT: THE AERO LOADS ALONG THE LAP · DOT: WHERE THE CAR IS",
+      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S RIDE HEIGHTS ON THE MAP (COLOUR: SPEED) · RIGHT: AERO AXLE LOADS, BALANCE SHIFT AND STABILITY MARGIN, RIDE HEIGHT ALONG THE LAP · DOT: WHERE THE CAR IS",
         head(X) { const L = X.lap(X.st.event); if (!L) return [`Driving the ${X.st.event}…`, ""]; const c = L.channels; if (!c.heave_front_mm) return ["This lap has no ride-height channels.", ""];
           const mx = Math.max(...c.aero_front_N.map((v, k) => v + c.aero_rear_N[k]));
-          return [`${X.st.event[0].toUpperCase() + X.st.event.slice(1)}: the front drops up to ${fmtN(Math.max(...c.heave_front_mm))} mm and the rear ${fmtN(Math.max(...c.heave_rear_mm))} mm; peak downforce ${fmtN(mx)} N.`, "Braking pitches the car nose down (right on the map), acceleration squats it (up), and speed pushes it down along the white line of step 1."]; },
+          const sh = c.aero_balance_shift_pts ? Math.max(...c.aero_balance_shift_pts) : null, sm = c.stability_margin_pct ? Math.min(...c.stability_margin_pct) : null;
+          return [`${X.st.event[0].toUpperCase() + X.st.event.slice(1)}: the front drops up to ${fmtN(Math.max(...c.heave_front_mm))} mm and the rear ${fmtN(Math.max(...c.heave_rear_mm))} mm; peak downforce ${fmtN(mx)} N.`,
+            "Braking pitches the car nose down (right on the map), acceleration squats it (up), and speed pushes it down along the white line of step 1." +
+            (sh != null ? ` The aero balance moves up to ${fmtN(sh, 1)} points forward (the CFD's ride-height and pitch response); the least stability margin on the lap is ${fmtN(sm, 1)} % of the wheelbase, the line the optimizer may not cross by more than its limit.` : "")]; },
         draw(X, dt) {
           const L = X.lap(X.st.event), c = L.channels, P_ = X.playS(L, dt), S_ = c.s[c.s.length - 1], st0 = X.r.static_drop_mm;
           if (!c.heave_front_mm) { X.msg("No ride-height channels in this lap.", true); return; }
@@ -311,7 +314,9 @@ function aeroIso(xs, ys, Z, level) {
           for (let k = 0; k < c.s.length; k += 2) { X.c2.fillStyle = aeroRamp([[0, [127, 176, 255]], [1, [238, 105, 33]]], c.v[k] / vmax); X.c2.beginPath(); X.c2.arc(m.PX(c.heave_front_mm[k] + st0.front), m.PY(c.heave_rear_mm[k] + st0.rear), 2.6, 0, 7); X.c2.fill(); }
           const kk = c.s.findIndex((s) => s >= P_.s); if (kk >= 0) { X.c2.fillStyle = "#fff"; X.c2.beginPath(); X.c2.arc(m.PX(c.heave_front_mm[kk] + st0.front), m.PY(c.heave_rear_mm[kk] + st0.rear), 8, 0, 7); X.c2.fill(); }
           X.chart(720, 80, 500, 150, [{ pts: X.pts(c.s, c.aero_front_N), col: STU_COL.a, w: 1.6, label: "FRONT" }, { pts: X.pts(c.s, c.aero_rear_N), col: WS_C.orange, w: 1.6, label: "REAR", ldy: 14 }], { xr: [0, S_], yl: "AERO AXLE LOAD [N]", mark: P_.s });
-          X.chart(720, 280, 500, 130, [{ pts: X.pts(c.s, c.drag_N), col: "#ff8a8a", w: 1.6 }], { xr: [0, S_], yl: "DRAG [N]", mark: P_.s });
+          if (c.aero_balance_shift_pts) X.chart(720, 280, 500, 130, [{ pts: X.pts(c.s, c.aero_balance_shift_pts), col: WS_C.orange, w: 1.6, label: "BALANCE SHIFT" },
+            ...(c.stability_margin_pct ? [{ pts: X.pts(c.s, c.stability_margin_pct), col: STU_COL.a, w: 1.4, label: "STABILITY MARGIN", ldy: 14 }] : [])], { xr: [0, S_], yl: "AERO BALANCE SHIFT [PTS] · STABILITY MARGIN [% OF WHEELBASE]", mark: P_.s, zero: false });
+          else X.chart(720, 280, 500, 130, [{ pts: X.pts(c.s, c.drag_N), col: "#ff8a8a", w: 1.6 }], { xr: [0, S_], yl: "DRAG [N]", mark: P_.s });
           X.chart(720, 460, 500, 150, [{ pts: X.pts(c.s, c.heave_front_mm), col: STU_COL.a, w: 1.4, label: "FRONT" }, { pts: X.pts(c.s, c.heave_rear_mm), col: WS_C.orange, w: 1.4, label: "REAR", ldy: 14 }], { xr: [0, S_], yl: "DROP FROM STATIC [MM]", xl: "DISTANCE [M]", mark: P_.s, zero: false });
         } },
       { name: "Setup", needs: "sweep", foot: "ACCELERATION + SKIDPAD + AUTOCROSS · EACH OPTION A FULL RUN OF THE LAP SIMULATION",

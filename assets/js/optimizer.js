@@ -172,7 +172,8 @@
     if (r.search) {
       const s = r.search, u = s.objective === "points" ? "points" : "s", sc = u === "s" ? -1 : 1, h = plotDiv("short");
       const moved = s.changes.filter((x) => Math.abs((x.to || 0) - (x.from || 0)) > 1e-9);
-      body.append(el("div", { class: "sub" }, `Search: ${s.simulations} simulations. Goal ${fmt(sc * s.base, 5)} → ${fmt(sc * s.best, 5)} ${u}.`),
+      const stb = s.stability && s.stability.limit != null ? ` Stability limit: the least stability margin on a lap may not drop below ${fmt(100 * s.stability.limit, 3)} % (the car as built: ${fmt(100 * s.stability.base_min, 3)} %${s.stability.best_min != null ? `, this setup: ${fmt(100 * s.stability.best_min, 3)} %` : ""}); ${s.stability.rejected} candidate${s.stability.rejected === 1 ? " was" : "s were"} rejected for it.` : "";
+      body.append(el("div", { class: "sub" }, `Search: ${s.simulations} simulations. Goal ${fmt(sc * s.base, 5)} → ${fmt(sc * s.best, 5)} ${u}.${stb}`),
         table({ columns: ["input", "now", "optimized", "range", ""], rows: s.changes.map((x) => { const un = unitOf(c.base, x.key); return [x.label, disp(x.from, un), el("b", {}, disp(x.to, un)), `${disp(x.lo, un)} to ${disp(x.hi, un)}`, x.at_bound ? el("span", { class: "tag ph", title: "The best value is at the end of the range: a wider range may find more" }, "at the limit") :el("span")]; }) }, { fmtCell: (v) => v instanceof Node ? v : fmt(v) }), h);
       plot(h, [line(s.history.map((_, i) => i + 1), s.history.map((v) => sc * v), "best so far")], { xaxis: { title: "simulation" }, yaxis: { title: u === "s" ? "time [s]" : "points" } });
       if (!moved.length) body.append(el("div", { class: "sub" }, "The search found nothing better than the car as it is."));

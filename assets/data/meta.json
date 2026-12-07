@@ -1,7 +1,7 @@
 {
- "built": "2026-12-07 16:48",
- "commit": "c39ce57",
- "bundle_kB": 715,
+ "built": "2026-12-07 17:23",
+ "commit": "8235525",
+ "bundle_kB": 721,
  "files": [
   "IC/fsae_vd/__init__.py",
   "IC/fsae_vd/adjust.py",
@@ -70,6 +70,7 @@
   "IC/data/hardpoints/CT17_rear.csv",
   "IC/data/dyno/ct17_motor_dyno_2026.csv",
   "IC/data/frame/ct17_spaceframe_tubes.csv",
+  "IC/data/aero/cfd_attitude_loads.csv",
   "IC/data/ttc/ct17_43075_LC0_mf61.tir",
   "IC/data/ttc/ct17_43075_LC0_rim7_mf61.tir",
   "IC/data/ttc/ct17_43075_LC0_rim8_mf61.tir",
