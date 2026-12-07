@@ -323,33 +323,97 @@ function aeroIso(xs, ys, Z, level) {
   aeroParts().catch(() => {});
 }
 
-/* ---------------------------------------------------------------- 3-D: the force on every part, as vectors */
-V("aero", "aero_vectors", "Force vectors on every part (3-D)", "The saved CFD runs in 3-D: the car coloured by surface pressure, every part's force from the solver as an arrow at its centre of pressure, and the pressure on the surface as arrows. Drag to rotate, scroll to zoom.", (b) => {
-  const p = el("div", { class: "plot", style: "height:560px" }), ctl = el("div", { class: "ctl" }), info = el("div", { class: "sub" }), S_ = (AERO.v3 = AERO.v3 || { state: "base", field: false, groups: null });
-  b.append(ctl, p, info);
-  const draw = async () => {
-    info.textContent = "Loading the CFD surface…";
-    const [M] = await Promise.all([aeroMesh(), aeroParts()]), P = AERO.parts[S_.state]; if (!P) { info.textContent = "No part loads for this run: run  python web/export_cfd_loads.py"; return; }
-    const groups = S_.groups || new Set(Object.keys(M.groups).filter((g) => g !== "frame"));
-    const tr = [];
-    for (const g of Object.keys(M.groups)) { if (!groups.has(g)) continue; const [f0, n] = M.groups[g], i = new Int32Array(n), j = new Int32Array(n), k = new Int32Array(n), it = new Float32Array(M.nV);
-      for (let q = 0; q < n; q++) { i[q] = M.f[3 * (f0 + q)]; j[q] = M.f[3 * (f0 + q) + 1]; k[q] = M.f[3 * (f0 + q) + 2]; }
-      tr.push({ type: "mesh3d", x: Array.from({ length: M.nV }, (_, v) => M.V[3 * v]), y: Array.from({ length: M.nV }, (_, v) => M.V[3 * v + 1]), z: Array.from({ length: M.nV }, (_, v) => M.V[3 * v + 2]), i, j, k,
-        intensity: Array.from({ length: n }, (_, q) => M.cpF[f0 + q]), intensitymode: "cell", cmin: -2.5, cmax: 1, colorscale: AERO_CP.map(([f, c]) => [f, `rgb(${c.join(",")})`]), opacity: 0.55, showscale: tr.length === 0, name: g, hovertemplate: g + "<br>Cp %{intensity:.2f}<extra></extra>",
-        colorbar: { title: { text: "Cp", side: "right" }, thickness: 10, len: 0.5, x: 1 } }); }
-    const ps = P.parts.filter((q) => q.cop && groups.has(q.group === "roll_hoop" ? "frame" : q.group === "cooling" ? "sidepods" : q.group)), fmax = Math.max(...ps.map((q) => Math.hypot(...q.F)));
-    tr.push({ type: "cone", x: ps.map((q) => q.cop[0]), y: ps.map((q) => q.cop[1]), z: ps.map((q) => q.cop[2]), u: ps.map((q) => q.F[0]), v: ps.map((q) => q.F[1]), w: ps.map((q) => q.F[2]), anchor: "tail", sizemode: "absolute", sizeref: fmax / 0.28,
-      colorscale: [[0, "#7fb0ff"], [1, "#ee6921"]], showscale: false, text: ps.map((q) => `${q.name}<br>down ${fmtN(-q.F[2], 1)} N · drag ${fmtN(q.F[0], 1)} N · side ${fmtN(q.F[1], 1)} N<br>front axle ${fmtN(q.front_axle_N, 1)} N · rear ${fmtN(q.rear_axle_N, 1)} N`), hoverinfo: "text", name: "part forces" });
-    if (S_.field) { const xs = [], ys = [], zs = [], us = [], vs = [], ws = []; for (let q = 0; q < M.nF; q += 9) { const g = M.groupOf[q]; if (!groups.has(g)) continue; const c = -M.cpF[q] * M.q; xs.push(M.cx[q]); ys.push(M.cy[q]); zs.push(M.cz[q]); us.push(c * M.nx[q]); vs.push(c * M.ny[q]); ws.push(c * M.nz[q]); }
-      tr.push({ type: "cone", x: xs, y: ys, z: zs, u: us, v: vs, w: ws, anchor: "tail", sizemode: "absolute", sizeref: 600, colorscale: [[0, "#1f5fbf"], [1, "#eb6834"]], showscale: false, opacity: 0.6, hovertemplate: "pressure %{u:.0f}, %{v:.0f}, %{w:.0f} N/m²<extra></extra>", name: "surface pressure" }); }
-    const ax = { visible: false };
-    Plotly.react(p, tr, { margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: "#fff", showlegend: false, uirevision: "aerovec",
-      scene: { aspectmode: "data", xaxis: ax, yaxis: ax, zaxis: ax, camera: { eye: { x: -0.9, y: -1.0, z: 0.55 }, up: { x: 0, y: 0, z: 1 } } } }, { responsive: true, displaylogo: false, displayModeBar: false, scrollZoom: true });
-    const t = aeroRunTotals(P);
-    info.textContent = `${AERO_STATES.find((s) => s[0] === S_.state)[1]}: ${fmtN(t.down)} N downforce, ${fmtN(t.drag)} N drag at ${fmtN(P.speed, 1)} m/s (${P.parts.length} parts). Arrows: each part's time-averaged force from the CFD solver at its centre of pressure (hover for the numbers). ${S_.field ? "Small cones: the surface pressure field (sampled one 32 mm cell off the surface: it under-reads the thin wing elements)." : ""}`;
-  };
-  ctl.append(el("label", {}, "Run ", el("select", { onchange: (e) => { S_.state = e.target.value; draw(); } }, AERO_STATES.map(([k, n]) => el("option", { value: k, selected: k === S_.state }, n)))),
-    el("label", {}, el("input", { type: "checkbox", checked: S_.field, onchange: (e) => { S_.field = e.target.checked; draw(); } }), " surface pressure arrows"),
-    ...["front_wing", "rear_wing", "body", "wheels", "suspension", "driver", "sidepods", "frame"].map((g) => el("label", {}, el("input", { type: "checkbox", checked: !(S_.groups ? !S_.groups.has(g) : g === "frame"), onchange: (e) => { S_.groups = S_.groups || new Set(["front_wing", "rear_wing", "body", "wheels", "suspension", "driver", "sidepods"]); e.target.checked ? S_.groups.add(g) : S_.groups.delete(g); draw(); } }), ` ${g.replace("_", " ")}`)));
-  draw().catch((e) => { info.textContent = String(e.message || e); });
-}, { wide: true });
+/* ---------------------------------------------------------------- 3-D: the force on every part, as arrows
+   A studio3d (studiokit.js): the CFD surface, and on it an arrow per part from the solver's own time-averaged force,
+   drawn at the part's centre of pressure (export_cfd_loads.py). Chapters: the whole force, its downforce and its
+   drag, the surface pressure field as arrows, and the change from the straight-line run. */
+const AV_GROUPS = ["front_wing", "rear_wing", "body", "wheels", "suspension", "driver", "sidepods", "frame"];
+const avMeshGroup = (g) => (g === "roll_hoop" ? "frame" : g === "cooling" ? "sidepods" : g);
+/* the surface, translucent, coloured by pressure; shared vertex arrays across the groups */
+function avSurface(M, shown, opacity) {
+  if (!M.px) { M.px = Array.from({ length: M.nV }, (_, v) => M.V[3 * v]); M.py = Array.from({ length: M.nV }, (_, v) => M.V[3 * v + 1]); M.pz = Array.from({ length: M.nV }, (_, v) => M.V[3 * v + 2]); M.tri = {};
+    for (const [g, [f0, n]] of Object.entries(M.groups)) { const i = new Int32Array(n), j = new Int32Array(n), k = new Int32Array(n), c = new Float32Array(n);
+      for (let q = 0; q < n; q++) { i[q] = M.f[3 * (f0 + q)]; j[q] = M.f[3 * (f0 + q) + 1]; k[q] = M.f[3 * (f0 + q) + 2]; c[q] = M.cpF[f0 + q]; } M.tri[g] = { i, j, k, c }; } }
+  const tr = []; let first = true;
+  for (const g of Object.keys(M.groups)) { if (!shown.has(g)) continue; const t = M.tri[g];
+    tr.push({ type: "mesh3d", x: M.px, y: M.py, z: M.pz, i: t.i, j: t.j, k: t.k, intensity: t.c, intensitymode: "cell", cmin: -2.5, cmax: 1, colorscale: CF_CP, opacity, showscale: first && opacity > 0.6, name: g,
+      hovertemplate: pretty(g) + "<br>Cp %{intensity:.2f}<extra></extra>", lighting: { ambient: 0.75, diffuse: 0.55, specular: 0.05 },
+      colorbar: { title: { text: "PRESSURE COEFFICIENT", side: "right", font: { size: 10, color: "#93a4c6" } }, tickfont: { color: "#c9d6ee", size: 10 }, outlinewidth: 0, thickness: 9, len: 0.55, x: 0.98 } });
+    first = false; }
+  return tr;
+}
+/* the force each chapter draws, per part: [fx, fy, fz] */
+const AV_PART = [(p) => p.F, (p) => [0, 0, p.F[2]], (p) => [p.F[0], 0, 0], null, (p, b) => (b ? p.F.map((v, i) => v - b.F[i]) : [0, 0, 0])];
+const avShown = (X) => X.ui.groups || (X.ui.groups = new Set(AV_GROUPS.filter((g) => g !== "frame")));
+const avRun = (X) => AERO.parts[X.ui.state || "base"];
+/* the parts drawn in this chapter, with their vector and its size; biggest first */
+function avList(X) {
+  const P = avRun(X), B = AERO.parts.base, shown = avShown(X), f = AV_PART[X.st.step]; if (!P || !f) return [];
+  const bOf = {}; for (const p of (B ? B.parts : [])) bOf[p.name] = p;
+  return P.parts.filter((p) => p.cop && shown.has(avMeshGroup(p.group))).map((p) => { const v = f(p, bOf[p.name]); return { p, v, n: Math.hypot(...v) }; }).sort((a, b) => b.n - a.n);
+}
+studio3d({
+  page: "aero", id: "aero_vectors", title: "Force vectors on every part (3-D)", short: "force vectors",
+  sub: "The saved CFD runs in 3-D: an arrow on every part of the car for the force the solver puts on it, at its centre of pressure, and the pressure on the surface as arrows. Drag to rotate, scroll to zoom.",
+  tag: (X) => `CT-17 · CFD · ${(X.ui.state || "base").toUpperCase()} · ${(avRun(X) || { parts: [] }).parts.length} PARTS`,
+  view: "front34",
+  load: async () => { await Promise.all([aeroMesh(), aeroParts()]); if (!AERO.parts.base) throw new Error("No part loads in this build: run  python web/export_cfd_loads.py"); return AERO; },
+  note: "Arrows: each part's time-averaged force from the CFD solver (pressure and friction), at its centre of pressure on its line of action. The surface pressure field is sampled one 32 mm cell off the surface: it under-reads the thin wing elements, so the part arrows are the loads to trust.",
+  traces: async (X) => {
+    const M = AERO.mesh, s = X.st.step, shown = avShown(X), tr = [];
+    tr.push(...avSurface(M, shown, s === 3 ? 0.95 : 0.32));
+    if (s === 3) {                                               // the surface pressure field as arrows on the faces
+      const every = X.ui.density || 7, list = [], pmax = 2.5 * M.q;
+      for (let q = 0; q < M.nF; q += every) { if (!shown.has(M.groupOf[q]) || M.area[q] < 2e-5) continue; const pr = -M.cpF[q] * M.q;      // gauge pressure [Pa]: + pushes on the surface
+        const L = 0.09 * Math.min(1, Math.abs(pr) / pmax) ** 0.7, sg = pr >= 0 ? -1 : 1;                        // pressure into the surface, suction out of it
+        const n = [M.nx[q], M.ny[q], M.nz[q]];        // outward normal: pressure arrows end on the surface, suction arrows start on it
+        list.push({ p: [M.cx[q], M.cy[q], M.cz[q]].map((c, i) => c + (pr >= 0 ? n[i] * L : 0)), v: n.map((c) => c * L * sg), col: aeroCpCol(M.cpF[q]) }); }
+      tr.push(s3Arrows(list, { r: 0.0045, seg: 6, min: 0.006, name: "surface pressure" }));
+      return tr;
+    }
+    const list = avList(X), nmax = Math.max(1e-6, ...list.map((a) => a.n)), Lm = X.ui.len || 0.7, colOf = (a) => (s === 1 ? (a.v[2] < 0 ? WS_C.orange : "#7fb0ff") : s === 2 ? (a.v[0] > 0 ? "#ff8a8a" : STU_COL.a) : s === 4 ? (a.v[2] < 0 ? STU_COL.a : "#ff8a8a") : AERO_GROUP_COL[a.p.group] || "#fff");
+    const arrows = list.filter((a) => a.n > nmax * 0.004).map((a) => ({ p: a.p.cop, v: a.v.map((c) => (c / nmax) * Lm), col: colOf(a) }));
+    tr.push(s3Arrows(arrows, { r: 0.017, seg: 14, name: "part forces" }));
+    tr.push({ type: "scatter3d", mode: "markers", x: list.map((a) => a.p.cop[0]), y: list.map((a) => a.p.cop[1]), z: list.map((a) => a.p.cop[2]), marker: { size: 2.6, color: "#ffffff", opacity: 0.9 },
+      text: list.map(({ p, v }) => `<b>${p.name}</b> · ${pretty(p.group)}<br>${s === 4 ? "change: " : ""}down ${fmtN(-v[2], 1)} N · drag ${fmtN(v[0], 1)} N · side ${fmtN(v[1], 1)} N` + (s === 0 ? `<br>front axle ${fmtN(p.front_axle_N, 1)} N · rear axle ${fmtN(p.rear_axle_N, 1)} N` : "")),
+      hoverinfo: "text", name: "centres of pressure" });
+    return tr;
+  },
+  steps: [
+    { name: "Every part", foot: "ARROW: THE PART'S WHOLE AERO FORCE (PRESSURE + FRICTION) AT ITS CENTRE OF PRESSURE · LENGTH TO SCALE · COLOUR: GROUP · HOVER A DOT FOR THE NUMBERS",
+      head(X) { const t = aeroRunTotals(avRun(X)), l = avList(X); return [`${fmtN(t.down)} N of downforce and ${fmtN(t.drag)} N of drag on ${avRun(X).parts.length} parts at ${fmtN(avRun(X).speed, 1)} m/s.`,
+        `The biggest single load is ${l[0] ? `${l[0].p.name} (${fmtN(l[0].n)} N)` : "–"}. Every arrow is drawn where its part's force acts, so the long arrows far forward or aft are what set the balance (${(100 * t.front_share).toFixed(1)} % front).`]; } },
+    { name: "Downforce", foot: "VERTICAL PART OF EACH FORCE · ORANGE: DOWNFORCE · BLUE: LIFT · LENGTH TO SCALE",
+      head(X) { const l = avList(X), dn = l.filter((a) => a.v[2] < 0).reduce((s, a) => s - a.v[2], 0), up = l.filter((a) => a.v[2] > 0).reduce((s, a) => s + a.v[2], 0), w = l.filter((a) => a.v[2] > 0).slice(0, 2).map((a) => a.p.name);
+        return [`${fmtN(dn)} N pushing the car down, ${fmtN(up)} N lifting it.`, `The wings and the floor make the downforce; the lift comes from ${w.join(" and ") || "nothing much"}: the air speeding over a curved top surface.`]; } },
+    { name: "Drag", foot: "STREAMWISE PART OF EACH FORCE · RED: DRAG · TEAL: THRUST (SUCTION ON A FORWARD-FACING SURFACE) · LENGTH TO SCALE",
+      head(X) { const l = avList(X).filter((a) => a.v[0] > 0), tot = l.reduce((s, a) => s + a.v[0], 0), top = l.slice(0, 3);
+        return [`${fmtN(tot)} N of drag; the three biggest are ${top.map((a) => `${a.p.name} ${fmtN(a.v[0])} N`).join(", ")}.`, "Wings pay for their downforce in induced drag; the wheels, the suspension and the driver are bluff bodies whose drag buys nothing."]; } },
+    { name: "Surface pressure", foot: "AN ARROW ON EVERY FEW FACES · INTO THE SURFACE: PRESSURE (ORANGE) · OUT OF IT: SUCTION (BLUE) · LENGTH: |CP|",
+      head(X) { const M = AERO.mesh, g = M.gsum, dn = Object.values(g).reduce((s, v) => s - v[2], 0);
+        return [`${(X.ui.state || "base") === "base" ? "" : "Straight-line run (the only one exported with its surface): "}the pressure on every face adds up to ${fmtN(dn)} N of downforce.`.replace(/^t/, "T"), "Suction (blue, pulling outward) under the wing elements and the floor; pressure (orange, pushing inward) on the noses and the tyre fronts. The field is sampled a cell off the surface, so it reads low on the thin wings (step 1 has the solver's exact loads)."]; } },
+    { name: "Change vs straight", foot: "EACH PART'S FORCE IN THIS RUN MINUS THE STRAIGHT-LINE RUN · TEAL: MORE DOWNFORCE · RED: LESS · LENGTH TO SCALE",
+      head(X) { if ((X.ui.state || "base") === "base") return ["Pick a run to compare: lower, nose down or sideslip.", "The arrows show how each part's force changes from the straight-line run."];
+        const a = aeroRunTotals(avRun(X)), b = aeroRunTotals(AERO.parts.base), l = avList(X).slice(0, 3);
+        return [`${AERO_STATES.find((s) => s[0] === X.ui.state)[1]}: downforce ${a.down - b.down >= 0 ? "+" : ""}${fmtN(a.down - b.down)} N, drag ${a.drag - b.drag >= 0 ? "+" : ""}${fmtN(a.drag - b.drag)} N, front share ${a.front_share >= b.front_share ? "+" : ""}${(100 * (a.front_share - b.front_share)).toFixed(1)} points.`,
+          `The biggest changes: ${l.map((x) => `${x.p.name} ${fmtN(x.n)} N`).join(", ")}.`]; } },
+  ],
+  controls(X) {
+    const shown = avShown(X), kids = [el("h4", {}, "CFD run"), stuRow("Run", stuSel("CFD run", AERO_STATES.filter(([k]) => AERO.parts[k]), X.ui.state || "base", (v) => X.set("state", v)))];
+    if (X.st.step === 3) kids.push(stuRow("Arrows", stuSel("Arrow density", [[4, "Dense"], [7, "Medium"], [14, "Sparse"]], X.ui.density || 7, (v) => X.set("density", v))));
+    else kids.push(stuSlide("LEN", X.ui.len || 0.7, 0.2, 1.2, 0.05, " m", (v) => X.set("len", v), 2, "Length of the longest arrow"));
+    kids.push(el("h4", {}, "Show"), el("div", { class: "stu-chips" }, ...AV_GROUPS.map((g) => el("button", { class: shown.has(g) ? "on" : "", style: `--c:${AERO_GROUP_COL[g]}`, onclick: () => { shown.has(g) ? shown.delete(g) : shown.add(g); X.redraw(); } }, pretty(g)))));
+    return kids;
+  },
+  outputs(X) {
+    const t = aeroRunTotals(avRun(X)), s = X.st.step, kids = [el("h4", {}, "This run"), stuKv("Downforce", `${fmtN(t.down)} N`), stuKv("Drag", `${fmtN(t.drag)} N`), stuKv("Side force", `${fmtN(t.side, 1)} N`),
+      stuKv("ClA / CdA", `${t.ClA.toFixed(3)} / ${t.CdA.toFixed(3)} m²`), stuKv("Front share", `${(100 * t.front_share).toFixed(1)} %`)];
+    if (s !== 3) { const l = avList(X), nmax = l.length ? l[0].n : 0;
+      kids.push(el("h4", {}, "Arrow scale"), stuKv("Longest arrow", `${fmtN(nmax, 1)} N = ${fmtN(100 * (X.ui.len || 0.7))} cm`),
+        el("h4", {}, s === 4 ? "Biggest changes" : "Biggest loads"), el("table", { class: "stu-table" }, el("tr", {}, ...["part", "down", "drag", "side"].map((h) => el("th", {}, h))),
+          ...l.slice(0, 10).map(({ p, v }) => el("tr", {}, el("td", { style: `border-left:3px solid ${AERO_GROUP_COL[p.group] || "#fff"};padding-left:6px` }, p.name), ...[-v[2], v[0], v[1]].map((x) => el("td", {}, fmtN(x, 1)))))));
+    } else { const M = AERO.mesh; kids.push(el("h4", {}, "Surface field by group"), el("table", { class: "stu-table" }, el("tr", {}, ...["group", "down", "drag"].map((h) => el("th", {}, h))),
+      ...Object.entries(M.gsum).map(([g, v]) => el("tr", {}, el("td", {}, pretty(g)), el("td", {}, fmtN(-v[2], 1)), el("td", {}, fmtN(v[0], 1)))))); }
+    return kids;
+  },
+});

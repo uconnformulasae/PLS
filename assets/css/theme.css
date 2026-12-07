@@ -407,6 +407,10 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .stu-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; }
 .stu-stage { position: relative; border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; overflow: hidden; background: var(--navy); }
 .stu-canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+.stu-3d { min-height: 380px; cursor: grab; }   /* 3-D studios (studio3d in studiokit.js): the Plotly scene on the stage */
+.s3 .stu-body { align-items: start; }
+.stu-table th, .stu-table td:first-child { background: transparent; position: static; }
+.stu-table td:first-child { color: #fff; font-weight: 500; white-space: normal; }
 .stu-side { background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; padding: 12px; color: #fff; font-size: 13px; max-height: 640px; overflow: auto; }
 .stu-side h4 { margin: 12px 0 8px; font: 500 10.5px/1.2 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--orange); }
 .stu-side h4:first-child { margin-top: 0; }

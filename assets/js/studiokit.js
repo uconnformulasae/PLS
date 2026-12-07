@@ -266,3 +266,111 @@ function stuSlide(label, v, lo, hi, step, unit, on, d = 0, tip = "") {
   return el("div", { class: "stu-slide eng-slide" }, el("b", {}, label), r, o);
 }
 const stuKv = (k, v) => el("div", { class: "stu-kv" }, el("span", {}, k), el("b", {}, v));
+
+/* ---------------------------------------------------------------- 3-D studios (Plotly scene in the studio frame)
+   studio3d(spec): the same frame as studio() (blueprint panel, chapter bar, headline, stage on the left, settings on
+   the right, foot) with a rotatable Plotly 3-D scene on the stage instead of the canvas. Nothing is solved: the spec
+   loads its data once and draws it per chapter.
+   spec = { page, id, title, sub, tag(X), load() -> Promise, steps: [{ name, head(X), foot }], traces(X) -> [traces],
+            controls(X), outputs(X), note, play: bool (a Play button in the head), tick(X, dt) (called while playing),
+            camera: {x,y,z} } */
+const S3_VIEWS = { front34: ["3/4 front", { x: -0.82, y: -0.86, z: 0.42 }], rear34: ["3/4 rear", { x: 0.9, y: -0.86, z: 0.46 }], side: ["Side", { x: 0.03, y: -1.35, z: 0.14 }],
+  top: ["Top", { x: 0.01, y: -0.01, z: 1.5 }], front: ["Front", { x: -1.35, y: 0, z: 0.2 }], under: ["Under", { x: 0.01, y: -0.01, z: -1.5 }] };
+const S3_FONT = "JetBrains Mono, monospace";
+/* the blueprint floor: a faint ground plane with a 0.25 m grid under the car */
+function s3Floor(x0 = -1.35, x1 = 2.4, y0 = -1.0, y1 = 1.0, step = 0.25) {
+  const gx = [], gy = [], gz = [];
+  for (let x = Math.ceil(x0 / step) * step; x <= x1 + 1e-9; x += step) gx.push(x, x, null), gy.push(y0, y1, null), gz.push(0, 0, null);
+  for (let y = Math.ceil(y0 / step) * step; y <= y1 + 1e-9; y += step) gx.push(x0, x1, null), gy.push(y, y, null), gz.push(0, 0, null);
+  return [{ type: "mesh3d", x: [x0, x1, x1, x0], y: [y0, y0, y1, y1], z: [-0.002, -0.002, -0.002, -0.002], i: [0, 0], j: [1, 2], k: [2, 3], color: "#0a1d4a", opacity: 0.9, hoverinfo: "skip", showscale: false, name: "ground" },
+    { type: "scatter3d", mode: "lines", x: gx, y: gy, z: gz, line: { color: "rgba(147,164,198,0.22)", width: 1 }, hoverinfo: "skip", showlegend: false, name: "grid" }];
+}
+/* Arrows as solid 3-D geometry (a round shaft and a cone head), all in one mesh3d.
+   list: [{ p: [x,y,z] tail, v: [u,v,w] (the arrow itself, in metres), col }]; o.r shaft radius [m] for the longest */
+function s3Arrows(list, o = {}) {
+  const N = o.seg || 10, X = [], Y = [], Z = [], I = [], J = [], K = [], FC = [], Lmax = Math.max(1e-9, ...list.map((a) => Math.hypot(...a.v)));
+  for (const a of list) {
+    const L = Math.hypot(...a.v); if (L < (o.min ?? 0.004)) continue;
+    const d = a.v.map((c) => c / L), h = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let e1 = [d[1] * h[2] - d[2] * h[1], d[2] * h[0] - d[0] * h[2], d[0] * h[1] - d[1] * h[0]]; const n1 = Math.hypot(...e1); e1 = e1.map((c) => c / n1);
+    const e2 = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]];
+    const r = (o.r || 0.012) * Math.max(o.rmin ?? 0.5, Math.sqrt(L / Lmax)), hl = Math.min(0.45 * L, 4.2 * r), hr = 2.3 * r, neck = L - hl;
+    const b0 = X.length, ring = (s, rad) => { for (let k = 0; k < N; k++) { const t = (2 * Math.PI * k) / N, c = Math.cos(t) * rad, sn = Math.sin(t) * rad;
+      X.push(a.p[0] + d[0] * s + e1[0] * c + e2[0] * sn); Y.push(a.p[1] + d[1] * s + e1[1] * c + e2[1] * sn); Z.push(a.p[2] + d[2] * s + e1[2] * c + e2[2] * sn); } };
+    ring(0, r); ring(neck, r); ring(neck, hr);
+    const tip = X.length; X.push(a.p[0] + a.v[0]); Y.push(a.p[1] + a.v[1]); Z.push(a.p[2] + a.v[2]);
+    const tail = X.length; X.push(a.p[0]); Y.push(a.p[1]); Z.push(a.p[2]);
+    const nk = X.length; X.push(a.p[0] + d[0] * neck); Y.push(a.p[1] + d[1] * neck); Z.push(a.p[2] + d[2] * neck);
+    const f = (i, j, k) => { I.push(i); J.push(j); K.push(k); FC.push(a.col); };
+    for (let k = 0; k < N; k++) { const k1 = (k + 1) % N;
+      f(b0 + k, b0 + k1, b0 + N + k); f(b0 + k1, b0 + N + k1, b0 + N + k);        // shaft
+      f(b0 + 2 * N + k, b0 + 2 * N + k1, tip);                                      // head
+      f(b0 + 2 * N + k1, b0 + 2 * N + k, nk);                                       // back of the head
+      f(b0 + k1, b0 + k, tail); }                                                   // end of the shaft
+  }
+  return { type: "mesh3d", x: X, y: Y, z: Z, i: I, j: J, k: K, facecolor: FC, flatshading: false, hoverinfo: "skip", showscale: false, name: o.name || "arrows",
+    lighting: { ambient: 0.55, diffuse: 0.8, specular: 0.35, roughness: 0.45, fresnel: 0.2 }, lightposition: { x: -800, y: -1200, z: 2500 } };
+}
+function studio3d(spec) {
+  const st = (STUDIOS[spec.id] = STUDIOS[spec.id] || { step: 0, ui: {}, view: spec.view || "front34", play: !!spec.play && window.innerWidth >= 900, data: null, err: null });
+  V(spec.page, spec.id, spec.title, spec.sub, (b) => {
+    const head = el("div", { class: "stu-head" }), steps = el("div", { class: "stu-steps", style: `grid-template-columns:repeat(${spec.steps.length},1fr)` }), title = el("div", { class: "stu-title" });
+    const plot = el("div", { class: "stu-canvas stu-3d" }), stage = el("div", { class: "stu-stage" }, plot), side = el("div", { class: "stu-side" }), foot = el("div", { class: "stu-foot" });
+    const root = el("section", { class: `panel bp stu eng s3 ${spec.id}` }, el("i", { class: "tick tl" }), el("i", { class: "tick tr" }), el("i", { class: "tick bl" }), el("i", { class: "tick br" }),
+      head, steps, title, el("div", { class: "stu-body" }, stage, side), foot);
+    b.append(root);
+    const ctl = el("div"), out = el("div"); side.append(ctl, out);
+    let visible = true, last = 0, busy = false, queued = false;
+    const alive = () => plot.isConnected;
+    const eye = () => { const e = S3_VIEWS[st.view][1], k = spec.zoom || 1.18; return { x: e.x * k, y: e.y * k, z: e.z * k }; };      // a little further out than the replay's views: the whole car in the frame
+    const X = { st, spec, get d() { return st.data; }, plot, ui: st.ui, alive, draw: () => draw(), redraw: () => redraw(), refresh: () => { drawTitle(); drawOut(); },
+      set: (k, v) => { st.ui[k] = v; redraw(); } };
+    function drawHead() {
+      head.replaceChildren(el("span", { class: "stu-tag" }, spec.tag ? spec.tag(X) : "CT-17 · CFD"),
+        el("span", { class: "stu-view" }, spec.steps[st.step].name.toUpperCase() + " · " + S3_VIEWS[st.view][0].toUpperCase()),
+        spec.play ? el("div", { class: "rc-seg small" }, el("button", { class: st.play ? "on" : "", onclick: () => { st.play = !st.play; drawHead(); } }, st.play ? "Pause" : "Play")) : el("span"),
+        el("img", { src: "assets/img/logo.png", alt: "UConn Formula SAE", class: "stu-logo" }));
+    }
+    const go = (i) => { st.step = i; redraw(); };
+    function drawSteps() { steps.replaceChildren(...spec.steps.map((s, i) => el("button", { class: (i === st.step ? "on " : "") + (i < st.step ? "done" : ""), onclick: () => go(i) }, el("i", {}), el("span", {}, `${i + 1} · ${s.name}`)))); }
+    function drawTitle() {
+      let h, s;
+      if (!st.data) [h, s] = st.err ? ["The CFD runs could not be loaded.", st.err] : ["Loading the CFD runs…", "The surface of the car and the saved loads of each run."];
+      else try { [h, s] = spec.steps[st.step].head(X); } catch (e) { [h, s] = ["–", String(e.message || e)]; }
+      title.replaceChildren(el("h2", {}, h), el("p", {}, s));
+    }
+    function drawCtl() {
+      const kids = [];
+      if (st.data && spec.controls) kids.push(...spec.controls(X));
+      kids.push(el("h4", {}, "View"), el("div", { class: "stu-subs" }, ...Object.entries(S3_VIEWS).map(([k, [name]]) => el("button", { class: k === st.view ? "on" : "", onclick: () => {
+        st.view = k; Plotly.relayout(plot, { "scene.camera": { eye: eye(), up: { x: 0, y: 0, z: 1 }, center: { x: 0.02, y: 0, z: -0.12 } } }); drawHead(); drawCtl(); } }, name))));
+      kids.push(el("div", { class: "stu-btns" }, st.step < spec.steps.length - 1 ? el("button", { class: "btn small primary", onclick: () => go(st.step + 1) }, `Next: ${spec.steps[st.step + 1].name.toLowerCase()} →`) : null));
+      ctl.replaceChildren(...kids.filter(Boolean));
+    }
+    function drawOut() {
+      const kids = [];
+      if (st.data && spec.outputs) try { kids.push(...spec.outputs(X)); } catch (e) { kids.push(el("p", { class: "stu-note err" }, String(e.message || e))); }
+      if (spec.note) kids.push(el("p", { class: "stu-note" }, spec.note));
+      out.replaceChildren(...kids);
+    }
+    function drawFoot() { foot.textContent = spec.steps[st.step].foot || ""; }
+    async function draw() {
+      if (!st.data || !alive()) return;
+      if (busy) { queued = true; return; } busy = true;
+      try {
+        const tr = [...s3Floor(), ...(await spec.traces(X))], ax = { visible: false, showgrid: false, zeroline: false, showbackground: false };
+        await Plotly.react(plot, tr, { margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: WS_C.navy, plot_bgcolor: WS_C.navy, showlegend: false, uirevision: spec.id,
+          font: { family: S3_FONT, color: "#c9d6ee", size: 11 }, hoverlabel: { bgcolor: "#000e2f", bordercolor: WS_C.orange, font: { family: S3_FONT, color: "#fff", size: 12 } },
+          scene: { aspectmode: "data", bgcolor: WS_C.navy, xaxis: ax, yaxis: ax, zaxis: ax, camera: { eye: eye(), up: { x: 0, y: 0, z: 1 }, center: { x: 0.02, y: 0, z: -0.12 } }, dragmode: "orbit" } },
+          { responsive: true, displaylogo: false, displayModeBar: false, scrollZoom: true });
+      } catch (e) { st.drawErr = `${spec.steps[st.step].name}: ${e.message || e}`; }
+      finally { busy = false; if (queued) { queued = false; draw(); } }
+    }
+    function redraw() { drawHead(); drawSteps(); drawTitle(); drawCtl(); drawOut(); drawFoot(); draw(); }
+    new IntersectionObserver((e) => { visible = e[0].isIntersecting; }).observe(stage);
+    if (spec.tick) { const loop = (now) => { if (!alive()) return; requestAnimationFrame(loop); const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      if (dt < 0.066 && last) return; last = now; if (st.play && visible && !document.hidden && st.data && plot.data && !busy) spec.tick(X, dt); }; requestAnimationFrame(loop); }
+    redraw();
+    if (!st.data) spec.load().then((d) => { st.data = d; st.err = null; if (alive()) redraw(); }, (e) => { st.err = String(e.message || e); if (alive()) redraw(); });
+  }, { wide: true, first: true });
+}
