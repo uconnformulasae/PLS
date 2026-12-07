@@ -60,9 +60,10 @@ def test_aero_studio_map_and_wings():
     assert r["wings"]["rear_wing"]["k_lift"] > 1.0 and r["wings"]["front_wing"]["k_lift"] == pytest.approx(1.0)
 
 
-def _aero(ov):
+def _aero(ov, split=False):
     a = lapsim_web.preview("ic", ov, blocks=("aero",))["blocks"]["aero"]
-    return a["downforce_front_N"][20] + a["downforce_rear_N"][20], a["drag_N"][20]
+    f, r = a["downforce_front_N"][20], a["downforce_rear_N"][20]
+    return (f + r, f / (f + r)) if split else (f + r, a["drag_N"][20])
 
 
 def test_wing_change_moves_the_total():
@@ -73,6 +74,7 @@ def test_wing_change_moves_the_total():
 
 
 def test_ride_height_reaches_the_aero():
-    d0, _ = _aero({})
-    d1, _ = _aero({"vehicle:front.ride_height": 2.75 * 0.0254 - 0.010})       # 10 mm lower at the front
-    assert d1 > d0
+    """10 mm lower at the front: as the CFD's nose-down run, the total falls and the balance moves forward."""
+    d0, s0 = _aero({}, split=True)
+    d1, s1 = _aero({"vehicle:front.ride_height": 2.75 * 0.0254 - 0.010}, split=True)
+    assert abs(d1 - d0) > 5 and s1 > s0

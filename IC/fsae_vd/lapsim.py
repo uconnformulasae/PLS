@@ -61,6 +61,15 @@ class LapResult:
         for k, n in (("aero_front", "aero_front_N"), ("aero_rear", "aero_rear_N"), ("drag", "drag_N"), ("beta_deg", "beta_deg")):
             if k in st:
                 d[n] = np.broadcast_to(np.asarray(st[k], float), np.shape(self.s))
+        # aero balance, its shift from the static attitude (braking pitch, heave), lateral centre of pressure,
+        # and the stability the tires give at their loads (fsae_vd.vehicle.state)
+        for k, n, f in (("aero_balance", "aero_balance_pct", 100.0), ("aero_balance_shift", "aero_balance_shift_pts", 100.0),
+                        ("aero_cop_y", "aero_cop_y_mm", 1e3), ("stability_margin", "stability_margin_pct", 100.0),
+                        ("understeer_grad", "understeer_grad_deg_g", 180.0 / np.pi), ("aero_residual", "aero_residual_mm", 1e3)):
+            if k in st:
+                d[n] = np.broadcast_to(np.asarray(st[k], float) * f, np.shape(self.s))
+        if "aero_map_held" in st:
+            d["aero_map_held"] = np.broadcast_to(np.asarray(st["aero_map_held"], bool), np.shape(self.s))
         return pd.DataFrame(d)
 
 

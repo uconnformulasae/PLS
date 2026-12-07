@@ -13,6 +13,10 @@ each run it writes <website>/assets/data/cfd/<state>_parts.json:
              and a centre of pressure on its line of action (below)
     window   the averaging window (the run's own, as its summary uses)
 
+and IC/data/aero/cfd_attitude_loads.csv: each run's attitude (drop at each axle, sideslip, roll) and the loads on the
+lap simulation's three aero components (front wing, rear wing, body = the rest), which fsae_vd.aero fits its
+ride-height and pitch map to (aero.attitude_map).
+
 The centre of pressure: the line of action (M = r x F) is cut by a plane through the part. The part's geometry is
 not in the run, so the plane comes from where its group sits on the website's surface mesh (base.json, already
 exported): the horizontal plane at the group's height for a part that mostly lifts, the plane across the flow for
@@ -104,7 +108,19 @@ def export(run: Path, boxes, wheelbase_default=1.5494):
     p.write_text(json.dumps(out, separators=(",", ":"), allow_nan=False))
     tot = Fm.sum(0)
     print(f"  {state}: {len(parts)} parts, drag {tot[0]:.1f} N, downforce {-tot[2]:.1f} N -> {p.stat().st_size / 1e3:.1f} kB")
-    return state
+    # the lap simulation's attitude table: the run's loads on the aero model's three components
+    mo = m.get("motion") or {}
+    rows = []
+    for comp in ("front_wing", "rear_wing", "body"):
+        k = [i for i, g in enumerate(groups) if (g == comp if comp != "body" else g not in ("front_wing", "rear_wing"))]
+        F, M = Fm[k].sum(0), Mm[k].sum(0)
+        rear = M[1] / wb
+        rows.append({"state": state, "run": run.name, "speed": float(m["airspeed"]), "rho": float(m["rho"]),
+                     "drop_front_m": -float(mo.get("dz_front", 0.0)), "drop_rear_m": -float(mo.get("dz_rear", 0.0)),
+                     "sideslip_deg": float(mo.get("sideslip_deg", 0.0)), "roll_deg": float(mo.get("roll_deg", 0.0)),
+                     "component": comp, "downforce_N": -F[2], "drag_N": F[0], "side_N": F[1], "Mx_Nm": M[0],
+                     "front_axle_N": -F[2] - rear, "rear_axle_N": rear})
+    return state, rows
 
 
 def main():
@@ -119,8 +135,20 @@ def main():
         sys.exit(f"no surface mesh at {OUT}: run  python web/export_cfd.py  first")
     boxes = group_boxes()
     print(f"exporting the part loads of {len(runs)} run(s) -> {OUT}")
+    rows = []
     for r in runs:
-        export(r, boxes)
+        rows += export(r, boxes)[1]
+    # the attitude table the lap simulation fits its aero map to (aero.attitude_map in the car config)
+    tab = ROOT / "IC" / "data" / "aero" / f"cfd_attitude_loads.csv"
+    tab.parent.mkdir(parents=True, exist_ok=True)
+    cols = list(rows[0])
+    with open(tab, "w") as f:
+        f.write("# per-component loads of the saved fsae_cfd runs (web/export_cfd_loads.py): car axes, downforce + down, "
+                "drop + = car lower than the reference ride height; body = everything but the two wings\n")
+        f.write(",".join(cols) + "\n")
+        for r in rows:
+            f.write(",".join(f"{r[c]:.5g}" if isinstance(r[c], float) else str(r[c]) for c in cols) + "\n")
+    print(f"attitude table: {len(rows)} rows -> {tab}")
 
 
 if __name__ == "__main__":

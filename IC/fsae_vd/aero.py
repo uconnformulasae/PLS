@@ -31,6 +31,16 @@ and returns the forces and moments on the car:
     acting at its own height: the drag pitching moment unloads the front axle.
   * DRS (optional, not on CT-17) - rear wing flap opened on straights.
 
+Attitude map (aero.attitude_map): the saved 3-D CFD runs of the car (straight line, 15 mm lower, nose 10 mm
+down / tail 10 mm up) set each component's ride-height and pitch response. The CFD's change of each component's
+downforce and drag between runs (scaled to the coast-down level) is what the model must reproduce; whatever the
+physics above does not already give is added as a linear correction in the component's local drop and the pitch,
+ClA_i += k_h z_i + k_p theta (and the same for CdA). Linear in between is smooth (no steps for the lap solver),
+and the inputs are held at the edge of the runs' range (|z_i| <= the largest drop tested, |theta| <= the largest
+pitch, then easing smoothly to a constant 25 % beyond), so a very soft setup cannot extrapolate to unbounded downforce
+or negative drag, and the lap solver sees no kink. Yaw and roll stay the
+model's (the yaw run gains downforce, which is likely grid noise on a 32 mm mesh).
+
 The front/rear axle split includes the drag moment:
     F_front = (sum F_i (x_i + L) - sum D_i z_i) / L,   x_i from the front axle.
 
@@ -119,6 +129,9 @@ class AeroModel:
         self.notes = []
         self.dz0_front = 0.0                # static drop from the aero reference ride height [m] (+ = lower), added to heave
         self.dz0_rear = 0.0
+        self.att = {}                       # attitude map: {component: (k_h, k_p) of ClA, CdA and the front-axle share of
+                                            # the component's load (its centre of pressure moving), [m^2/m, m^2/rad]
+        self.att_lim = (0.0, 0.0)           # held beyond: largest |local drop| [m] and |pitch| [rad] of the CFD runs
 
     # ------------------------------------------------------------------ construction
     @classmethod
@@ -162,6 +175,8 @@ class AeroModel:
                 raise MissingDataError(f"aero.components.{unk[0].name}.x is null: give it, or "
                                        "aero.calib_front_fraction / aero.calib_front_axle_share to solve it")
             c0 = unk[0]
+            m._balance = ("cop" if A.calib_front_fraction is not None else "axle",
+                          A.calib_front_fraction if A.calib_front_fraction is not None else share, c0.name)
             tot = sum(c.ClA for c in comps)
             known = sum(c.ClA * (c.x + L) for c in comps if c is not c0)
             if abs(c0.ClA) < 1e-9:
@@ -179,6 +194,8 @@ class AeroModel:
                 m.notes.append(f"aero: {c0.name} centre of pressure solved at x = {c0.x:+.3f} m from the front axle "
                                f"to give {share:.1%} of the aero load on the front axle (drag transfer included; "
                                f"downforce centre of pressure {(share * tot * L + drag_moment) / (tot * L):.1%})")
+        if getattr(A, "attitude_map", None):
+            m.fit_attitude_map(A.attitude_map)
         # design changes from the calibrated car (after the balance solve, so the body stays where the measurement put it)
         rf, rr = getattr(A, "reference_ride_height_front", None), getattr(A, "reference_ride_height_rear", None)
         m._changes = (ks, float(rf - cfg.front.ride_height) if rf is not None and cfg.front.ride_height is not None else 0.0,
@@ -197,6 +214,9 @@ class AeroModel:
             c.dClA_dalpha *= c.k_lift
             c.dClA_dh *= c.k_lift
             c.CdA *= c.k_drag
+            if c.name in self.att:
+                kh, kp, dh, dp, mh, mp = self.att[c.name]
+                self.att[c.name] = (kh * c.k_lift, kp * c.k_lift, dh * c.k_drag, dp * c.k_drag, mh * c.k_lift, mp * c.k_lift)
             self.notes.append(f"aero: {c.name} ClA x {c.k_lift:.3f}, CdA x {c.k_drag:.3f} from the calibrated car")
         self.dz0_front, self.dz0_rear = dzf, dzr
         if dzf or dzr:
@@ -208,6 +228,60 @@ class AeroModel:
             c.dClA_dalpha *= k_lift
             c.dClA_dh *= k_lift
             c.CdA *= k_drag
+        self.att = {n: (a * k_lift, b * k_lift, c * k_drag, d * k_drag, e * k_lift, f * k_lift) for n, (a, b, c, d, e, f) in self.att.items()}
+
+    def fit_attitude_map(self, path):
+        """Fit the ride-height and pitch response of each component to the CFD attitude table (module docstring)."""
+        tab = pd.read_csv(path, comment="#")
+        runs = {st: g.set_index("component") for st, g in tab.groupby("state")}
+        if "base" not in runs:
+            raise MissingDataError(f"aero.attitude_map {path}: no 'base' run")
+        B = runs["base"]
+        use = [st for st in ("heave", "pitch") if st in runs]
+        names = [c.name for c in self.comps if c.name in B.index]
+        if not use or not names:
+            self.notes.append(f"aero: attitude map {path} has no heave / pitch run for the model's components: not used")
+            return
+        sp = float(B["speed"].iloc[0])
+        q_cfd = 0.5 * float(B["rho"].iloc[0]) * sp ** 2
+        q = 0.5 * self.rho * sp ** 2
+        self.att = {}
+        m0 = self.evaluate(np.array([sp]), detail=True)
+        sL = float(m0["F"][0]) / q / (B["downforce_N"].sum() / q_cfd)          # this model's level over the CFD's
+        sD = float(m0["D"][0]) / q / (B["drag_N"].sum() / q_cfd)
+        att = {st: (float(runs[st]["drop_front_m"].iloc[0]), float(runs[st]["drop_rear_m"].iloc[0])) for st in use}
+        L = self.L
+        geo = {}                                                                # per run: (local drop of each part, pitch)
+        for st, (zf, zr) in att.items():
+            geo[st] = ({c.name: zf + (zf - zr) * c.x / L for c in self.comps}, (zf - zr) / L)
+        self.att_lim = (max(abs(z) for g, _ in geo.values() for z in g.values()), max(abs(t) for _, t in geo.values()))
+
+        def solve(col, key, scale):
+            ev = {st: self.evaluate(np.array([sp]), att[st][0], att[st][1], detail=True)["comps"] for st in use}
+            e0 = self.evaluate(np.array([sp]), detail=True)["comps"]
+            if key == "front":                                                  # the part's own front-axle load
+                for e in list(ev.values()) + [e0]:
+                    for c in self.comps:
+                        if c.name in e:
+                            e[c.name]["front"] = (e[c.name]["F"] * (c.x + L) - e[c.name]["D"] * c.z) / L + e[c.name]["Ff_map"]
+            out = {}
+            for n in names:
+                r = {st: scale * (float(runs[st].loc[n, col]) - float(B.loc[n, col])) / q_cfd
+                     - (float(ev[st][n][key][0]) - float(e0[n][key][0])) / q for st in use}      # what the model misses [m^2]
+                kh = r["heave"] / geo["heave"][0][n] if "heave" in r and abs(geo["heave"][0][n]) > 1e-6 else 0.0
+                kp = 0.0
+                if "pitch" in r and abs(geo["pitch"][1]) > 1e-9:
+                    kp = (r["pitch"] - kh * geo["pitch"][0][n]) / geo["pitch"][1]
+                out[n] = (kh, kp)
+            return out
+        lift = solve("downforce_N", "F", sL)
+        self.att = {n: (kh, kp, 0.0, 0.0, 0.0, 0.0) for n, (kh, kp) in lift.items()}
+        drag = solve("drag_N", "D", sD)                                         # with the lift fit in (induced drag)
+        self.att = {n: (lift[n][0], lift[n][1], drag[n][0], drag[n][1], 0.0, 0.0) for n in names}
+        front = solve("front_axle_N", "front", sL)                              # then where each part's load acts
+        self.att = {n: (lift[n][0], lift[n][1], drag[n][0], drag[n][1], front[n][0], front[n][1]) for n in names}
+        self.notes.append(f"aero: ride-height / pitch map fitted to {len(use) + 1} CFD runs ({', '.join(['base'] + use)}); "
+                          f"held beyond {1e3 * self.att_lim[0]:.0f} mm of drop and {np.degrees(self.att_lim[1]):.2f} deg of pitch")
 
     def get(self, name):
         for c in self.comps:
@@ -224,6 +298,17 @@ class AeroModel:
         f = np.where(hc < self.ge_hc[0], self.ge_f[0] * hc / self.ge_hc[0], np.interp(hc, self.ge_hc, self.ge_f))
         f0 = np.interp(c.ground_clearance / c.chord, self.ge_hc, self.ge_f)
         return f / f0
+
+    @staticmethod
+    def _hold(x, m):
+        """The attitude map's input: x itself across the CFD runs' range (|x| <= m), then easing smoothly (same slope at
+        m, no kink for the lap solver or the optimal-control surrogate) to a constant 1.25 m: held, never extrapolated."""
+        if m <= 0:
+            return np.zeros_like(np.asarray(x, float))
+        x = np.asarray(x, float)
+        ax = np.abs(x)
+        k = 0.25 * m
+        return np.where(ax <= m, x, np.sign(x) * (m + k * np.tanh((ax - m) / k)))
 
     @staticmethod
     def _sat(x, lim):
@@ -268,8 +353,15 @@ class AeroModel:
             xc = c.x + a                                      # from the CG, + forward
             z_loc = zf + (zf - zr) * c.x / L                  # body drop at the component
             dalpha = self._sat(np.degrees(pitch), c.alpha_lin_deg)
-            cla = c.ClA + c.dClA_dalpha * dalpha + c.dClA_dh * z_loc
+            cla = c.ClA + c.dClA_dalpha * dalpha + c.dClA_dh * np.clip(z_loc, -0.05, 0.05)
             cda = c.CdA
+            dcop = 0.0
+            if c.name in self.att:                            # CFD attitude map, held at the edge of the runs
+                kh, kp, dh, dp, mh, mp = self.att[c.name]
+                zz, pp = self._hold(z_loc, self.att_lim[0]), self._hold(pitch, self.att_lim[1])
+                cla = cla + kh * zz + kp * pp
+                cda = np.maximum(cda + dh * zz + dp * pp, 0.2 * c.CdA)
+                dcop = mh * zz + mp * pp                      # extra front-axle share of this part's load [m^2]: its CoP moving
             if c.drs_cl_ratio is not None and np.any(drs):
                 cla = np.where(drs, cla * c.drs_cl_ratio, cla)
                 cda = np.where(drs, cda * (c.drs_cd_ratio if c.drs_cd_ratio is not None else 1.0), cda)
@@ -292,12 +384,13 @@ class AeroModel:
             Di = cda * (1 - c.induced_drag + c.induced_drag * ratio ** 2) * (1 + c.yaw_drag_10deg * yr) * q_eff
             Fyi = -c.side_area * b_i * q_eff
             Mxi = (F_out - F_in) * yc
-            Ftot += Fi; Mfront += Fi * (c.x + L); D += Di; Dz += Di * c.z
+            Ff_map = dcop * q_eff * f_yaw
+            Ftot += Fi; Mfront += Fi * (c.x + L) + Ff_map * L; D += Di; Dz += Di * c.z
             Fy += Fyi; Mz += Fyi * xc; Mx += Mxi; Fyz += Fyi * c.z
             if detail:
                 per[c.name] = {"F": Fi, "D": Di, "Fy": Fyi, "Mx": Mxi, "yaw_deg": np.degrees(b_i),
                                "clearance": h0, "clearance_min": np.minimum(h_out, h_in),
-                               "F_out": F_out, "F_in": F_in, "cla": cla * f_yaw, "f_yaw": f_yaw}
+                               "F_out": F_out, "F_in": F_in, "cla": cla * f_yaw, "f_yaw": f_yaw, "Ff_map": Ff_map + 0 * Fi}
         if self.constant:
             Ff = Mfront / L                                    # original model: no drag moment
         else:
@@ -306,7 +399,9 @@ class AeroModel:
                "Fy_z": Fyz, "balance": Mfront / L / np.where(np.abs(Ftot) > 1e-6, Ftot, np.nan),
                "q": q, "pitch_deg": np.degrees(pitch),
                "M_cg": Mfront - Ftot * (L - a),                 # downforce pitching moment about the CG (+ nose down)
-               "Dz": Dz if not self.constant else D * 0.0}      # sum D_i z_i (drag moment about the ground)
+               "Dz": Dz if not self.constant else D * 0.0,      # sum D_i z_i (drag moment about the ground)
+               "cop_y": Mx / np.where(np.abs(Ftot) > 1e-6, Ftot, np.nan),   # lateral centre of pressure of the downforce, + outside [m]
+               "map_held": ((np.abs(zf) > self.att_lim[0]) | (np.abs(zr) > self.att_lim[0]) | (np.abs(pitch) > self.att_lim[1])) if self.att else np.zeros(shape, bool)}
         if detail:
             out["comps"] = per
         return out

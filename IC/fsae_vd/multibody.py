@@ -544,6 +544,9 @@ class Chassis:
                     "util_max": max(util), "util_axle_max": max(util_last), "e_lat": e_y,
                     "aero_F": float(Adet["F"]), "aero_front": float(Adet["F_front"]), "aero_rear": float(Adet["F_rear"]),
                     "aero_balance": float(Adet["balance"]), "drag": float(Adet["D"]), "aero_Mz": aero[2],
+                    "aero_balance_shift": float(Adet["balance"]) - getattr(self.veh, "aero_balance0", float("nan")),
+                    "aero_cop_y_mm": 1e3 * float(Adet["cop_y"]) if math.isfinite(float(Adet["cop_y"])) else float("nan"),
+                    "aero_map_held": bool(Adet["map_held"]),
                     "aero_Fy": aero[1], "aero_Mx": aero[3], "beta_air_deg": math.degrees(beta_air),
                     "fw_yaw_deg": float(fw.get("yaw_deg", np.nan)) * (1 if y[5] >= 0 else -1),
                     "rw_yaw_deg": float(rw.get("yaw_deg", np.nan)) * (1 if y[5] >= 0 else -1),
@@ -592,6 +595,8 @@ class Chassis:
                 "min_fw_clearance_mm": float(df["fw_clear_mm"].min()) if df["fw_clear_mm"].notna().any() else np.nan,
                 "peak_downforce_N": float(df["aero_F"].max()),
                 "aero_balance_range": (float(df["aero_balance"].quantile(0.02)), float(df["aero_balance"].quantile(0.98))),
+                "aero_balance_shift_max": float(df["aero_balance_shift"].abs().max()),
+                "aero_map_held_pct": 100.0 * float(df["aero_map_held"].mean()),
                 "Iz, Ix, Iy [kg m^2]": (round(self.Iz, 1), round(self.Ix, 1), round(self.Iy, 1))}
         if q is not None and len(df):
             for k in ("roll_deg", "pitch_deg"):

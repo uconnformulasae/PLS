@@ -103,13 +103,19 @@ def road_functions(model, x, u, z, k, road, exprs):
 
 
 # --------------------------------------------------------------------------- aero surrogate
-_EVEN = ("1", "zf", "zr", "zf^2", "zf*zr", "zr^2", "beta^2", "beta*kappa", "kappa^2")
+_EVEN = ("1", "zf", "zr", "zf^2", "zf*zr", "zr^2", "beta^2", "beta*kappa", "kappa^2", "sat(zf)", "sat(zr)", "sat(pitch)")
 _ODD = ("beta", "kappa", "phi")
 
 
-def _even_feats(zf, zr, beta, kap, mod=np):
+def _even_feats(zf, zr, beta, kap, mod=np, sat=None):
+    """Quadratic surface in the attitude, plus smooth saturating terms (s tanh(x / s)) on the ride heights and pitch
+    when the aero model holds its CFD attitude map beyond the runs' range (sat = (drop scale, pitch scale, wheelbase))."""
     one = zf * 0 + 1
-    return [one, zf, zr, zf * zf, zf * zr, zr * zr, beta * beta, beta * kap, kap * kap]
+    f = [one, zf, zr, zf * zf, zf * zr, zr * zr, beta * beta, beta * kap, kap * kap]
+    if sat:
+        sz, sp, L = sat
+        f += [sz * mod.tanh(zf / sz), sz * mod.tanh(zr / sz), sp * mod.tanh((zf - zr) / L / sp)]
+    return f
 
 
 def _odd_feats(beta, kap, phi):
@@ -140,7 +146,9 @@ def fit_aero(chassis, v_ref=20.0, zf_range=0.03, zr_range=0.03, beta_deg=6.0, ka
         rows.append((zf, zr, beta, r / max(u, 0.5), ph, Fa / q, D / q, Mcg / q, Dz / q, Fy / q, Mz / q, Mx / q))
     R = np.array(rows)
     zf, zr, be, kap, ph = R[:, :5].T
-    Ae = np.column_stack(_even_feats(zf, zr, be, kap))
+    AM = chassis.veh.aero_model
+    sat = (1.25 * AM.att_lim[0], 1.25 * AM.att_lim[1], chassis.a + chassis.b) if getattr(AM, "att", None) and AM.att_lim[0] > 0 else None
+    Ae = np.column_stack(_even_feats(zf, zr, be, kap, np, sat))
     Ao = np.column_stack(_odd_feats(be, kap, ph))
     coef, err = {}, {}
     for j, name in enumerate(("F", "D", "M_cg", "Dz")):
@@ -153,7 +161,8 @@ def fit_aero(chassis, v_ref=20.0, zf_range=0.03, zr_range=0.03, beta_deg=6.0, ka
         c, *_ = np.linalg.lstsq(Ao, yv, rcond=None)
         coef[name] = c
         err[name] = float(np.max(np.abs(Ao @ c - yv)) / max(np.max(np.abs(yv)), 1e-9))
-    return {"coef": coef, "max_rel_err": err, "v_ref": v_ref, "even_terms": _EVEN, "odd_terms": _ODD}
+    return {"coef": coef, "max_rel_err": err, "v_ref": v_ref, "even_terms": _EVEN if sat else _EVEN[:9], "odd_terms": _ODD,
+            "sat": sat}
 
 
 def aero_from_fit(fit, rho, u, v, r, zf, zr, ph, eps_speed=0.05):
@@ -164,7 +173,7 @@ def aero_from_fit(fit, rho, u, v, r, zf, zr, ph, eps_speed=0.05):
     q = 0.5 * rho * (u * u + v * v)
     beta = ca.atan2(v, _smax(u, 0.1, eps_speed))
     kap = r / us
-    fe = _even_feats(zf, zr, beta, kap)
+    fe = _even_feats(zf, zr, beta, kap, ca, fit.get("sat"))
     fo = _odd_feats(beta, kap, ph)
     ev = {nm: q * sum(float(ci) * f for ci, f in zip(c[nm], fe)) for nm in ("F", "D", "M_cg", "Dz")}
     od = {nm: q * sum(float(ci) * f for ci, f in zip(c[nm], fo)) for nm in ("Fy", "Mz", "Mx")}

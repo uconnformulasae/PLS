@@ -1841,7 +1841,8 @@ def trackside(car, overrides=None, events=("acceleration", "skidpad", "autocross
 TRANSIENT_EVENTS = ("acceleration", "skidpad", "autocross")
 TRANSIENT_CH = ("t", "s", "x", "y", "v", "ax", "ay", "roll_deg", "pitch_deg", "heave_mm", "beta_deg", "yaw_rate", "delta_deg",
                 "steer_wheel_deg", "Fz_fl", "Fz_fr", "Fz_rl", "Fz_rr", "util_max", "e_lat", "aero_F", "aero_balance", "drag",
-                "zf_mm", "zr_mm", "fw_clear_mm", "grip_scale", "Fx_rl", "Fx_rr", "diff_dT", "diff_lock", "diff_Mz")
+                "zf_mm", "zr_mm", "fw_clear_mm", "grip_scale", "Fx_rl", "Fx_rr", "diff_dT", "diff_lock", "diff_Mz",
+                "aero_balance_shift", "aero_cop_y_mm")
 
 
 def transient(car, overrides=None, events=TRANSIENT_EVENTS, driver_level=0.98):
@@ -2221,7 +2222,30 @@ def _objective(car, base_ov, cand, events, objective):
         val = -sum(times.get(e, 1e6) for e in events)
     if any(not np.isfinite(t) for t in times.values()):
         val = -1e9
-    return val, {"times": times, "points": pts}
+    sm = [float(np.nanmin(l.state["stability_margin"])) for l in res.laps.values()
+          if hasattr(l, "state") and "stability_margin" in l.state]
+    sim = objs["vehicle"].sim
+    return val, {"times": times, "points": pts, "stability_margin_min": min(sm) if sm else None,
+                 "max_stability_loss": getattr(sim, "max_stability_loss", None), "min_stability_margin": getattr(sim, "min_stability_margin", None)}
+
+
+def _stability_limit(bsum):
+    """The least stability margin a candidate may have (fsae_vd.optimize.stability_limit, from the base run's summary)."""
+    lims = []
+    if bsum.get("max_stability_loss") is not None and bsum.get("stability_margin_min") is not None:
+        lims.append(bsum["stability_margin_min"] - bsum["max_stability_loss"])
+    if bsum.get("min_stability_margin") is not None:
+        lims.append(bsum["min_stability_margin"])
+    return max(lims) if lims else None
+
+
+def _stable(val, summ, lim):
+    """The objective with the hard stability limit: below it the candidate is rejected (graded, so the search finds its
+    way back)."""
+    sm = summ.get("stability_margin_min")
+    if lim is None or sm is None or sm >= lim:
+        return val
+    return val - 1000.0 - 100.0 * (lim - sm) / 0.01
 
 
 def _snap(item, x):
@@ -2266,6 +2290,8 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
     car = car.lower()
     cache, hist, n = {}, [], [0]
     base, bsum = _objective(car, overrides, {}, events, objective)
+    lim = _stability_limit(bsum)                  # hard limit: no less stable than the car as built allows
+    rejected = [0]
 
     def cand(x):
         return {it["key"]: _snap(it, xi) for it, xi in zip(items, x)}
@@ -2278,7 +2304,9 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
             if n[0] % 3 == 0:
                 _progress(f"Optimisation: {n[0]} simulations, best so far {max([base] + hist):.2f}…")
             try:
-                cache[k] = _objective(car, overrides, c, events, objective)[0]
+                v, summ = _objective(car, overrides, c, events, objective)
+                cache[k] = _stable(v, summ, lim)
+                rejected[0] += cache[k] != v
             except Exception:  # noqa: BLE001
                 cache[k] = -1e9
             hist.append(cache[k])
@@ -2290,6 +2318,8 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
                                polish=False, tol=1e-4, init="sobol" if len(items) > 1 else "latinhypercube")
     best_c = cand(r.x)
     best, best_sum = _objective(car, overrides, best_c, events, objective)
+    if _stable(best, best_sum, lim) != best:      # the best found breaks the stability limit: keep the car as it is
+        best = base - 1.0
     if best <= base:                               # nothing better found: keep the car as it is
         best_c, best, best_sum = {}, base, bsum
     changes = [{"key": it["key"], "label": it["label"], "group": it.get("group"), "from": it["value"],
@@ -2299,6 +2329,8 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
     return {"objective": objective, "events": list(events), "base": _num(base, 6), "best": _num(best, 6),
             "base_result": _j(bsum), "best_result": _j(best_sum), "best_overrides": _j(best_c, 9), "changes": changes,
             "history": _j(np.maximum.accumulate(np.array(hist)) if hist else []), "simulations": n[0] + 2,
+            "stability": {"base_min": _num(bsum.get("stability_margin_min"), 4), "limit": _num(lim, 4),
+                          "best_min": _num(best_sum.get("stability_margin_min"), 4), "rejected": rejected[0]},
             "solve_s": _num(time.time() - t_start, 3)}
 
 

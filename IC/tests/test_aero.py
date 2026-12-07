@@ -46,8 +46,11 @@ def test_drag_moment_unloads_front(veh):
     assert float(r["F_front"] / r["F"]) < float(r["balance"]) - 0.05
 
 
-def test_attitude_sensitivities(veh):
-    A = veh.aero_model
+def test_attitude_sensitivities(cfg, veh):
+    # the model's own physics, without the CFD attitude map (test_aero_coupling covers the map)
+    c = cfg.copy()
+    c.aero.attitude_map = None
+    A = vd.Vehicle(c).aero_model
     v = np.array(20.0)
     base = float(A.evaluate(v)["F"])
     # nose-down pitch raises downforce (incidence + front wing nearer the ground)

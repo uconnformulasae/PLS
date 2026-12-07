@@ -177,7 +177,14 @@ class Aero:
     ground_effect: Optional[list] = F(None, "front-wing ground effect [[h/c, CL/CL_max], ...] (default: published shape)",
                                       "", "")
     drs: dict = FL(dict, "{enabled, cl_ratio, cd_ratio, max_ay}: rear-wing DRS (not fitted to CT-17)", "aero binder", "")
-    aero_iterations: int = F(3, "fixed-point iterations aero <-> ride height / roll / slip angle", "", "")
+    aero_iterations: int = F(30, "most passes of the aero <-> ride height / roll / slip angle loop (it stops sooner once "
+                             "converged to aero_tolerance)", "", "")
+    aero_tolerance: float = F(0.05e-3, "the aero <-> ride height loop is converged when no wheel's travel (heave, pitch "
+                              "and roll) changes by more than this between passes", "", "m")
+    attitude_map: Optional[str] = F(None, "CFD attitude table (web/export_cfd_loads.py: each saved run's drop at each axle "
+                                    "and its loads per component); the model's ride-height and pitch response is fitted "
+                                    "to it, held at the edge of the runs' range. null: the model's own sensitivities",
+                                    "fsae_cfd runs", "")
     reference_ride_height_front: Optional[float] = F(None, "front static ride height the aero data (CFD, coast-down) was taken at; "
                                                      "a different front.ride_height lowers / raises the car in the aero model. "
                                                      "null: no static offset", "B49 (setup of the aero runs)", "m")
@@ -368,6 +375,14 @@ class SimSettings:
     load_transfer_iterations: int = F(6, "fixed-point iterations for load transfer", "", "")
     cornering_drag: bool = F(True, "tire cornering drag (Fy sin(slip angle)) in the resistance; needs "
                              "tires.cornering_stiffness_per_load or an MF 6.1 tire", "", "")
+    max_stability_loss: Optional[float] = F(0.03, "optimizer hard limit: a setup whose least stability margin on any lap "
+                                            "((b C_r - a C_f) / (L (C_f + C_r)), tires' cornering stiffness at their loads) "
+                                            "is more than this below the car as built is rejected (e.g. aero balance jumping "
+                                            "forward under braking). null: no relative limit", "", "-")
+    min_stability_margin: Optional[float] = F(None, "optimizer hard limit on the least stability margin itself (absolute; "
+                                              "at the friction limit the car as built is already negative under trail "
+                                              "braking, so use max_stability_loss unless this is set against the baseline)",
+                                              "", "-")
     slip_spread: bool = F(True, "per-axle grip loss when the inner and outer tires run different slip angles "
                           "(Ackermann, static toe, bump steer); needs tires.cornering_stiffness_per_load or an MF 6.1 "
                           "tire", "", "")
@@ -478,7 +493,7 @@ def load_config(path: str | Path) -> CarConfig:
         cfg.aero.rho = cfg.aero.density()
     base = Path(path).parent
     # make relative file paths relative to the config file
-    for sec, key in [("tires", "ttc_file"), ("tires", "tir_file"), ("aero", "aero_map_file"), ("powertrain", "torque_curve_file"),
+    for sec, key in [("tires", "ttc_file"), ("tires", "tir_file"), ("aero", "aero_map_file"), ("aero", "attitude_map"), ("powertrain", "torque_curve_file"),
                      ("events", "autocross_track"), ("events", "endurance_track"),
                      ("front", "damper_fv_file"), ("rear", "damper_fv_file"),
                      ("front", "hardpoint_file"), ("rear", "hardpoint_file")]:

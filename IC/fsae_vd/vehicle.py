@@ -168,17 +168,31 @@ class Vehicle:
         if c.aero.model == "constant" and c.aero.CdA is None:
             self.warnings.append("aero: CdA not set (fit from coast-down) - drag omitted")
         self.aero_model = AeroModel.from_config(c, self.L, self.a, defer_changes=True)
-        self.aero_iters = 1 if self.aero_model.constant else max(1, int(c.aero.aero_iterations))
+        self.aero_iters = 1 if self.aero_model.constant else max(2, int(c.aero.aero_iterations))
+        self.aero_tol = float(getattr(c.aero, "aero_tolerance", 0.05e-3) or 0.05e-3)
         self._tab = None
         # scale to the measured whole-car values at the measured speed (ride height solved there)
         A = c.aero
         if not self.aero_model.constant and A.calib_speed and (A.calib_ClA or A.calib_CdA):
-            for _ in range(3):
+            bal = getattr(self.aero_model, "_balance", None)          # (kind, measured value, the part whose CoP was solved)
+            for _ in range(8):
                 st = self._aero_state(np.array([A.calib_speed]), np.zeros(1), np.zeros(1))
                 kl = A.calib_ClA / float(st["aero"]["F"][0] / st["aero"]["q"][0]) if A.calib_ClA else 1.0
                 kd = A.calib_CdA / float(st["aero"]["D"][0] / st["aero"]["q"][0]) if A.calib_CdA else 1.0
                 self.aero_model.scale(kl, kd)
-                if abs(kl - 1) < 1e-4 and abs(kd - 1) < 1e-4:
+                # the measured balance at the measured speed, where the car has dropped and (with the CFD attitude
+                # map) the balance has moved: re-place the solved part's centre of pressure there
+                dx = 0.0
+                if bal is not None:
+                    F = float(st["aero"]["F"][0])
+                    now = float(st["aero"]["F_front"][0]) / F if bal[0] == "axle" else float(st["aero"]["balance"][0])
+                    c0 = self.aero_model.get(bal[2])
+                    Fc = float(self.aero_model.evaluate(np.array([A.calib_speed]), st["heave_front"], st["heave_rear"],
+                                                        detail=True)["comps"][bal[2]]["F"][0])
+                    if abs(Fc) > 1e-3 * abs(F):
+                        dx = (bal[1] - now) * self.L * F / Fc
+                        c0.x += dx
+                if abs(kl - 1) < 1e-4 and abs(kd - 1) < 1e-4 and abs(dx) < 1e-4:
                     break
         self.aero_model.apply_changes()               # design / ride-height changes on top of the measured car
         self.warnings += self.aero_model.notes
@@ -188,6 +202,7 @@ class Vehicle:
         self.claf = float(st0["F_front"][0] / q1)
         self.clar = float(st0["F_rear"][0] / q1)
         self.cda = float(st0["D"][0] / q1)
+        self.aero_balance0 = float(st0["balance"][0]) if np.isfinite(st0["balance"][0]) else np.nan   # static attitude
 
     def _aero_state(self, v, ax, ay):
         """Heave / pitch / roll / slip <-> aero fixed point (used by state(); exposed for calibration)."""
@@ -301,8 +316,12 @@ class Vehicle:
         dWx = self.m * ax * self.h / self.L
         Ktot = self.Kf + self.Kr
         zf = zr = phi = beta = np.zeros_like(v)
-        for _ in range(self.aero_iters):
-            # aero at the current attitude, then the attitude from the loads
+        tw = 0.5 * max(self.tf, self.tr)
+        res = np.full_like(v, np.inf)
+        for it in range(self.aero_iters):
+            # aero at the current attitude, then the attitude from the loads; until no wheel's travel moves by more
+            # than aero_tolerance between passes (heave, pitch and roll together)
+            zf0, zr0, phi0 = zf, zr, phi
             A = AM.evaluate(v, zf, zr, phi, beta, kappa, drs)
             Faf, Far, D = A["F_front"], A["F_rear"], A["D"]
             Wf = self.m * G0 * self.ff + Faf - dWx
@@ -319,6 +338,9 @@ class Vehicle:
             if not AM.constant:
                 req_r = np.maximum(((self.m * aay - A["Fy"]) * self.a + A["Mz"]) / self.L, 0.0)
                 beta = self._beta(v, aay, kappa, Wr, req_r)
+            res = np.maximum(np.maximum(np.abs(zf - zf0), np.abs(zr - zr0)), np.abs(phi - phi0) * tw)
+            if it and float(np.max(res, initial=0.0)) < self.aero_tol:
+                break
         Mel = self.ms * arm * (aay + G0 * phi) + Mx_a
         el_f = self.elastic_share_front()
         dF_f = (self.ms * aay * self.ff * rcf + Mel * el_f + 2 * self.mu_f * aay * self.hu) / self.tf
@@ -328,6 +350,7 @@ class Vehicle:
         Fz = {k: np.maximum(x, 0.0) for k, x in Fz.items()}
         aero_st = {"F_front": Faf, "F_rear": Far, "F": Faf + Far, "D": D, "Fy": A["Fy"], "Mz": A["Mz"],
                    "Mx": Mx_a, "q": A["q"], "balance": A["balance"]}
+        aero_st.update({"cop_y": A["cop_y"], "map_held": A["map_held"], "residual": res})
         if not _need_tire:
             return {"v": v, "ax": ax, "ay": ay, "Fz": Fz, "aero": aero_st, "heave_front": zf, "heave_rear": zr,
                     "roll_deg": np.degrees(phi), "beta": beta, "drag": D, "downforce": Faf + Far}
@@ -375,7 +398,10 @@ class Vehicle:
             al_f = self._axle_slip(Wf, rq_f, self.p_f, mu["fo"] * Fz["fo"] + mu["fi"] * Fz["fi"])
             al_r = self._axle_slip(Wr, rq_r, self.p_r, mu["ro"] * Fz["ro"] + mu["ri"] * Fz["ri"])
             F_cd = rq_f * np.sin(al_f) + rq_r * np.sin(al_r)
-        return {"v": v, "ax": ax, "ay": ay, "Fz": Fz, "camber": gam, "mu": mu, "roll_deg": phid,
+        bal = A["balance"]
+        out = {"aero_balance_shift": bal - self.aero_balance0, "aero_cop_y": A["cop_y"], "aero_map_held": A["map_held"],
+                "aero_residual": res,
+                "v": v, "ax": ax, "ay": ay, "Fz": Fz, "camber": gam, "mu": mu, "roll_deg": phid,
                 "pitch_deg": np.degrees((zf - zr) / self.L), "heave_front": zf, "heave_rear": zr,
                 "travel": {"fo": zfo, "fi": zfi, "ro": zro, "ri": zri},
                 "damper": {"fo": zfo * self.mrf, "fi": zfi * self.mrf, "ro": zro * self.mrr, "ri": zri * self.mrr},
@@ -386,6 +412,26 @@ class Vehicle:
                 "beta": beta, "beta_deg": np.degrees(beta), "kappa": kappa, "drs": drs, "phi": phi,
                 "cornering_drag": F_cd, "slip_spread_front": d_f, "slip_spread_rear": d_r,
                 "slip_eta_front": eta_f, "slip_eta_rear": eta_r}
+        out.update(self.stability(out))
+        return out
+
+    def stability(self, st):
+        """Stability of the car at a solved state, from the tires' cornering stiffness at their loads and camber: the aero
+        load and its balance shift (e.g. the centre of pressure jumping forward as the nose dives under braking) move
+        load between the axles and so their stiffness. Stability margin (b C_r - a C_f) / (L (C_f + C_r)): + = the
+        neutral steer point behind the CG (stable, understeer). Understeer gradient m g (b / C_f - a / C_r) / L [rad
+        per g]. Linear (small-slip) measures: at the friction limit they compare setups rather than predict a spin.
+        {} when the tire has no cornering stiffness."""
+        if self._cpl is None:
+            return {}
+        try:
+            C = {k: self.tire.cornering_stiffness(np.maximum(fz, 1.0), st["camber"][k], self.p_f if k[0] == "f" else self.p_r)
+                 for k, fz in st["Fz"].items()}
+        except (MissingDataError, KeyError, TypeError):
+            return {}
+        Cf, Cr = np.maximum(C["fo"] + C["fi"], 1.0), np.maximum(C["ro"] + C["ri"], 1.0)
+        return {"stability_margin": (self.b * Cr - self.a * Cf) / (self.L * (Cf + Cr)),
+                "understeer_grad": self.m * G0 * (self.b / Cf - self.a / Cr) / self.L, "C_front": Cf, "C_rear": Cr}
 
     def aero_detail(self, st):
         """Per-component aero at a solved state: downforce, drag, side force, local flow angle

@@ -1,0 +1,14 @@
+# per-component loads of the saved fsae_cfd runs (web/export_cfd_loads.py): car axes, downforce + down, drop + = car lower than the reference ride height; body = everything but the two wings
+state,run,speed,rho,drop_front_m,drop_rear_m,sideslip_deg,roll_deg,component,downforce_N,drag_N,side_N,Mx_Nm,front_axle_N,rear_axle_N
+base,base_medium_d8a80d34a5,20.1,1.1135,-0,-0,0,0,front_wing,211.77,56.561,-0.064633,-1.3908,294.5,-82.728
+base,base_medium_d8a80d34a5,20.1,1.1135,-0,-0,0,0,rear_wing,156.33,98.861,-1.5948,1.4087,-69.497,225.83
+base,base_medium_d8a80d34a5,20.1,1.1135,-0,-0,0,0,body,9.2002,127.65,2.7884,-1.4085,-1.9746,11.175
+heave,heave_medium_cb7cc1aac2,20.1,1.1135,0.015,0.015,0,0,front_wing,213.03,58.14,-0.46629,-1.3396,296.42,-83.389
+heave,heave_medium_cb7cc1aac2,20.1,1.1135,0.015,0.015,0,0,rear_wing,135.08,88.789,0.0034631,0.32909,-60.206,195.28
+heave,heave_medium_cb7cc1aac2,20.1,1.1135,0.015,0.015,0,0,body,11.139,117.92,3.6454,-0.48449,5.9433,5.1954
+pitch,pitch_medium_61943a6dce,20.1,1.1135,0.01,-0.01,0,0,front_wing,206.71,56.42,-0.31257,-2.3499,290.05,-83.338
+pitch,pitch_medium_61943a6dce,20.1,1.1135,0.01,-0.01,0,0,rear_wing,128.3,86.174,-1.3827,1.4731,-58.931,187.24
+pitch,pitch_medium_61943a6dce,20.1,1.1135,0.01,-0.01,0,0,body,12.302,127.11,3.4034,-2.02,-1.5828,13.885
+yaw,yaw_medium_20eaa4b567,20.1,1.1135,-0,-0,5,0,front_wing,208.46,56.462,10.919,-5.1369,289.7,-81.247
+yaw,yaw_medium_20eaa4b567,20.1,1.1135,-0,-0,5,0,rear_wing,165.8,100.5,17.822,-14.479,-70.125,235.92
+yaw,yaw_medium_20eaa4b567,20.1,1.1135,-0,-0,5,0,body,28.606,132.07,31.437,-9.7554,9.5316,19.074

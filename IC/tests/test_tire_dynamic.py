@@ -109,6 +109,7 @@ def test_thermal_returns_to_ambient(veh):
 def test_lap_channels_and_multibody():
     c = load_config(CFG)
     c.powertrain.max_power, c.aero.CdA = 60e3, 1.2
+    c.aero.attitude_map = None          # the tires on their own: this synthetic track is marginal for the driver model
     th = np.linspace(0, 2 * np.pi, 300)
     r = 50 + 15 * np.sin(3 * th)
     tr = from_xy(r * np.cos(th), r * np.sin(th))

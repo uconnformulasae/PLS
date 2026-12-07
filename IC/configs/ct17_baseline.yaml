@@ -178,7 +178,10 @@ aero:
   ref_downforce_rear: 48.84 lbf     # B65 / AB8
   CdA: null                         # only used with model: constant
   aero_map_file: null
-  aero_iterations: 3
+  aero_iterations: 30                # most passes of the aero <-> ride height loop; stops at aero_tolerance
+  aero_tolerance: 0.05 mm
+  attitude_map: ../data/aero/cfd_attitude_loads.csv   # fsae_cfd runs (base, 15 mm lower, nose 10 mm down): ride-height
+                                    #   and pitch response of each component; yaw and roll stay the model's physics
   reference_ride_height_front: 2.75 in   # ASSUMED: the aero data (coast-down AB38, CFD AB22/33) was taken at the B49 setup;
   reference_ride_height_rear: 4.125 in   #   a different front/rear.ride_height lowers or raises the car in the aero model
   components:
@@ -334,3 +337,6 @@ sim:
   n_v: 30
   n_ay: 25
   load_transfer_iterations: 6
+  max_stability_loss: 0.03          # optimizer limit: least stability margin on a lap may not drop > 3 % of wheelbase
+                                    #   below the car as built (the baseline is ~-12 % under trail braking at the limit)
+  min_stability_margin: null        # absolute floor on that margin (off)

@@ -44,6 +44,7 @@ def evaluate(cfg: CarConfig, tracks=None, events=None, baseline_times: dict | No
     # constraint metrics over every simulated lap
     clear_f = clear_r = np.inf
     lift = False
+    sm_min = np.inf                                     # least stability margin anywhere on any lap
     for k, lap in r.laps.items():
         if not hasattr(lap, "state"):
             continue
@@ -53,8 +54,23 @@ def evaluate(cfg: CarConfig, tracks=None, events=None, baseline_times: dict | No
         if cfg.rear.ride_height is not None:
             clear_r = min(clear_r, cfg.rear.ride_height - float(np.max(st["heave_rear"])))
         lift |= bool(np.any(st["wheel_lift"]))
+        if "stability_margin" in st:
+            sm_min = min(sm_min, float(np.nanmin(st["stability_margin"])))
     return {"score": score, "score_kind": kind, "times": times, "points": r.points,
-            "clearance_front": clear_f, "clearance_rear": clear_r, "wheel_lift": lift, "result": r}
+            "clearance_front": clear_f, "clearance_rear": clear_r, "wheel_lift": lift, "stability_margin_min": sm_min,
+            "result": r}
+
+
+def stability_limit(cfg: CarConfig, base: dict):
+    """The least stability margin a setup may have on any lap: sim.max_stability_loss below the car as built (base, from
+    evaluate) and / or the absolute sim.min_stability_margin, whichever is stricter; None when neither is set."""
+    lims = []
+    loss = getattr(cfg.sim, "max_stability_loss", None)
+    if loss is not None and np.isfinite(base.get("stability_margin_min", np.inf)):
+        lims.append(base["stability_margin_min"] - loss)
+    if getattr(cfg.sim, "min_stability_margin", None) is not None:
+        lims.append(cfg.sim.min_stability_margin)
+    return max(lims) if lims else None
 
 
 def _apply(cfg, params, x):
@@ -93,7 +109,9 @@ def optimise(cfg: CarConfig, params: list[Param], tracks=None, events=None, maxi
     """Global search (differential evolution) over the chosen parameters.
 
     Discrete parameters use integer indices (scipy 'integrality'). Setups that
-    bottom out (clearance < min_clearance) or lift a wheel are penalised."""
+    bottom out (clearance < min_clearance) or lift a wheel are penalised; a setup whose
+    stability margin anywhere on a lap falls below stability_limit (the car as built less
+    sim.max_stability_loss, or sim.min_stability_margin) is rejected."""
     events = events or ("acceleration", "skidpad", "autocross", "endurance")
     base = evaluate(cfg, tracks, events)
     bounds, integ = [], []
@@ -106,10 +124,16 @@ def optimise(cfg: CarConfig, params: list[Param], tracks=None, events=None, maxi
 
     def f(x):
         try:
-            ev = evaluate(_apply(cfg, params, x), tracks, events, base["times"])
+            c_x = _apply(cfg, params, x)
+            ev = evaluate(c_x, tracks, events, base["times"])
         except Exception:
             return 1e6
         pen = 0.0
+        # hard stability limit (stability_limit): a setup whose margin drops below it anywhere on a lap - e.g. the aero
+        # balance jumping forward under braking - is rejected; graded past the limit so the search finds its way back
+        lim = stability_limit(c_x, base)
+        if lim is not None and np.isfinite(ev["stability_margin_min"]) and ev["stability_margin_min"] < lim:
+            pen += 10 * penalty + penalty * (lim - ev["stability_margin_min"]) / 0.01
         for k in ("clearance_front", "clearance_rear"):
             if np.isfinite(ev[k]) and ev[k] < min_clearance:
                 pen += penalty * (min_clearance - ev[k]) / min_clearance
