@@ -665,6 +665,13 @@ MATERIALS = {
     "1020 mild steel": {"E": 200e9, "G": 77e9, "density": 7870.0},
     "6061-T6 aluminium": {"E": 68.9e9, "G": 26e9, "density": 2700.0},
     "Ti-3Al-2.5V titanium": {"E": 100e9, "G": 40e9, "density": 4480.0},
+    # carbon fibre / epoxy tubes: axial E and torsional G follow the layup. Typical values (55-60 % fibre): put in
+    # your supplier's. FSAE rules let the primary structure be other than steel only with an equivalency (SES) case.
+    "CF tube, 2x2 twill roll-wrapped (0/90)": {"E": 55e9, "G": 5e9, "density": 1550.0},
+    "CF tube, twill + UD T700 (0/±45)": {"E": 85e9, "G": 18e9, "density": 1560.0},
+    "CF tube, filament wound ±45": {"E": 16e9, "G": 32e9, "density": 1550.0},
+    "CF tube, pultruded UD T700": {"E": 125e9, "G": 4.5e9, "density": 1580.0},
+    "CF tube, high-modulus UD M40J roll-wrapped": {"E": 170e9, "G": 6e9, "density": 1620.0},
 }
 FRAME_TOL = 0.022          # ends this close are one welded node (as in fsae_frame.FrameModel)
 _FRAME = {}
@@ -1841,7 +1848,8 @@ def trackside(car, overrides=None, events=("acceleration", "skidpad", "autocross
 TRANSIENT_EVENTS = ("acceleration", "skidpad", "autocross")
 TRANSIENT_CH = ("t", "s", "x", "y", "v", "ax", "ay", "roll_deg", "pitch_deg", "heave_mm", "beta_deg", "yaw_rate", "delta_deg",
                 "steer_wheel_deg", "Fz_fl", "Fz_fr", "Fz_rl", "Fz_rr", "util_max", "e_lat", "aero_F", "aero_balance", "drag",
-                "zf_mm", "zr_mm", "fw_clear_mm", "grip_scale", "Fx_rl", "Fx_rr", "diff_dT", "diff_lock", "diff_Mz")
+                "zf_mm", "zr_mm", "fw_clear_mm", "grip_scale", "Fx_rl", "Fx_rr", "diff_dT", "diff_lock", "diff_Mz",
+                "aero_balance_shift", "aero_cop_y_mm")
 
 
 def transient(car, overrides=None, events=TRANSIENT_EVENTS, driver_level=0.98):
@@ -1965,18 +1973,18 @@ def topology_loads(car, overrides=None, axles=("front", "rear"), bump_factor=2.5
     for axle in axles:
         try:
             cases = T.load_cases(T.corner_loads(res, axle), bump_factor=float(bump_factor), margin=float(margin))
-            parts = T.parts3d(cfg, cases, axle)
+            parts = T.parts3d(cfg, cases, axle, res=res, bump_factor=float(bump_factor))
         except Exception as e:  # noqa: BLE001
             out["axles"][axle] = {"error": f"{type(e).__name__}: {e}"}
             continue
         out["axles"][axle] = {
             "cases": [{"name": c["name"], "Fx": _num(c["Fx"]), "Fy": _num(c["Fy"]), "Fz": _num(c["Fz"]), "event": c["event"],
                        "s": _num(c["s"]), "why": c["why"]} for c in cases],
-            "parts": {k: {"name": p["name"], "count": p["count"], "sprung": p["sprung"], "notes": list(p["notes"]),
+            "parts": {k: {"name": p["name"], "count": p["count"], "sprung": p["sprung"], "notes": list(p["notes"]), "group": p.get("group", "suspension"), "design": p.get("design", {}),
                           "frame": {"origin_mm": mm(p["frame"]["origin"]), "axes": [vec(a) for a in p["frame"]["axes"]]},
                           "pickups": [{"name": q["name"], "p_mm": mm(q["p"]), "hole_mm": _num(q["hole"] * 1e3), "boss_mm": _num(q["boss"] * 1e3), "role": q["role"]}
                                       for q in p["pickups"]],
-                          "cases": [{"name": pc["name"], "info": {kk: _num(v) for kk, v in pc.get("info", {}).items()},
+                          "cases": [{"name": pc["name"], **({"why": pc["why"]} if pc.get("why") else {}), "info": {kk: _num(v) for kk, v in pc.get("info", {}).items()},
                                      "loads": {n: {"F": vec(l["F"]), "M": vec(l["M"])} for n, l in pc["loads"].items()}} for pc in p["cases"]]}
                       for k, p in parts.items()}}
     return out
@@ -2128,6 +2136,12 @@ DESIGN_SPACE = [
     ("Layout", "vehicle:geometry.track_front", "Front track", {"rel": 0.08}),
     ("Layout", "vehicle:geometry.track_rear", "Rear track", {"rel": 0.08}),
     ("Layout", "vehicle:mass.front_weight_fraction", "Front weight share", {"lo": 0.42, "hi": 0.58}),
+    # anti-roll bar cross sections: J ~ OD^4 sets the stiffness, area ~ OD x wall the mass (a bar that would yield at
+    # the design roll angle is penalised in _objective)
+    ("Layout", "vehicle:front.arb_od", "Front ARB tube OD", {"lo": 0.375 * INCH_M, "hi": 1.0 * INCH_M}),
+    ("Layout", "vehicle:front.arb_wall", "Front ARB tube wall", {"lo": 0.028 * INCH_M, "hi": 0.120 * INCH_M}),
+    ("Layout", "vehicle:rear.arb_od", "Rear ARB tube OD", {"lo": 0.375 * INCH_M, "hi": 1.0 * INCH_M}),
+    ("Layout", "vehicle:rear.arb_wall", "Rear ARB tube wall", {"lo": 0.028 * INCH_M, "hi": 0.120 * INCH_M}),
     # aero package placement
     ("Aero", "vehicle:aero.components.front_wing.x_from_front_axle", "Front wing fore-aft", {"rel": 0.25}),
     ("Aero", "vehicle:aero.components.front_wing.ground_clearance", "Front wing ground clearance", {"rel": 0.25}),
@@ -2221,7 +2235,38 @@ def _objective(car, base_ov, cand, events, objective):
         val = -sum(times.get(e, 1e6) for e in events)
     if any(not np.isfinite(t) for t in times.values()):
         val = -1e9
-    return val, {"times": times, "points": pts}
+    arb_sf = None
+    veh = getattr(res, "vehicle", None)
+    if veh is not None and hasattr(veh, "Af"):            # ARB cross sections: impossible or yielding bars are penalised
+        from fsae_vd.optimize import arb_penalty
+        val -= arb_penalty(veh, 1.5, 50.0)
+        sfs = [A.arb_report().get("sf_min") for A in (veh.Af, veh.Ar) if A.ax.arb_od is not None]
+        sfs = [x for x in sfs if x is not None]
+        arb_sf = min(sfs) if sfs else None
+    sm = [float(np.nanmin(l.state["stability_margin"])) for l in res.laps.values()
+          if hasattr(l, "state") and "stability_margin" in l.state]
+    sim = objs["vehicle"].sim
+    return val, {"times": times, "points": pts, "stability_margin_min": min(sm) if sm else None, "arb_sf_min": arb_sf,
+                 "max_stability_loss": getattr(sim, "max_stability_loss", None), "min_stability_margin": getattr(sim, "min_stability_margin", None)}
+
+
+def _stability_limit(bsum):
+    """The least stability margin a candidate may have (fsae_vd.optimize.stability_limit, from the base run's summary)."""
+    lims = []
+    if bsum.get("max_stability_loss") is not None and bsum.get("stability_margin_min") is not None:
+        lims.append(bsum["stability_margin_min"] - bsum["max_stability_loss"])
+    if bsum.get("min_stability_margin") is not None:
+        lims.append(bsum["min_stability_margin"])
+    return max(lims) if lims else None
+
+
+def _stable(val, summ, lim):
+    """The objective with the hard stability limit: below it the candidate is rejected (graded, so the search finds its
+    way back)."""
+    sm = summ.get("stability_margin_min")
+    if lim is None or sm is None or sm >= lim:
+        return val
+    return val - 1000.0 - 100.0 * (lim - sm) / 0.01
 
 
 def _snap(item, x):
@@ -2266,6 +2311,8 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
     car = car.lower()
     cache, hist, n = {}, [], [0]
     base, bsum = _objective(car, overrides, {}, events, objective)
+    lim = _stability_limit(bsum)                  # hard limit: no less stable than the car as built allows
+    rejected = [0]
 
     def cand(x):
         return {it["key"]: _snap(it, xi) for it, xi in zip(items, x)}
@@ -2278,7 +2325,9 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
             if n[0] % 3 == 0:
                 _progress(f"Optimization: {n[0]} simulations, best so far {max([base] + hist):.2f}…")
             try:
-                cache[k] = _objective(car, overrides, c, events, objective)[0]
+                v, summ = _objective(car, overrides, c, events, objective)
+                cache[k] = _stable(v, summ, lim)
+                rejected[0] += cache[k] != v
             except Exception:  # noqa: BLE001
                 cache[k] = -1e9
             hist.append(cache[k])
@@ -2290,6 +2339,8 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
                                polish=False, tol=1e-4, init="sobol" if len(items) > 1 else "latinhypercube")
     best_c = cand(r.x)
     best, best_sum = _objective(car, overrides, best_c, events, objective)
+    if _stable(best, best_sum, lim) != best:      # the best found breaks the stability limit: keep the car as it is
+        best = base - 1.0
     if best <= base:                               # nothing better found: keep the car as it is
         best_c, best, best_sum = {}, base, bsum
     changes = [{"key": it["key"], "label": it["label"], "group": it.get("group"), "from": it["value"],
@@ -2299,6 +2350,8 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
     return {"objective": objective, "events": list(events), "base": _num(base, 6), "best": _num(best, 6),
             "base_result": _j(bsum), "best_result": _j(best_sum), "best_overrides": _j(best_c, 9), "changes": changes,
             "history": _j(np.maximum.accumulate(np.array(hist)) if hist else []), "simulations": n[0] + 2,
+            "stability": {"base_min": _num(bsum.get("stability_margin_min"), 4), "limit": _num(lim, 4),
+                          "best_min": _num(best_sum.get("stability_margin_min"), 4), "rejected": rejected[0]},
             "solve_s": _num(time.time() - t_start, 3)}
 
 
@@ -2709,6 +2762,12 @@ def susp_studio(car="ic", settings=None, overrides=None, ay_max_g=1.8):
                       "damping_bump": _num(R.damping_bump), "damping_rebound": _num(R.damping_rebound),
                       "zeta_bump": _num(ax.damping_ratio_bump), "zeta_rebound": _num(ax.damping_ratio_rebound),
                       "arb_blade": _num(ax.arb_blade_length), "damper_stroke": _num(ax.damper_stroke_available)}
+        try:
+            ar = A.arb_report()
+            d["arb"] = {k: (_num(v, 9) if isinstance(v, (int, float, np.floating)) and not isinstance(v, bool) else v)
+                        for k, v in ar.items()}
+        except Exception as e:  # noqa: BLE001
+            d["arb"] = {"error": str(e)}
         # damper force-velocity at the damper, and the quarter car with the damping at the wheel
         cb_w = (R.damping_bump or 0.0) * mrd ** 2
         cr_w = (R.damping_rebound or 0.0) * mrd ** 2
