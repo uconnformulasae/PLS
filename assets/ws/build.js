@@ -23,6 +23,7 @@ import { Viewport3D } from "./views/viewport3d.js";
 import { el, fmt, pretty } from "./ui/dom.js";
 import { wingEl, wingDesign, plane3D, registerPlanes, mountGraphics } from "./planes.js";
 import "./geompanel.js";
+import { openDrawing, fromMeshes } from "./topo/drawing.js";
 
 const STEPS = [
   { id: "frame", label: "Frame", groups: ["chassis"], geom: ["geom:frame"], focus: ["frame"], files: ".csv,.txt,.step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf",
@@ -414,6 +415,10 @@ function partEditor(app, p) {
     p.useMass ? el("div", { class: "prop" }, el("label", {}, "Mass of the part it replaces (in the config's mass)"), el("div", { class: "prop-ctl" }, num(p.replaces || 0, (v) => { save({ replaces: v }, false); applyPartMass(app); }), el("span", { class: "unit" }, "kg"))) : null,
     el("div", { class: "bpm-acts" },
       el("button", { class: "btn small", onclick: () => { const v = app.viewport; if (v) { const g = v.groups.parts.children.find((x) => x.userData.partId === p.id); if (g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()); v.controls.target.copy(c); v.view("fit"); } } } }, "Zoom to part"),
+      el("button", { class: "btn small", title: "The part as a machining drawing in its CAD axes: views, sizes, section, title block (PDF, SVG)", onclick: async () => {
+        try { let m = parts.cache.get(p.id); if (!m) { m = await readMeshes(p.file, p.buf); parts.cache.set(p.id, m); }
+          await openDrawing(fromMeshes(m, UNIT[p.units] * 1000, { mass_g: p.volume * p.density * 1e3 }), { part: p.name, parent: `${BASE_NAME[app.store.s.car]} ${STEP[p.step]?.label || ""}`.trim(), material: dens === "Custom" ? "" : dens.replace(/\s*\(\d+\)$/, ""), carRev: app.store.s.car === "ev" ? "CT-17EV" : "CT-17IC", source: "Build workspace" });
+        } catch (e) { app.log(`${p.name}: drawing failed: ${e.message || e}`, "err"); } } }, "Drawing"),
       el("button", { class: "btn small", onclick: async () => { if (!confirm(`Remove ${p.name} from the build?`)) return; parts.list = parts.list.filter((q) => q.id !== p.id); await dropPart(p.id); if (p.useMass) applyPartMass(app); app.store.set({ parts: Date.now(), selection: null }); } }, "Remove")));
 }
 

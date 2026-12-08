@@ -20,6 +20,7 @@ import { prefs, setInput } from "./core/store.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
+import { openDrawing, fromTopology, topologyMeta } from "./topo/drawing.js";
 import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
@@ -330,7 +331,8 @@ function mountResults(host, app) {
           el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.smooth || null, onchange: (e) => { o.smooth = e.target.checked; save(); changed("view"); } }), " smooth"),
             el("select", { onchange: (e) => { o.colour = e.target.value; save(); changed("view"); } }, el("option", { value: "density", selected: o.colour !== "stress" || null }, "Plain"), el("option", { value: "stress", selected: o.colour === "stress" || null }, "Coloured by stress (worst case)")))),
         el("div", { class: "prop" }, el("label", {}, "Take it out"),
-          el("button", { class: "btn small primary", onclick: () => exportStl(app) }, "Export STL"),
+          el("button", { class: "btn small primary", onclick: () => drawing(app) }, "Drawing"),
+          el("button", { class: "btn small", onclick: () => exportStl(app) }, "Export STL"),
           el("div", { class: "prop-note" }, "Car axes, mm: it drops into the assembly where the design space was. Use it as the start for the CAD part, then check it in FEA before machining.")),
         intoCar(app, r));
     }
@@ -370,6 +372,10 @@ function intoCar(app, r) {
     } }, "Put the new mass in the car"),
     el("div", { class: "prop-note" }, `Changes the car's mass without driver by ${r.part.count || 2} × (new − current). Then Run for what it does to the lap.`));
 }
+function drawing(app) {
+  const r = T.res; if (!r) return;
+  openDrawing(fromTopology(r, partMesh(r, T.opt)), topologyMeta(r, app.store.s.car, T.opt, PARTS)).then(() => app.log(`Topology: drawing of the ${r.part.name} opened`, "ok"), (e) => app.log("Drawing failed: " + (e.message || e), "err"));
+}
 function exportStl(app) {
   const r = T.res; if (!r) return;
   const mesh = partMesh(r, T.opt);
@@ -392,6 +398,7 @@ export function registerTopology(app) {
     { id: "topo.stop", label: "Topology: stop", short: "Stop", group: "Topology", icon: '<svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" fill="currentColor"/></svg>', run: () => T.run?.stop(), enabled: () => !!T.run },
     { id: "topo.import", label: "Topology: import a CAD model as the design space (STEP, IGES, STL, OBJ, GLB)", short: "CAD space", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
       run: () => { const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf" }); i.onchange = () => i.files[0] && importCad(app, i.files[0]); i.click(); } },
+    { id: "topo.drawing", label: "Topology: the optimized part as a machining drawing (PDF, SVG, DXF)", short: "Drawing", group: "Topology", icon, run: () => drawing(app), enabled: () => !!T.res },
     { id: "topo.stl", label: "Topology: export the optimized part as STL", short: "STL", group: "Topology", icon, run: () => exportStl(app), enabled: () => !!T.res },
     ...Object.entries(PARTS).map(([k, l]) => ({ id: "topo.part." + k, label: `Topology part: ${l}`, short: l.split(" (")[0], group: "Topology", icon, run: () => { T.opt.part = k; save(); changed("setup"); }, active: () => T.opt.part === k })),
   );
@@ -399,7 +406,7 @@ export function registerTopology(app) {
 workspaces.register({
   id: "topology", label: "Topology",
   ribbon: [{ tab: "Topology", groups: [{ label: "Part", commands: Object.keys(PARTS).map((k) => "topo.part." + k) }, { label: "Design space", commands: ["topo.import"] },
-    { label: "Optimize", commands: ["topo.run", "topo.stop", "topo.stl"] }, { label: "Car", commands: ["sim.run", "edit.undo", "edit.redo"] }] }],
+    { label: "Optimize", commands: ["topo.run", "topo.stop", "topo.drawing", "topo.stl"] }, { label: "Car", commands: ["sim.run", "edit.undo", "edit.redo"] }] }],
   regions: { left: ["topo-setup"], center: ["topo-view"], right: ["topo-results"], bottom: ["messages"] },
   sizes: { left: 330, right: 330, bottom: 120 },
 });

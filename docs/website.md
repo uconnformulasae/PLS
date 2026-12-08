@@ -165,7 +165,13 @@ space, 3 Optimize (live shape and convergence), 4 Machine-ready part (the machin
 the page goes there when the run ends), 5 Into the car; the load-case table and the model notes are cards below it.
 SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
-part's mass goes into the car. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
+part's mass goes into the car. **Drawing** (`assets/ws/topo/drawing.js`, also on the workspace's Topology tab and on
+each imported part in Build) makes the machinist's drawing in the team's SolidWorks layout: A4 sheets with the zone
+border and UConn title block (part, number, parent assembly, drawn by, material, rev, sheet), front / top / right views
+with hidden lines removed, a shaded isometric, hole callouts (⌀, fit tolerance, THRU, 2X), hole positions from datum
+hole A, boss radii, plate thickness with flatness / parallelism to datum A, section A-A, a hole or pickup table and
+notes (material, edges, the optimizer's mass and safety factor). Print / Save as PDF, SVG per sheet, and the plate
+profile as DXF (mm, holes as circles) for CAM or water-jet. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
 coarse grids, Chebyshev smoothing, W-cycle; a thin plate's thickness is not coarsened, the other two directions are); a Heaviside projection sharpened in steps makes the part solid / void, and
 its reported stress and stiffness are those of that 0/1 part. On a CAD body each pickup's boss is the body's own
 material around the pin, so bores and clevis gaps stay empty. A box around pickups that lie in one plane (a rocker,

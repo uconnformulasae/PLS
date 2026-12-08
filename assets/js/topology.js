@@ -95,6 +95,15 @@ function topoStl() {
   setStatus(`${name} written (${(mesh.index.length / 3).toLocaleString()} triangles, mm, car axes)`, "ok");
 }
 
+/* The machined part as an engineering drawing (assets/ws/topo/drawing.js): views, dimensions, title block, PDF / DXF. */
+async function topoDrawing() {
+  const r = TOPO.res; if (!r) return;
+  try {
+    const D = await (TOPO.drawP = TOPO.drawP || import(new URL("assets/ws/topo/drawing.js", document.baseURI).href));
+    D.openDrawing(D.fromTopology(r, TOPO.core.partMesh(r, TOPO.opt)), D.topologyMeta(r, S.car, TOPO.opt, TOPO.core.PARTS));
+  } catch (e) { setStatus("Drawing failed: " + (e.message || e), "err"); }
+}
+
 // ------------------------------------------------------------------ helpers of the cards below the studio
 const topoRow = (label, ctl, note, title) => el("label", { class: "ctl", title: title || note || "", style: "display:inline-flex;gap:6px;align-items:center;margin:0 14px 8px 0" }, label, ctl);
 const topoSel = (opts, v, on) => el("select", { onchange: (e) => on(e.target.value) }, Object.entries(opts).map(([k, l]) => el("option", { value: k, selected: String(k) === String(v) }, l)));
@@ -109,7 +118,7 @@ const TOPO_STEPS = [
   { name: "Part & loads", foot: "Forces from the lap: the envelope of acceleration, skidpad and autocross (plus a bump), carried through the corner's links to the part's pickups. Drag to turn, scroll to zoom." },
   { name: "Design space", foot: "The room the part may fill. Every pickup's boss is kept solid; held pickups (red) are fixed, loaded ones (orange) carry each case." },
   { name: "Optimize", foot: "SIMP on 8-node hexahedra in parallel Web Workers: material is removed where the load cases do not need it." },
-  { name: "Machine-ready part", foot: "The density field made into a part you can cut: one profile through the plate, smoothed, the bosses filleted on, the bores true circles. Export the STL (mm, car axes) into CAD and check it in FEA." },
+  { name: "Machine-ready part", foot: "The density field made into a part you can cut: one profile through the plate, smoothed, the bosses filleted on, the bores true circles. Drawing makes the machinist's drawing (views, hole callouts, section A-A, title block; PDF and a DXF profile); Export STL takes it into CAD. Check it in FEA." },
   { name: "Into the car", foot: "The new part's mass goes into the car's mass; run the simulation for what it does to the events." },
 ];
 const TOPO_COL = { support: "#ff6b6b", load: "#ee6921", boss: "#93a4c6", off: "#4a5a80", space: "#7fb0ff", part: "#dfe6f3", arrow: "#2dd4bf" };
@@ -268,7 +277,8 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
       stuKv("Material", r.mat.name), r.meta.slab ? stuKv("Plate", `${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm`) : null, stuKv("On the car", `${r.part.count || 2}`),
       el("h4", {}, "Show"), el("div", { class: "stu-subs" }, el("button", { class: o.colour !== "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "density"; TOPO.save(); topoDrawShape(); render(); } }, "The part"), el("button", { class: o.colour === "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "stress"; TOPO.save(); render(); } }, "Stress")),
       !(r.meta.slab && r.meta.extrude) ? el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.smooth, onchange: (e) => { TOPO.opt.smooth = e.target.checked; TOPO.save(); topoDrawShape(); } }), "Smooth the surface") : null,
-      el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoStl, title: "Binary STL, mm, car axes" }, "Export STL")),
+      el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoDrawing, title: "The machined part as a dimensioned drawing: print / save as PDF, SVG, DXF profile" }, "Drawing"),
+        el("button", { class: "btn small ghost-light", onclick: topoStl, title: "Binary STL, mm, car axes" }, "Export STL")),
       el("p", { class: "stu-note" }, "Linear, static, isotropic: no fatigue or buckling. Check the CAD part in FEA before it is cut."));
   } else if (step === 4 && r) {
     if (r.part.name === "custom part") kids.push(el("p", { class: "stu-note" }, "A custom part is not one of the car's parts: add its mass change under Chassis & Frame."));
