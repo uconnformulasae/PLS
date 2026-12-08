@@ -18,21 +18,32 @@
 # =====================================================================
 name: CT17EV_powertrain
 
-confirmed: []
+confirmed: [
+  motor.name
+  motor.peak_torque, 
+  motor.continuous_torque, 
+  motor.peak_power, 
+  motor.max_rpm, 
+  motor.corner_rpm, 
+  motor.rated_voltage, 
+  motor.kt,
+  motor.phase_resistance,
+  inverter.name
+]
 
 motor:
-  name: PLACEHOLDER axial-flux PMSM
-  peak_torque: 230                  # N m at the shaft (short-time rating)
-  continuous_torque: 120            # N m (thermal check only: rms torque over the endurance)
-  peak_power: 100 kW                # mechanical; the 80 kW accumulator limit usually binds first
-  max_rpm: 6500                     # mechanical / inverter speed limit
-  corner_rpm: 4500                  # speed up to which peak torque is available AT rated_voltage
-  rated_voltage: 520                # V dc for corner_rpm; the corner speed scales with pack voltage (sag, SOC)
-  kt: 0.60                          # N m per A rms phase current (torque constant)
-  phase_resistance: 12 mOhm         # per phase at 20 degC -> copper loss 3 I^2 R
+  name: Emrax 228 Medium Voltage
+  peak_torque: 230                  # N m at the shaft (short-time rating) (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
+  continuous_torque: 120            # N m (thermal check only: rms torque over the endurance) (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
+  peak_power: 109 kW                # mechanical; the 80 kW accumulator limit usually binds first (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
+  max_rpm: 6500                     # mechanical / inverter speed limit (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf) NOTE: inverter tune ramps torque to 0 above 6000RPM
+  corner_rpm: 5500                  # speed up to which peak torque is available AT rated_voltage (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
+  rated_voltage: 500                # V dc for corner_rpm; the corner speed scales with pack voltage (sag, SOC) (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
+  kt: 0.75                          # N m per A rms phase current (torque constant) (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
+  phase_resistance: 7 mOhm          # per phase at 20 degC -> copper loss 3 I^2 R (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
   iron_loss_1: 1.2                  # W per rad/s  (hysteresis + bearing friction)
   iron_loss_2: 0.0035               # W per (rad/s)^2 (eddy currents + windage)
-  rotor_inertia: 0.042              # kg m^2
+  rotor_inertia: 0.0383             # kg m^2 (source: https://emrax.com/wp-content/uploads/2020/03/emrax_228_technical_data_table_graphs_5.4.pdf)
   torque_curve_file: null           # optional .csv (rpm, torque_Nm) of the peak-torque envelope; replaces peak_torque/corner_rpm
   # lumped winding temperature (copper + iron loss -> thermal mass -> coolant)
   thermal_mass: 6000                # J/K
@@ -43,8 +54,8 @@ motor:
   derate_end_temp: 130              # ... and reaches zero torque
 
 inverter:
-  name: PLACEHOLDER
-  max_phase_current: 400            # A rms -> torque limit kt * I
+  name: Cascadia CM200 DX
+  max_phase_current: 400            # A rms -> torque limit kt * I NOTE: this is inverter tune dependent (different for endurance and autox) and the tune specifies A peak not A RMS
   max_dc_current: 250               # A dc
   min_dc_voltage: 300               # V dc under-voltage limit
   loss_const: 150                   # W switching + control, whenever enabled
