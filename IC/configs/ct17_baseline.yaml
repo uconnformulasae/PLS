@@ -87,6 +87,9 @@ front:
   arb_torsion_length: 19.96 in      # B43
   arb_od: 12.7 mm                   # B43
   arb_id: 11.278 mm                 # B43
+  arb_wall: 0.028 in                # (OD - ID)/2: 1/2 x 0.028 tube; wins over arb_id (optimiser varies OD x wall)
+  arb_blade_width: null             # MISSING - with thickness, adds blade bending in series with the tube
+  arb_blade_thickness: null         # MISSING (null = blades treated as rigid)
   arb_motion_ratio: null            # MISSING (blade-tip travel per wheel travel)
   arb_roll_stiffness: null          # or give the ARB roll stiffness directly
   static_camber_deg: -1.25 deg      # N, B67
@@ -129,6 +132,9 @@ rear:
   arb_torsion_length: 18.46 in      # B43
   arb_od: 12.7 mm
   arb_id: 11.278 mm
+  arb_wall: 0.028 in                # (OD - ID)/2: 1/2 x 0.028 tube; wins over arb_id (optimiser varies OD x wall)
+  arb_blade_width: null             # MISSING - with thickness, adds blade bending in series with the tube
+  arb_blade_thickness: null         # MISSING (null = blades treated as rigid)
   arb_motion_ratio: null            # MISSING
   static_camber_deg: -1.25 deg      # N, B67
   roll_center_height: 2.3 in        # N (confirmed)

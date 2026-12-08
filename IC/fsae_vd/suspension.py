@@ -46,11 +46,13 @@ def series(k1, k2):
 
 
 def arb_tip_stiffness(ax: Axle):
-    """Blade-tip stiffness k = G J / (L_torsion L_blade^2) [N/m] (reproduces B43-45)."""
-    if None in (ax.arb_blade_length, ax.arb_torsion_length, ax.arb_od, ax.arb_id):
+    """Blade-tip stiffness k = k_bar / L_blade^2 [N/m], with k_bar the tube (G J / L_torsion, J from the tube cross
+    section) in series with both blades' bending (arb.bar_rate; rigid blades reproduce B43-45)."""
+    from . import arb
+    if None in (ax.arb_blade_length, ax.arb_torsion_length, ax.arb_od):
         return None
-    J = np.pi * (ax.arb_od ** 4 - ax.arb_id ** 4) / 32
-    return ax.arb_G * J / (ax.arb_torsion_length * ax.arb_blade_length ** 2)
+    k = arb.bar_rate(ax, ax.arb_blade_length)
+    return None if k is None else k / ax.arb_blade_length ** 2
 
 
 def arb_roll_stiffness(ax: Axle, track: float):
@@ -61,6 +63,8 @@ def arb_roll_stiffness(ax: Axle, track: float):
     stiffness is k_tip*MR_arb^2*t^2."""
     if ax.arb_roll_stiffness is not None:
         return np.degrees(1) * ax.arb_roll_stiffness   # given in N*m/deg
+    if ax.arb_blade_length == 0:
+        return 0.0                                     # disconnected
     k = arb_tip_stiffness(ax)
     if k is None or ax.arb_motion_ratio is None:
         return None

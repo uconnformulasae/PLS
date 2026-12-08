@@ -119,7 +119,19 @@ class Axle:
     arb_torsion_length: Optional[float] = F(None, "ARB torsion length", "B43", "m")
     arb_od: Optional[float] = F(None, "ARB tube OD", "B43", "m")
     arb_id: Optional[float] = F(None, "ARB tube ID", "B43", "m")
+    arb_wall: Optional[float] = F(None, "ARB tube wall thickness (when set, wins over arb_id: ID = OD - 2 wall; "
+                                         "OD/2 = solid bar)", "B43 derived", "m")
     arb_G: float = F(80e9, "ARB shear modulus", "B43 (reproduces k_arb)", "Pa")
+    arb_E: float = F(200e9, "ARB Young's modulus (steel)", "", "Pa")
+    arb_density: float = F(7850.0, "ARB tube/blade density (steel)", "", "kg/m^3")
+    arb_yield_strength: Optional[float] = F(460e6, "ARB tube tensile yield (shear yield = this/sqrt 3)",
+                                            "ASSUMED (4130 normalized)", "Pa")
+    arb_blade_width: Optional[float] = F(None, "ARB blade width (flat blade, not resisting the bend); null = blade "
+                                               "treated as rigid", "MISSING", "m")
+    arb_blade_thickness: Optional[float] = F(None, "ARB blade thickness in the drop-link load direction", "MISSING", "m")
+    arb_blade_E: Optional[float] = F(None, "blade Young's modulus (null = arb_E)", "", "Pa")
+    arb_blade_yield_strength: Optional[float] = F(None, "blade tensile yield (null = arb_yield_strength)", "", "Pa")
+    arb_design_roll_deg: float = F(2.0, "body roll at which ARB stress / safety factor is checked", "ASSUMED", "deg")
     arb_motion_ratio: Optional[float] = F(None, "ARB blade-tip travel per wheel travel", "MISSING", "-")
     arb_roll_stiffness: Optional[float] = F(None, "override: ARB roll stiffness at the wheels", "", "N*m/deg")
     static_camber_deg: Optional[float] = F(None, "static camber (negative = top in)", "N, B67", "deg")

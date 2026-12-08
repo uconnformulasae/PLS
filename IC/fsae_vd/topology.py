@@ -54,6 +54,18 @@ MATERIALS = {   # E [Pa], nu, density [kg/m^3], yield [Pa]
     "al6061-t6": {"E": 68.9e9, "nu": 0.33, "rho": 2700.0, "yield": 276e6, "name": "Aluminium 6061-T6"},
     "steel4130": {"E": 205e9, "nu": 0.29, "rho": 7850.0, "yield": 435e6, "name": "Steel 4130 (normalised)"},
     "ti6al4v": {"E": 113.8e9, "nu": 0.34, "rho": 4430.0, "yield": 880e6, "name": "Titanium Ti-6Al-4V"},
+    # Carbon fibre / epoxy laminates, as the voxel optimiser can use them: a quasi-isotropic layup (equal plies at 0, 45,
+    # 90 and -45 degrees, or a fabric laid at 0 and 45) is close to isotropic in its plane, so E is its in-plane modulus
+    # and "yield" a design allowable (the laminate's compressive / first-ply strength, below its tensile strength).
+    # Typical room-temperature values for 55-60 % fibre volume: put in your supplier's datasheet before you build.
+    # Through the thickness a laminate is far weaker than this, so these suit plate parts (Machined from plate:
+    # cut from CF sheet) whose loads lie in the plate.
+    "cf-twill-qi": {"E": 47e9, "nu": 0.30, "rho": 1550.0, "yield": 380e6, "name": "Carbon 2x2 twill 3K T300, quasi-isotropic"},
+    "cf-plain-qi": {"E": 45e9, "nu": 0.30, "rho": 1550.0, "yield": 360e6, "name": "Carbon plain weave 3K T300, quasi-isotropic"},
+    "cf-satin-qi": {"E": 49e9, "nu": 0.30, "rho": 1560.0, "yield": 400e6, "name": "Carbon 5-harness satin T300, quasi-isotropic"},
+    "cf-ud-t700-qi": {"E": 52e9, "nu": 0.31, "rho": 1570.0, "yield": 450e6, "name": "Carbon UD prepreg T700 [0/45/90/-45]s"},
+    "cf-ud-m40j-qi": {"E": 78e9, "nu": 0.31, "rho": 1600.0, "yield": 340e6, "name": "Carbon high-modulus UD M40J, quasi-isotropic"},
+    "cf-forged": {"E": 40e9, "nu": 0.32, "rho": 1500.0, "yield": 220e6, "name": "Forged carbon (chopped prepreg, compression moulded)"},
 }
 
 PARTS = ("rocker", "upright_front", "upright_side")
@@ -543,7 +555,8 @@ wishbone: its force goes on the wishbone at the rod mount and comes off the ball
 LINKS = (("lower fore", "UPRI_LowPnt", "CHAS_LowFor"), ("lower aft", "UPRI_LowPnt", "CHAS_LowAft"),
          ("upper fore", "UPRI_UppPnt", "CHAS_UppFor"), ("upper aft", "UPRI_UppPnt", "CHAS_UppAft"),
          ("toe link", "UPRI_TiePnt", "CHAS_TiePnt"), ("rod", "NSMA_PPAttPnt", "ROCK_RodPnt"))
-PARTS3D = ("rocker", "upright", "lower_wishbone", "upper_wishbone")
+PARTS3D = ("rocker", "upright", "lower_wishbone", "upper_wishbone", "caliper_bracket", "front_wing_mount", "rear_wing_mount", "brake_pedal",
+           "tab_chas_lowfor", "tab_chas_lowaft", "tab_chas_uppfor", "tab_chas_uppaft", "tab_chas_tiepnt", "tab_chas_rocpiv", "tab_chas_attpnt")
 
 
 def link_forces(c, F, at_hub=False, m_us=0.0):
@@ -574,8 +587,12 @@ def _frame(origin, u, w):
     return {"origin": origin, "axes": np.array([u, np.cross(w, u), w])}
 
 
-def parts3d(cfg, cases, axle="front"):
-    """{part: {"name", "count", "sprung", "frame", "pickups", "cases", "notes"}} for the axle's left corner.
+def parts3d(cfg, cases, axle="front", res=None, bump_factor=2.5):
+    """{part: {"name", "count", "sprung", "frame", "pickups", "cases", "notes", "design"}} for the axle's left corner.
+
+    design: the optimiser's starting point for the part (plate thickness [mm], volume fraction, material key) - a
+    welded tab is thin steel, a swan neck a thin plate in a large space, a rocker a thick one.
+    res (the lap's results) adds the wings' swan necks; without it the parts that need only the corner are made.
 
     pickups: [{"name", "p" (3,) m car axes, "hole", "boss" m, "role": "support" | "load" | "boss"}]
     cases:   [{"name", "loads": {pickup: {"F": (3,) N, "M": (3,) N m}}}] in the order of ``cases``."""
@@ -651,4 +668,231 @@ def parts3d(cfg, cases, axle="front"):
                                    "notes": ["the two chassis pivots are held"] + (["the push / pull rod is bolted to this wishbone"] if carries else [])}
     for p in out.values():
         p["notes"].append("links solved at static ride height for each load case (six two-force members)")
+    out["rocker"]["design"] = {"plate_mm": 12.7, "volfrac": 0.25}
+    out["upright"]["design"] = {"volfrac": 0.25}
+    for k in ("lower_wishbone", "upper_wishbone"):
+        out[k]["design"] = {"plate_mm": 9.5, "volfrac": 0.2}
+    out.update(_frame_brackets(c, solved, rc, axle))
+    out.update(_caliper_bracket(cfg, c, solved, axle))
+    wing = "front_wing" if axle == "front" else "rear_wing"
+    if res is not None:
+        try:
+            out.update(_wing_mount(cfg, res, wing, bump_factor))
+        except Exception as e:  # noqa: BLE001 - a car without that wing (or without aero) has no wing mount
+            pass
+    if axle == "front":
+        out.update(_brake_pedal(cfg))
     return out
+
+
+# --------------------------------------------------------------------------- more parts: brackets, mounts, the pedal
+# Positions the hard-point file does not hold (the wing mounts, the caliper's place on the rotor, the pedal box) are
+# ASSUMED below: change them here, or move the pickups in the workspace's Topology tab.
+WING_MOUNT = {   # ASSUMED: swan necks, one each side, bolted to the main element's upper surface and to the frame
+    # frame_dz: +1 the neck hangs from frame nodes above the bolts (front bulkhead), -1 stands on nodes below (rear
+    # frame); clear: how far past the bolts' height a frame node must be [m] (the front bulkhead's foot is level with
+    # the wing, so its lower corner counts); ahead: keep the bolts ahead of the frame mounts (a wing in front of the nose)
+    "front_wing": {"chord": None, "bolt_pitch": 0.5, "above": 0.03, "frame_dz": +1, "clear": -0.06, "ahead": True},
+    "rear_wing": {"chord": 0.30, "bolt_pitch": 0.5, "above": 0.03, "frame_dz": -1, "clear": 0.04, "ahead": False},
+}
+CALIPER = {"angle_deg": 180.0, "bolt_out": 0.025, "bolt_half": 0.040, "upright_r": 0.058, "upright_deg": 40.0, "inboard": 0.030}   # ASSUMED
+PEDAL = {"x": 0.42, "y": 0.06, "z": 0.10, "length": 0.21, "lean_deg": 20.0, "ratio": 4.5, "force": 2000.0}   # ASSUMED geometry; 2000 N: FSAE brake pedal rule
+FRAME_TUBES = None
+
+
+def _frame_tubes():
+    """The space frame's tubes as (A, B) arrays of their ends, car axes [m] (data/frame/ct17_spaceframe_tubes.csv,
+    from the CAD: x across, y up, z forward there). None when the table is not there."""
+    global FRAME_TUBES
+    if FRAME_TUBES is None:
+        import csv
+        from pathlib import Path
+        f = Path(__file__).resolve().parents[1] / "data" / "frame" / "ct17_spaceframe_tubes.csv"
+        if not f.exists():
+            FRAME_TUBES = False
+        else:
+            rows = [r for r in csv.reader(open(f)) if r and not r[0].startswith("#")][1:]
+            A = np.array([[float(v) for v in r[0:3]] for r in rows]); B = np.array([[float(v) for v in r[3:6]] for r in rows])
+            cv = lambda P: np.c_[P[:, 2], P[:, 0], P[:, 1]]
+            FRAME_TUBES = (cv(A), cv(B))
+    return FRAME_TUBES or None
+
+
+def _pk(name, p, role, hole=0.005, boss=0.010):
+    return {"name": name, "p": np.asarray(p, float), "hole": hole, "boss": boss, "role": role}
+
+
+def _frame_brackets(c, solved, rocker_cases, axle):
+    """A welded tab for each chassis pickup: the bolt (loaded with what the link puts on the chassis) and two weld
+    spots on the nearest frame tube (held). The tab lies in the plane of the tube and the bolt."""
+    tubes = _frame_tubes()
+    if tubes is None:
+        return {}
+    A, B = tubes
+    P = c.P
+    out = {}
+    spec = [("lower front", "CHAS_LowFor", 0), ("lower rear", "CHAS_LowAft", 1), ("upper front", "CHAS_UppFor", 2),
+            ("upper rear", "CHAS_UppAft", 3), ("toe link", "CHAS_TiePnt", 4)]
+    loads = {key: [] for _, key, _ in spec}
+    for lc, F, at_hub, T, E in solved:
+        for _, key, k in spec:
+            loads[key].append(-T[k] * E[k])                  # tension pulls the chassis pickup toward the wheel
+    # the rocker pivot carries the rod and the coil-over; the coil-over's frame end the coil-over's force
+    loads["CHAS_RocPiv"] = [rc["loads"]["rod"]["F"] + rc["loads"]["coil-over"]["F"] for rc in rocker_cases]
+    loads["CHAS_AttPnt"] = [-rc["loads"]["coil-over"]["F"] for rc in rocker_cases]
+    spec += [("rocker pivot", "CHAS_RocPiv", None), ("coil-over", "CHAS_AttPnt", None)]
+    for label, key, _ in spec:
+        if key not in P:
+            continue
+        p = np.asarray(P[key], float)
+        d = B - A
+        t = np.clip(((p - A) * d).sum(1) / (d * d).sum(1), 0, 1)
+        foot = A + t[:, None] * d
+        dist = np.linalg.norm(foot - p, axis=1)
+        i = int(dist.argmin())
+        if dist[i] < 0.008:
+            continue                                         # on the tube: no tab to design
+        e = d[i] / np.linalg.norm(d[i])
+        half = max(0.02, 0.8 * dist[i])
+        L = np.linalg.norm(d[i])
+        s0 = float(np.clip(t[i] * L - half, 0, L)); s1 = float(np.clip(t[i] * L + half, 0, L))
+        w1, w2 = A[i] + e * s0, A[i] + e * s1
+        n = np.cross(e, p - foot[i])
+        boss = 0.011 if key == "CHAS_RocPiv" else 0.010
+        hole = 0.0064 if key == "CHAS_RocPiv" else 0.005
+        picks = [_pk("bolt", p, "load", hole, boss), _pk("weld A", w1, "support", 0.0, 0.006), _pk("weld B", w2, "support", 0.0, 0.006)]
+        # one plate of a double-shear clevis: half the pickup's force (two plates a pickup, two corners an axle)
+        cases = [{"name": lc["name"], "loads": {"bolt": {"F": 0.5 * np.asarray(f, float), "M": np.zeros(3)}}, "info": {"bolt_N": float(np.linalg.norm(f)), "plate_N": 0.5 * float(np.linalg.norm(f))}}
+                 for (lc, *_), f in zip(solved, loads[key])]
+        out["tab_" + key.lower()] = {"name": f"frame tab: {label} ({axle})", "count": 4, "sprung": True, "group": "frame tabs",
+                                    "design": {"plate_mm": 4.8, "volfrac": 0.5, "material": "steel4130"},
+                                    "frame": _frame(foot[i], p - foot[i], n), "pickups": picks, "cases": cases,
+                                    "notes": [f"welded to the nearest frame tube ({dist[i] * 1e3:.0f} mm from the pickup); the two weld spots are held",
+                                              "one plate of a double-shear clevis (two a pickup), in the plane of the tube and the bolt: half the pickup's force"]}
+    return out
+
+
+def _caliper_bracket(cfg, c, solved, axle):
+    """The brake caliper's bracket on the upright: the caliper's two bolts take the brake force (the rotor's torque
+    over the effective radius), the bracket's two bolts to the upright are held. Braking cases only."""
+    br = cfg.brakes
+    r_eff = (br.rotor_radius_front if axle == "front" else br.rotor_radius_rear) or br.rotor_radius_front
+    if not r_eff:
+        return {}
+    wc = np.asarray(c.wc0, float)
+    R = float(wc[2])                                         # wheel centre height ~ loaded radius
+    th = np.radians(CALIPER["angle_deg"])                    # 180: behind the axle, at its height
+    rad = np.array([np.cos(th), 0.0, np.sin(th)])
+    tan = np.cross([0.0, 1.0, 0.0], rad)                     # the rotor's direction of travel there (forward rolling)
+    y = wc[1] - CALIPER["inboard"]
+    base = wc.copy(); base[1] = y
+    pad = base + r_eff * rad
+    cb = base + (r_eff + CALIPER["bolt_out"]) * rad
+    c1, c2 = cb + CALIPER["bolt_half"] * tan, cb - CALIPER["bolt_half"] * tan
+    ups = []
+    for sgn in (1, -1):
+        a = th + sgn * np.radians(CALIPER["upright_deg"])
+        ups.append(base + CALIPER["upright_r"] * np.array([np.cos(a), 0.0, np.sin(a)]))
+    picks = [_pk("caliper bolt 1", c1, "load", 0.008, 0.012), _pk("caliper bolt 2", c2, "load", 0.008, 0.012),
+             _pk("upright bolt 1", ups[0], "support", 0.008, 0.012), _pk("upright bolt 2", ups[1], "support", 0.008, 0.012)]
+    cases = []
+    for lc, F, *_ in solved:
+        if F[0] >= 0:
+            continue
+        Ft = -F[0] * R / r_eff                               # brake torque / effective radius
+        Fv = Ft * tan                                        # the rotor drags the caliper along with it
+        M = np.cross(pad - 0.5 * (c1 + c2), Fv) / 2
+        cases.append({"name": lc["name"], "loads": {"caliper bolt 1": {"F": Fv / 2, "M": M}, "caliper bolt 2": {"F": Fv / 2, "M": M}},
+                      "info": {"brake_N": float(Ft)}})
+    if not cases:
+        return {}
+    notes = [f"caliper on the rotor's {r_eff * 1e3:.1f} mm effective radius, behind the axle; the bracket's place and bolt pattern are ASSUMED (topology.CALIPER)"]
+    if axle == "rear" and not br.rotor_radius_rear:
+        notes.append("the rear rotor's radius is MISSING: the front rotor's is used")
+    return {"caliper_bracket": {"name": f"caliper bracket ({axle})", "count": 2, "sprung": False, "group": "brakes", "design": {"plate_mm": 8.0, "volfrac": 0.3},
+                                "frame": _frame(base, c1 - base, np.array([0.0, 1.0, 0.0])), "pickups": picks, "cases": cases, "notes": notes}}
+
+
+def _wing_mount(cfg, res, wing, bump_factor=2.5):
+    """A swan neck for the wing: two bolts on the main element's upper surface (loaded with half the wing's downforce,
+    drag and inertia) and two to the frame (held). The neck lies in a side-view plane through the frame mounts."""
+    tubes = _frame_tubes()
+    veh = res.vehicle
+    comp = next(k for k in veh.aero_model.comps if k.name == wing)
+    if tubes is None or not comp.mass and not comp.ClA:
+        return {}
+    G = WING_MOUNT[wing]
+    A, B = tubes
+    nodes = np.unique(np.round(np.r_[A, B], 4), axis=0)
+    xw, zw = float(comp.x), float(comp.z)
+    chord = G["chord"] or comp.chord or 0.3
+    # the bolts on top of the main element: a wing in ground effect from its lowest edge up, else above its drag line
+    zb = (comp.ground_clearance + G["above"] + 0.03) if wing == "front_wing" and comp.ground_clearance else zw + G["above"]
+    # frame mounts: the two left frame nodes nearest the wing within 0.3 m fore-aft, on the side the neck comes from
+    # (above the bolts for a hanging front wing, below them for the rear wing), 120 mm apart or more
+    cand = nodes[(nodes[:, 1] > 0.05) & (np.abs(nodes[:, 0] - xw) < 0.3) & ((nodes[:, 2] - zb) * G["frame_dz"] > G["clear"])]
+    if len(cand) < 2:
+        return {}
+    dw = np.hypot(cand[:, 0] - xw, cand[:, 2] - zw)
+    order = np.argsort(dw)
+    f1 = cand[order[0]]
+    f2 = next((cand[j] for j in order[1:] if np.hypot(*(cand[j][[0, 2]] - f1[[0, 2]])) > 0.12), None)
+    if f2 is None:
+        return {}
+    yn = 0.5 * (f1[1] + f2[1])
+    f1, f2 = np.array([f1[0], yn, f1[2]]), np.array([f2[0], yn, f2[2]])
+    xb = max(xw, max(f1[0], f2[0]) + G["bolt_pitch"] * chord / 2 + 0.02) if G["ahead"] else xw
+    b1 = np.array([xb + G["bolt_pitch"] * chord / 2, yn, zb]); b2 = np.array([xb - G["bolt_pitch"] * chord / 2, yn, zb])
+    cop = np.array([xw, yn, zw])
+    # load cases: the wing at the lap's top speed, and with the hardest braking, cornering and a bump on top
+    vmax, axmin, aymax = 0.0, 0.0, 0.0
+    for ev, lr in res.laps.items():
+        if lr is None or not hasattr(lr, "v"):
+            continue
+        vmax = max(vmax, float(np.max(lr.v))); axmin = min(axmin, float(np.min(lr.ax))); aymax = max(aymax, float(np.max(np.abs(lr.ay))))
+    ev = veh.aero_model.evaluate(vmax, detail=True)["comps"][wing]
+    Fd, D = float(ev["F"]), float(ev["D"])
+    m = float(comp.mass or 0.0)
+    g = G0
+    cases = []
+    def case(name, why, Fcar):
+        Fn = np.asarray(Fcar, float) / 2                    # two necks
+        M = np.cross(cop - 0.5 * (b1 + b2), Fn) / 2
+        cases.append({"name": name, "why": why, "loads": {"wing bolt front": {"F": Fn / 2, "M": M}, "wing bolt rear": {"F": Fn / 2, "M": M}},
+                      "info": {"downforce_N": float(Fd), "drag_N": float(D), "speed_kmh": float(vmax * 3.6)}})
+    case("top speed", f"downforce {Fd:.0f} N and drag {D:.0f} N at {vmax * 3.6:.0f} km/h, the lap's top speed", [-D, 0, -Fd - m * g])
+    case("bump at top speed", f"plus the wing's {m:.1f} kg at {bump_factor:g} g", [-D, 0, -Fd - m * g * (1 + bump_factor)])
+    case("hardest braking", f"plus the wing's mass at {-axmin / g:.2f} g of braking", [-D + m * -axmin, 0, -Fd - m * g])
+    case("hardest cornering", f"plus the wing's mass at {aymax / g:.2f} g sideways", [-D, m * aymax, -Fd - m * g])
+    if wing == "front_wing":
+        from .aero import BINDER
+        lbf = 4.4482216
+        case("design load (aero binder)", "150 lbf down and 50 lbf drag: the team's front wing mount design load (aero binder p. 29-30)",
+             [-BINDER["front_wing_design_drag_lbf"] * lbf, 0, -BINDER["front_wing_design_downforce_lbf"] * lbf - m * g])
+    picks = [_pk("wing bolt front", b1, "load", 0.005, 0.014), _pk("wing bolt rear", b2, "load", 0.005, 0.014),
+             _pk("frame mount 1", f1, "support", 0.0064, 0.012), _pk("frame mount 2", f2, "support", 0.0064, 0.012)]
+    label = "front" if wing == "front_wing" else "rear"
+    return {f"{label}_wing_mount": {"name": f"{label} wing swan neck", "count": 2, "sprung": True, "group": "aero", "design": {"plate_mm": 6.35, "volfrac": 0.12},
+                                     "frame": _frame(f1, 0.5 * (b1 + b2) - f1, np.array([0.0, 1.0, 0.0])), "pickups": picks, "cases": cases,
+                                     "notes": [f"one of two necks, {yn * 1e3:.0f} mm off the centre line; each carries half the wing",
+                                               "bolt positions on the main element and the frame nodes it bolts to are ASSUMED (topology.WING_MOUNT): move them to your design"]}}
+
+
+def _brake_pedal(cfg):
+    """The brake pedal: the driver's foot (2000 N, the FSAE brake-pedal rule) on the pad, the pivot and the master
+    cylinder's clevis (at the pedal ratio) held. A side-view plate."""
+    P = PEDAL
+    ratio = cfg.brakes.pedal_ratio or P["ratio"]
+    piv = np.array([P["x"], P["y"], P["z"]])
+    lean = np.radians(P["lean_deg"])
+    up = np.array([-np.sin(lean), 0.0, np.cos(lean)])         # along the pedal, leaning back toward the driver
+    push = np.array([np.cos(lean), 0.0, np.sin(lean)])        # the foot pushes square to it
+    pad = piv + P["length"] * up
+    mc = piv + P["length"] / ratio * up
+    picks = [_pk("pivot", piv, "support", 0.008, 0.014), _pk("master cylinder", mc, "support", 0.006, 0.011), _pk("pedal pad", pad, "load", 0.0, 0.018)]
+    # in the pedal's plane: a profiled plate cannot take the foot pushing sideways (a real pedal is boxed or braced for that)
+    cases = [{"name": "2000 N on the pedal", "why": "FSAE rules: the brake pedal and its mounting must take 2000 N", "loads": {"pedal pad": {"F": P["force"] * push, "M": np.zeros(3)}}, "info": {}},
+             {"name": "2000 N, 20 deg up the pedal", "why": "the foot pushing up the pad as well as into it", "loads": {"pedal pad": {"F": P["force"] * (np.cos(np.radians(20)) * push + np.sin(np.radians(20)) * up), "M": np.zeros(3)}}, "info": {}}]
+    return {"brake_pedal": {"name": "brake pedal", "count": 1, "sprung": True, "group": "controls", "design": {"plate_mm": 9.5, "volfrac": 0.3},
+                            "frame": _frame(piv, pad - piv, np.array([0.0, 1.0, 0.0])), "pickups": picks, "cases": cases,
+                            "notes": [f"pedal ratio {ratio:g}{'' if cfg.brakes.pedal_ratio else ' (ASSUMED: brakes.pedal_ratio is MISSING)'}; the pedal box geometry is ASSUMED (topology.PEDAL)"]}}

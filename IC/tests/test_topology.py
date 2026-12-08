@@ -82,6 +82,39 @@ def test_rocker_moment_balance(ic):
         assert lc["info"]["coil_N"] > 0
 
 
+def test_parts3d_brackets_mounts_pedal(ic):
+    car, res = ic
+    cases = T.load_cases(T.corner_loads(res, "rear"))
+    parts = T.parts3d(car, cases, "rear", res=res)
+    assert {"rear_wing_mount", "tab_chas_rocpiv", "tab_chas_attpnt"} <= set(parts)
+    assert ("caliper_bracket" in parts) == any(c["Fx"] < 0 for c in cases)    # braking cases only
+    # each plate of the rocker pivot's double-shear tab carries half what the rod and the coil-over put on the rocker
+    rk, tab = parts["rocker"], parts["tab_chas_rocpiv"]
+    for a, b in zip(rk["cases"], tab["cases"]):
+        assert np.allclose(b["loads"]["bolt"]["F"], 0.5 * (a["loads"]["rod"]["F"] + a["loads"]["coil-over"]["F"]))
+    # each swan neck takes half the wing's downforce plus weight at top speed
+    neck = parts["rear_wing_mount"]
+    top = neck["cases"][0]
+    Fz = sum(l["F"][2] for l in top["loads"].values())
+    m = next(c for c in res.vehicle.aero_model.comps if c.name == "rear_wing").mass
+    assert Fz == pytest.approx(-(top["info"]["downforce_N"] + m * 9.80665) / 2, rel=1e-6)
+    # every part's pickups lie in one plane (a plate) except the upright's
+    for k, p in parts.items():
+        if k == "upright":
+            continue
+        w = np.asarray(p["frame"]["axes"])[2]
+        d = [float((q["p"] - p["frame"]["origin"]) @ w) for q in p["pickups"]]
+        assert max(d) - min(d) < 1e-6 or k in ("lower_wishbone", "upper_wishbone", "rocker"), k
+    front = T.parts3d(car, T.load_cases(T.corner_loads(res, "front")), "front", res=res)
+    assert np.linalg.norm(front["brake_pedal"]["cases"][0]["loads"]["pedal pad"]["F"]) == pytest.approx(2000.0)
+
+
+def test_composite_materials():
+    for k, m in T.MATERIALS.items():
+        if k.startswith("cf-"):
+            assert 1400 < m["rho"] < 1700 and 30e9 < m["E"] < 120e9 and m["yield"] > 0
+
+
 def test_swap_part(ic):
     car, _ = ic
     cfg = car

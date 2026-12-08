@@ -82,6 +82,13 @@ MATERIALS = {
     "Ti-6Al-4V": {"E": 113.8e9, "density": 4430.0, "yield": 880e6, "note": "grade 5, annealed"},
     "carbon tube (placeholder)": {"E": 100e9, "density": 1600.0, "yield": 600e6,
                                   "note": "ASSUMED: replace with the supplier's axial modulus and strength"},
+    # Carbon fibre / epoxy tubes for links (axial load): axial modulus and a design allowable (compressive strength,
+    # the weaker side). Typical values for 55-60 % fibre volume - put in your supplier's datasheet.
+    "CF tube, 2x2 twill roll-wrapped": {"E": 55e9, "density": 1550.0, "yield": 420e6, "note": "0/90 fabric, typical"},
+    "CF tube, plain weave roll-wrapped": {"E": 52e9, "density": 1550.0, "yield": 400e6, "note": "0/90 fabric, typical"},
+    "CF tube, twill + UD T700": {"E": 85e9, "density": 1560.0, "yield": 600e6, "note": "UD core, twill skins, typical"},
+    "CF tube, pultruded UD T700": {"E": 125e9, "density": 1580.0, "yield": 800e6, "note": "all fibre along the tube, typical"},
+    "CF tube, high-modulus UD M40J": {"E": 170e9, "density": 1620.0, "yield": 550e6, "note": "stiff, lower compressive strength"},
 }
 # A-arm and tie-rod tube sizes are not recorded anywhere in the car config: these are placeholders so
 # the mass and stress sums run. Only a CHANGE from them moves the car's mass, so the baseline lap is

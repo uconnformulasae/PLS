@@ -73,6 +73,23 @@ def stability_limit(cfg: CarConfig, base: dict):
     return max(lims) if lims else None
 
 
+def arb_penalty(veh, min_sf=1.5, penalty=50.0):
+    """Penalty for ARB cross sections that cannot be built or would yield at the design roll angle."""
+    pen = 0.0
+    for A in (veh.Af, veh.Ar):
+        ax = A.ax
+        if ax.arb_od is None or ax.arb_roll_stiffness is not None or not (ax.arb_blade_length or A.blade_len_file):
+            continue
+        r = A.arb_report()
+        if not r.get("section_ok", True):
+            pen += 10 * penalty
+            continue
+        sf = r.get("sf_min")
+        if min_sf and sf is not None and sf < min_sf:
+            pen += penalty * (min_sf - sf) / min_sf
+    return pen
+
+
 def _apply(cfg, params, x):
     c = cfg.copy()
     for p, xi in zip(params, x):
@@ -105,13 +122,18 @@ def sensitivity(cfg: CarConfig, params: list[Param], tracks=None, events=None):
 
 def optimise(cfg: CarConfig, params: list[Param], tracks=None, events=None, maxiter=25, popsize=8,
              seed=0, min_clearance=0.005, penalty=50.0, workers=1, freq_bounds=(None, None),
-             penalise_wheel_lift=False):
+             penalise_wheel_lift=False, min_arb_sf=1.5):
     """Global search (differential evolution) over the chosen parameters.
 
     Discrete parameters use integer indices (scipy 'integrality'). Setups that
     bottom out (clearance < min_clearance) or lift a wheel are penalised; a setup whose
     stability margin anywhere on a lap falls below stability_limit (the car as built less
-    sim.max_stability_loss, or sim.min_stability_margin) is rejected."""
+    sim.max_stability_loss, or sim.min_stability_margin) is rejected.
+
+    ARB cross sections (front/rear.arb_od, arb_wall, arb_blade_width / _thickness) can be parameters: an
+    impossible section (wall past the radius) is rejected, and a bar whose safety factor at
+    arb_design_roll_deg is under min_arb_sf is penalised (arb_penalty), so the search trades stiffness
+    against the stress the thinner / smaller section must carry."""
     events = events or ("acceleration", "skidpad", "autocross", "endurance")
     base = evaluate(cfg, tracks, events)
     bounds, integ = [], []
@@ -139,6 +161,7 @@ def optimise(cfg: CarConfig, params: list[Param], tracks=None, events=None, maxi
                 pen += penalty * (min_clearance - ev[k]) / min_clearance
         pen += penalty if (penalise_wheel_lift and ev["wheel_lift"]) else 0.0
         veh = ev["result"].vehicle
+        pen += arb_penalty(veh, min_arb_sf, penalty)
         for R in (veh.Rf, veh.Rr):          # optional ride-frequency window (Hz)
             lo, hi = freq_bounds
             if lo is not None and R.ride_frequency < lo:

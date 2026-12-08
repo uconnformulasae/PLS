@@ -8,6 +8,7 @@ import functools
 import numpy as np
 from scipy import optimize
 
+from . import arb
 from . import hardpoints as hp
 from .config import CarConfig, MissingDataError
 
@@ -156,12 +157,13 @@ class AxleModel:
     # -------------------------------------------------------------- ARB
     def arb_roll_stiffness(self):
         """ARB roll stiffness [N*m/rad] from the hardpoint drop-link geometry and the
-        torsion bar: K = (G J / L_t) * k^2 * t^2, with k = blade rotation per wheel travel
-        scaled by (blade length in the file / selected blade length)."""
+        bar's cross sections: K = k_bar * k^2 * t^2, with k = blade rotation per wheel travel
+        scaled by (blade length in the file / selected blade length) and k_bar the tube
+        (G J / L_t) in series with both blades' bending (see arb.py)."""
         ax = self.ax
         if ax.arb_roll_stiffness is not None:
             return np.degrees(1) * ax.arb_roll_stiffness
-        if self.blade_rate is None or None in (ax.arb_torsion_length, ax.arb_od, ax.arb_id):
+        if self.blade_rate is None or None in (ax.arb_torsion_length, ax.arb_od):
             return None
         Lb = ax.arb_blade_length
         if Lb is None:
@@ -170,9 +172,25 @@ class AxleModel:
                               "blade implied by the hardpoint file")
         if Lb == 0:
             return 0.0     # disconnected
-        J = np.pi * (ax.arb_od ** 4 - ax.arb_id ** 4) / 32
-        k = self.blade_rate * self.blade_len_file / Lb
-        return ax.arb_G * J / ax.arb_torsion_length * k ** 2 * self.track ** 2
+        return arb.roll_stiffness(ax, self.arb_rot_per_travel(Lb), Lb, self.track)
+
+    def arb_blade_length(self):
+        Lb = self.ax.arb_blade_length
+        return self.blade_len_file if Lb is None else Lb
+
+    def arb_rot_per_travel(self, Lb=None):
+        """Blade rotation per wheel travel [rad/m] at blade length Lb (hardpoints, or arb_motion_ratio / Lb)."""
+        Lb = self.arb_blade_length() if Lb is None else Lb
+        if not Lb:
+            return None
+        if self.blade_rate is not None:
+            return self.blade_rate * self.blade_len_file / Lb
+        mr = self.ax.arb_motion_ratio
+        return None if mr is None else mr / Lb
+
+    def arb_report(self, roll_deg=None):
+        """Cross sections, stiffness split, mass and stress of this axle's ARB (arb.arb_report)."""
+        return arb.arb_report(self.ax, self.arb_rot_per_travel(), self.arb_blade_length(), self.track, roll_deg)
 
     def summary(self):
         d = {"source": self.source, "kpi_deg": self.kpi_deg, "caster_deg": self.caster_deg,

@@ -125,6 +125,16 @@ def design_report(veh):
             "roll stiffness ARB [N*m/deg]": R.roll_stiffness_arb / 57.2958,
             "roll stiffness total incl. tire [N*m/deg]": R.roll_stiffness / 57.2958,
         }
+        ar = A.arb_report()
+        if "area" in ar:
+            rows[nm].update({
+                "ARB tube OD x wall [in]": f"{ar['od'] / 0.0254:.3f} x {ar['wall'] / 0.0254:.3f}",
+                "ARB tube area [mm^2]": ar["area"] * 1e6, "ARB tube J [mm^4]": ar["J"] * 1e12,
+                "ARB mass [kg]": ar.get("mass", np.nan),
+                "ARB effectiveness (k_bar / k_tube)": ar.get("effectiveness", np.nan),
+                "ARB tube shear at design roll [MPa]": ar.get("tau_tube", np.nan) / 1e6,
+                "ARB safety factor (min)": ar.get("sf_min") if ar.get("sf_min") is not None else np.nan,
+            })
     df = pd.DataFrame(rows)
     ay1 = veh.state(15.0, 0.0, G0)
     extra = {
