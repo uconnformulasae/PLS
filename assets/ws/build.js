@@ -24,17 +24,18 @@ import { el, fmt, pretty } from "./ui/dom.js";
 import { wingEl, wingDesign, plane3D, registerPlanes, mountGraphics } from "./planes.js";
 import "./geompanel.js";
 import { openDrawing, fromMeshes } from "./topo/drawing.js";
+import { readSolidWorks } from "./sldprt.js";
 
 const STEPS = [
-  { id: "frame", label: "Frame", groups: ["chassis"], geom: ["geom:frame"], focus: ["frame"], files: ".csv,.txt,.step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf",
+  { id: "frame", label: "Frame", groups: ["chassis"], geom: ["geom:frame"], focus: ["frame"], files: ".csv,.txt,.step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf",
     text: "Spaceframe tubes, joints and materials; mass, CG and torsional stiffness. Import a frame-tube CSV (the site's frame_tubes.csv, or tools/frame.py from a SolidWorks part) or the frame CAD." },
-  { id: "suspension", label: "Suspension", groups: ["suspension", "tires", "brakes"], geom: ["geom:hardpoints"], focus: ["suspension", "wheels", "points"], files: ".csv,.txt,.step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf",
+  { id: "suspension", label: "Suspension", groups: ["suspension", "tires", "brakes"], geom: ["geom:hardpoints"], focus: ["suspension", "wheels", "points"], files: ".csv,.txt,.step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf",
     text: "Hard points (drag them in the view, or type them), springs, dampers, bars, tires and brakes. Import an OptimumK hard-point export or upright / rocker CAD." },
-  { id: "powertrain", label: "Powertrain", groups: ["powertrain", "cooling", "accumulator"], geom: [], focus: ["powertrain"], files: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf,.csv",
+  { id: "powertrain", label: "Powertrain", groups: ["powertrain", "cooling", "accumulator"], geom: [], focus: ["powertrain"], files: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf,.csv",
     text: (car) => (car === "ev" ? "Motor, inverter, reduction, regen and the accumulator." : "Restricted engine, intake, gearbox, chain, differential, cooling and fuel.") + " Import the engine / motor / pack CAD for its mass and packaging." },
-  { id: "aero", label: "Aero", groups: ["aero"], geom: [], focus: ["aero", "body"], files: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf",
+  { id: "aero", label: "Aero", groups: ["aero"], geom: [], focus: ["aero", "body"], files: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf",
     text: "Wing elements, endplates and the body: downforce, drag and balance. Import wing or bodywork CAD; the wing sections themselves are edited on the site's Aero page (Wing designer)." },
-  { id: "car", label: "Full car", groups: ["events"], geom: [], focus: null, files: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf",
+  { id: "car", label: "Full car", groups: ["events"], geom: [], focus: null, files: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf",
     text: "The assembled car. Check mass and packaging, then run all four events and see the points at Michigan." },
 ];
 const STEP = Object.fromEntries(STEPS.map((s) => [s.id, s]));
@@ -86,8 +87,12 @@ export async function readMeshes(name, buf) {
   if (ext === "stl") { const { STLLoader } = await import("three/addons/loaders/STLLoader.js"); const g = new STLLoader().parse(buf); return [{ positions: g.attributes.position.array, index: null }]; }
   if (ext === "obj") { const { OBJLoader } = await import("three/addons/loaders/OBJLoader.js"); return meshesOf(new OBJLoader().parse(new TextDecoder().decode(buf))); }
   if (ext === "glb" || ext === "gltf") { const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"); const g = await new Promise((res, rej) => new GLTFLoader().parse(buf, "", res, rej)); return meshesOf(g.scene); }
-  if (["sldprt", "sldasm", "prt", "ipt", "catpart", "x_t", "f3d"].includes(ext)) throw new Error(`.${ext} is a native CAD file a browser cannot open: in SolidWorks use File → Save As → STEP AP214 (.step) and import that`);
-  throw new Error(`.${ext} is not a 3-D format this page reads (STEP, IGES, STL, OBJ, GLB, glTF)`);
+  if (ext === "sldprt" || ext === "sldasm") {   // the display mesh SolidWorks saves in the file (sldprt.js), metres
+    const r = await readSolidWorks(buf, name), out = r.meshes.map((m) => ({ ...m, color: null }));
+    out.material = r.material; out.dimensions = r.dimensions; return out;
+  }
+  if (["prt", "ipt", "catpart", "x_t", "f3d"].includes(ext)) throw new Error(`.${ext} is a native CAD file a browser cannot open: export STEP AP214 (.step) from the CAD program and import that`);
+  throw new Error(`.${ext} is not a 3-D format this page reads (STEP, IGES, SolidWorks, STL, OBJ, GLB, glTF)`);
 }
 function meshesOf(root) {
   const out = []; root.updateMatrixWorld(true);
@@ -121,10 +126,15 @@ async function importPart(app, file, step) {
   const p = { id: "p" + Date.now().toString(36), name: file.name.replace(/\.[^.]+$/, ""), file: file.name, step, car: app.store.s.car, units, buf,
     pos: [0, 0, 0], rot: [0, 0, 0], mirror: false, density: 2700, useMass: false, replaces: 0, color: "#c8ced8", cadAxes: true };
   const mp = massProps(meshes, UNIT[units]); p.volume = mp.volume; p.centroid = mp.centroid;
+  if (meshes.material) {   // a SolidWorks part knows its material: its density and the drawing's material
+    p.material = meshes.material;
+    const d = [[/alumin/i, 2700], [/titan/i, 4430], [/steel|41[34]0|10[0-9]{2}|chromoly/i, 7850], [/carbon|cfrp/i, 1550], [/nylon|pa ?12/i, 1010], [/\babs\b/i, 1050]].find(([re]) => re.test(meshes.material));
+    if (d) p.density = d[1];
+  }
   const ctr = box.getCenter(new THREE.Vector3()).multiplyScalar(UNIT[units]);
   p.native = [ctr.x, ctr.y, ctr.z];
   parts.list.push(p); parts.cache.set(p.id, meshes); await savePart(p);
-  app.log(`Imported ${file.name}: ${meshes.length} bod${meshes.length === 1 ? "y" : "ies"}, units read as ${units}, volume ${(mp.volume * 1e6).toFixed(1)} cm³`, "ok");
+  app.log(`Imported ${file.name}: ${meshes.length} bod${meshes.length === 1 ? "y" : "ies"}, units read as ${units}, volume ${(mp.volume * 1e6).toFixed(1)} cm³${p.material ? `, material ${p.material}` : ""}${/\.sld(prt|asm)$/i.test(file.name) ? " (SolidWorks display mesh)" : ""}`, "ok");
   app.status(`${file.name} imported into ${STEP[step].label}`, "ok");
   app.store.set({ parts: Date.now(), selection: { kind: "part", id: p.id } });
 }
@@ -417,7 +427,7 @@ function partEditor(app, p) {
       el("button", { class: "btn small", onclick: () => { const v = app.viewport; if (v) { const g = v.groups.parts.children.find((x) => x.userData.partId === p.id); if (g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()); v.controls.target.copy(c); v.view("fit"); } } } }, "Zoom to part"),
       el("button", { class: "btn small", title: "The part as a machining drawing in its CAD axes: views, sizes, section, title block (PDF, SVG)", onclick: async () => {
         try { let m = parts.cache.get(p.id); if (!m) { m = await readMeshes(p.file, p.buf); parts.cache.set(p.id, m); }
-          await openDrawing(fromMeshes(m, UNIT[p.units] * 1000, { mass_g: p.volume * p.density * 1e3 }), { part: p.name, parent: `${BASE_NAME[app.store.s.car]} ${STEP[p.step]?.label || ""}`.trim(), material: dens === "Custom" ? "" : dens.replace(/\s*\(\d+\)$/, ""), carRev: app.store.s.car === "ev" ? "CT-17EV" : "CT-17IC", source: "Build workspace" });
+          await openDrawing(fromMeshes(m, UNIT[p.units] * 1000, { mass_g: p.volume * p.density * 1e3 }), { part: p.name, parent: `${BASE_NAME[app.store.s.car]} ${STEP[p.step]?.label || ""}`.trim(), material: p.material || (dens === "Custom" ? "" : dens.replace(/\s*\(\d+\)$/, "")), carRev: app.store.s.car === "ev" ? "CT-17EV" : "CT-17IC", source: "Build workspace" });
         } catch (e) { app.log(`${p.name}: drawing failed: ${e.message || e}`, "err"); } } }, "Drawing"),
       el("button", { class: "btn small", onclick: async () => { if (!confirm(`Remove ${p.name} from the build?`)) return; parts.list = parts.list.filter((q) => q.id !== p.id); await dropPart(p.id); if (p.useMass) applyPartMass(app); app.store.set({ parts: Date.now(), selection: null }); } }, "Remove")));
 }
@@ -525,7 +535,7 @@ export function registerBuild(app) {
     mass: '<svg viewBox="0 0 20 20"><path d="M6 6h8l3 11H3z M8 6a2 2 0 014 0" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
   };
   commands.register(
-    { id: "build.import", label: "Import a part or data file into this step (STEP, IGES, STL, OBJ, GLB, hard-point or frame CSV)", short: "Insert part", group: "Build", icon: I.part, key: "Mod+I",
+    { id: "build.import", label: "Import a part or data file into this step (STEP, IGES, SolidWorks .SLDPRT / .SLDASM, STL, OBJ, GLB, hard-point or frame CSV)", short: "Insert part", group: "Build", icon: I.part, key: "Mod+I",
       run: () => openImport?.(), enabled: inB },
     { id: "build.explode", label: "Exploded view", short: "Explode", group: "Build", icon: I.explode, key: "E", run: () => { vp().explodeTarget = vp().explodeTarget ? 0 : 1; app.commandsChanged(); setTimeout(() => vp()?.view("fit"), 700); }, active: () => !!vp()?.explodeTarget, enabled: inB },
     { id: "build.section", label: "Section view (cut at the centreline)", short: "Section", group: "Build", icon: I.section, key: "S", run: () => { vp().setSection(!vp().section); app.commandsChanged(); }, active: () => !!vp()?.section, enabled: inB },

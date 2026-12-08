@@ -1,6 +1,6 @@
 /* Topology workspace: 3-D topology optimization of any part of the car.
 
-   Start from a design space - a CAD body (STEP, IGES, STL, OBJ, GLB: the part as it is, or a block of the room it may
+   Start from a design space - a CAD body (STEP, IGES, SolidWorks, STL, OBJ, GLB: the part as it is, or a block of the room it may
    fill) or a box around the pickups - load it with the forces the lap puts on the part, and let SIMP take away the
    material that carries little, down to a volume fraction: the lightest stiff shape for those loads.
 
@@ -102,14 +102,14 @@ function mountSetup(host, app) {
           changed("setup"); } }, "Loads from my inputs"),
         T.loadsFrom[car] === "inputs" ? el("button", { class: "btn small", onclick: () => { delete T.loads[car]; changed("setup"); } }, "Back to the baseline") : null) : null);
     // ---- design space
-    const fileIn = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf", hidden: true, onchange: async () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) await importCad(app, f); } });
+    const fileIn = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf", hidden: true, onchange: async () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) await importCad(app, f); } });
     const spaceSec = sec("Design space", true,
       el("div", { class: "prop" }, el("label", {}, "Start from"),
         el("label", { class: "tp-radio" }, el("input", { type: "radio", name: "tp-space", checked: o.space === "cad" || null, onchange: () => set("space", "cad") }), " a 3-D CAD model (the part, or the room it may fill)"),
         el("label", { class: "tp-radio" }, el("input", { type: "radio", name: "tp-space", checked: o.space === "box" || null, onchange: () => set("space", "box") }), " a box around the pickups")),
       o.space === "cad" ? el("div", { class: "prop" },
         el("div", { class: "prop-ctl" }, el("button", { class: "btn small primary", onclick: () => fileIn.click() }, T.cad ? "Replace the CAD model…" : "Import the CAD model…"), fileIn),
-        T.cad ? el("div", { class: "prop-note" }, `${T.cad.name}: ${T.cad.n.toLocaleString()} triangles`) : el("div", { class: "prop-note" }, "STEP, IGES, STL, OBJ or GLB. Export it from the assembly so it sits in car axes (x forward, y left, z up, from the hard-point file's origin), or line it up below. A closed solid; holes in the model stay holes."),
+        T.cad ? el("div", { class: "prop-note" }, `${T.cad.name}: ${T.cad.n.toLocaleString()} triangles`) : el("div", { class: "prop-note" }, "STEP, IGES, SolidWorks (.SLDPRT / .SLDASM), STL, OBJ or GLB. Export it from the assembly so it sits in car axes (x forward, y left, z up, from the hard-point file's origin), or line it up below. A closed solid; holes in the model stay holes."),
         T.cad ? el("div", {},
           row("Units in the file", sel({ mm: "mm", m: "m", in: "inch" }, T.cad.units, (v) => { T.cad.units = v; changed("setup"); })),
           el("div", { class: "prop" }, el("label", {}, "Move it [mm]"), el("div", { class: "prop-ctl" }, ...[0, 1, 2].map((k) => num(o.off[k], (v) => { o.off[k] = v; save(); changed("setup"); }, { step: 1, title: "xyz"[k], "aria-label": "offset " + "xyz"[k] }))),
@@ -396,8 +396,8 @@ export function registerTopology(app) {
   commands.register(
     { id: "topo.run", label: "Topology: optimize the part", short: "Optimize", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M6 4l10 6-10 6z" fill="currentColor"/></svg>', run: () => optimize(app), enabled: () => !T.run },
     { id: "topo.stop", label: "Topology: stop", short: "Stop", group: "Topology", icon: '<svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" fill="currentColor"/></svg>', run: () => T.run?.stop(), enabled: () => !!T.run },
-    { id: "topo.import", label: "Topology: import a CAD model as the design space (STEP, IGES, STL, OBJ, GLB)", short: "CAD space", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
-      run: () => { const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf" }); i.onchange = () => i.files[0] && importCad(app, i.files[0]); i.click(); } },
+    { id: "topo.import", label: "Topology: import a CAD model as the design space (STEP, IGES, SolidWorks, STL, OBJ, GLB)", short: "CAD space", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+      run: () => { const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf" }); i.onchange = () => i.files[0] && importCad(app, i.files[0]); i.click(); } },
     { id: "topo.drawing", label: "Topology: the optimized part as a machining drawing (PDF, SVG, DXF)", short: "Drawing", group: "Topology", icon, run: () => drawing(app), enabled: () => !!T.res },
     { id: "topo.stl", label: "Topology: export the optimized part as STL", short: "STL", group: "Topology", icon, run: () => exportStl(app), enabled: () => !!T.res },
     ...Object.entries(PARTS).map(([k, l]) => ({ id: "topo.part." + k, label: `Topology part: ${l}`, short: l.split(" (")[0], group: "Topology", icon, run: () => { T.opt.part = k; save(); changed("setup"); }, active: () => T.opt.part === k })),

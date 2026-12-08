@@ -158,5 +158,5 @@ export function readSimpleMesh(name, buf) {
     if (!I.length) throw new Error("no faces in this OBJ");
     return [{ positions: Float32Array.from(V), index: Uint32Array.from(I) }];
   }
-  throw new Error(`.${ext}: this page reads STL and OBJ. For STEP, IGES or glTF use the Workspace's Topology tab`);
+  throw new Error(`.${ext}: this page reads STL, OBJ and SolidWorks (.SLDPRT / .SLDASM). For STEP, IGES or glTF use the Workspace's Topology tab`);
 }

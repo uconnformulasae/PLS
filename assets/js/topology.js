@@ -78,7 +78,9 @@ async function topoLoadsFromInputs(btn) {
 async function topoImport(f) {
   const C = TOPO.core;
   try {
-    const { tris, n, units } = C.trianglesOf(C.readSimpleMesh(f.name, await f.arrayBuffer()));
+    const buf = await f.arrayBuffer();
+    const meshes = /\.sld(prt|asm)$/i.test(f.name) ? (await import(new URL("assets/ws/sldprt.js", document.baseURI).href).then((m) => m.readSolidWorks(buf, f.name))).meshes : C.readSimpleMesh(f.name, buf);
+    const { tris, n, units } = C.trianglesOf(meshes);
     TOPO.cad = { name: f.name, tris, n, units };
     TOPO.opt.space = "cad"; TOPO.save();
     const part = topoPart(); if (part) TOPO.opt.off = C.centreOffset(part, TOPO.cad, TOPO.opt);
@@ -243,13 +245,13 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
         TOPO.loadsFrom[car] === "inputs" ? el("button", { class: "btn small ghost-light", onclick: () => { delete TOPO.loads[car]; render(); } }, "Back to the baseline") : null));
     else kids.push(el("p", { class: "stu-note" }, "A custom part: type its pickups, forces and moments in the Load cases card below."));
   } else if (step === 1) {
-    const fileIn = el("input", { type: "file", accept: ".stl,.obj", hidden: true, onchange: () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) topoImport(f); } });
+    const fileIn = el("input", { type: "file", accept: ".stl,.obj,.sldprt,.sldasm", hidden: true, onchange: () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) topoImport(f); } });
     kids.push(el("h4", {}, "Design space"), el("div", { class: "stu-subs" }, el("button", { class: o.space === "box" ? "on" : "", onclick: () => topoSet("space", "box") }, "Around the pickups"), el("button", { class: o.space === "cad" ? "on" : "", onclick: () => topoSet("space", "cad") }, "My CAD model")));
     if (o.space === "box") kids.push(stuRow("Room around them", tNum(o.pad, (v) => topoSet("pad", v), { min: 0, max: 80, step: 1 }), "mm"),
       stuRow("Plate thickness", tNum(o.thick, (v) => topoSet("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm"),
       el("p", { class: "stu-note" }, `Pickups in one plane make a plate this thick with the pins' bores through it; 0 for a box. ${part?.design?.plate_mm ? `This part starts at ${part.design.plate_mm} mm.` : ""}`));
     else {
-      kids.push(el("div", { class: "stu-btns", style: "margin-top:4px" }, el("button", { class: "btn small primary", onclick: () => fileIn.click() }, TOPO.cad ? "Replace the CAD model…" : "Import STL or OBJ…"), fileIn));
+      kids.push(el("div", { class: "stu-btns", style: "margin-top:4px" }, el("button", { class: "btn small primary", onclick: () => fileIn.click() }, TOPO.cad ? "Replace the CAD model…" : "Import STL, OBJ or SolidWorks…"), fileIn));
       if (TOPO.cad) kids.push(stuKv("Model", `${TOPO.cad.name}`), stuRow("Units", tSel({ mm: "mm", m: "m", in: "inch" }, TOPO.cad.units, (v) => { TOPO.cad.units = v; render(); }, "Units")),
         ...[0, 1, 2].map((k) => stuRow(`Move ${"xyz"[k]}`, tNum(o.off[k], (v) => { TOPO.opt.off[k] = v; TOPO.save(); render(); }, { step: 1 }), "mm")),
         el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.mirror, onchange: (e) => topoSet("mirror", e.target.checked) }), "Mirror (a right-side part)"),

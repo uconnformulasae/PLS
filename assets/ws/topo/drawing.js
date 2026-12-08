@@ -523,7 +523,7 @@ export async function openDrawing(src, meta = {}) {
   const status = document.createElement("span"); status.style.cssText = "font-size:11.5px;color:#556";
   let cur = null, M = null;
   const fname = () => (`${info.number ? info.number + " " : ""}${info.part || "part"}`).replace(/[^\w.-]+/g, "_");
-  acts.append(status,
+  acts.append(...[status,
     btn("Print / Save PDF", () => {
       const w = window.open("", "_blank"); if (!w) { status.textContent = "Allow pop-ups to print the drawing."; return; }
       w.document.write(`<!doctype html><title>${esc(fname())}</title><style>@page{size:A4 landscape;margin:0}html,body{margin:0}svg{display:block;width:297mm;height:210mm;page-break-after:always}</style>${cur.svgs.join("")}<script>onload=()=>setTimeout(()=>print(),250)<\/script>`);
@@ -531,7 +531,7 @@ export async function openDrawing(src, meta = {}) {
     }, true),
     btn("SVG", () => cur.svgs.forEach((sv, i) => save(`${fname()}_sheet${i + 1}.svg`, sv, "image/svg+xml"))),
     src.plate ? btn("DXF profile", () => save(`${fname()}.dxf`, dxf(M, cur.front), "application/dxf")) : null,
-    btn("Close", () => box.remove()));
+    btn("Close", () => box.remove())].filter(Boolean));
   bar.append(acts);
   box.append(bar, view); document.body.append(box);
   const logo = await logoData();
