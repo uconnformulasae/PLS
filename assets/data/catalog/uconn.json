@@ -10,9 +10,9 @@
   "colors": { "primary": "#000e2f", "accent": "#ee6921" }
  },
  "cars": [
-  { "id": "ct17-ic", "name": "CT-17 IC", "year": 2026, "base": "ic", "status": "built",
+  { "id": "ct17-ic", "name": "CT-17 IC", "year": 2026, "base": "ic", "status": "built", "baseline": true,
     "notes": "The 2026 combustion car: the site's IC baseline (IC/configs/ct17_baseline.yaml on main).", "overrides": {} },
-  { "id": "ct17-ev", "name": "CT-17 EV", "year": 2026, "base": "ev", "status": "built",
+  { "id": "ct17-ev", "name": "CT-17 EV", "year": 2026, "base": "ev", "status": "built", "baseline": true,
     "notes": "The 2026 electric car: the site's EV baseline (ev/configs on main). Several EV inputs are still placeholders.", "overrides": {} }
  ]
 }

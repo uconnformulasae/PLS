@@ -63,6 +63,24 @@ compared with any other.
 - **`events`** are written by **Save results** after you open the car and run the simulation. A car with no
   `events` shows "run it".
 
+## Past cars: records
+
+A past car does not have to be the CT-17 plus edits. In **Add car** pick **Record** (the default; the "Older UConn
+cars" card opens it for CT-14 to CT-16): type the specs you have and, if you have them, the times and points it scored
+at competition. Blanks stay blank, nothing is filled in from the CT-17, the car is not simulated, and the baseline cars
+are not changed. **Simulate** on its card puts its specs on the CT-17 model when you want a simulated comparison (the
+record keeps its competition results). **Edit** changes a local car later.
+
+```json
+{ "id": "ct16-ic", "name": "CT-16 IC", "year": 2025, "base": "ic", "status": "built",
+  "sim": false,                                   // a record: not run on the model
+  "specs": { "vehicle:mass.mass_no_driver": 228 }, // same keys as overrides, SI units, only what is known
+  "events": { "autocross": { "time_s": 52.1, "points": 88.4 } }, "results": "competition" }
+```
+
+The ghost race and the whole-car optimizer list only simulated cars. Only `"baseline": true` cars (CT-17 IC and EV)
+show the pre-computed baseline results without a run.
+
 ## Limits to know
 
 - Every car runs on UConn's vehicle model. A different engine, tire or aero concept counts only as far as these inputs

@@ -1,6 +1,8 @@
 /* Garage catalog (Phase 2): every team's cars, in one format, that the lap sim can open and run.
    A car is a base model ("ic" or "ev", the UConn vehicle model) plus the inputs that differ from it (the same
    {overrides, wings} a published Team design or site_changes.json carries), so any car in the catalog runs as-is.
+   A past car can also be a record (sim: false): its own specs and the results it scored at competition, nothing taken
+   from the CT-17. It is not simulated unless "Simulate" puts its specs on the CT-17 model, and the baseline is untouched.
 
    Where packs come from:
      assets/data/catalog/index.json  the shared catalog on the site: one team pack per file (added by pull request,
@@ -33,7 +35,9 @@ const CATALOG = (() => {
   };
   const specsFor = (base) => SPECS.concat(SPECS_BASE[base] || []);
   const baseVal = (base, key) => { const d = S.data[base]; const i = d && d.schema.inputs.find((x) => x.key === key); return i ? i.value : null; };
-  const specVal = (car, key) => (car.overrides && key in car.overrides ? car.overrides[key] : baseVal(car.base, key));
+  const isRecord = (c) => c.sim === false;
+  const specVal = (car, key) => (isRecord(car) ? (car.specs && key in car.specs ? car.specs[key] : null) : car.overrides && key in car.overrides ? car.overrides[key] : baseVal(car.base, key));
+  const isBaseline = (c) => c.baseline === true || (!c._local && /^ct17-(ic|ev)$/.test(c.id));
 
   // ---------------------------------------------------------------- storage (IndexedDB: packs + attached files)
   let dbp = null;
@@ -77,7 +81,7 @@ const CATALOG = (() => {
     if (!p || p.format !== FORMAT) throw new Error("not a lap-sim team pack (format must be \"" + FORMAT + "\")");
     if (!p.team || !p.team.id || !p.team.name) throw new Error("the pack has no team id and name");
     p.team.id = slug(p.team.id); p.cars = Array.isArray(p.cars) ? p.cars : [];
-    for (const c of p.cars) { if (!c.id || !c.name) throw new Error("every car needs an id and a name"); if (!BASES[c.base]) throw new Error(`car ${c.name}: base must be "ic" or "ev"`); c.id = slug(c.id); c.overrides = c.overrides || {}; }
+    for (const c of p.cars) { if (!c.id || !c.name) throw new Error("every car needs an id and a name"); if (!BASES[c.base]) throw new Error(`car ${c.name}: base must be "ic" or "ev"`); c.id = slug(c.id); c.overrides = c.overrides || {}; if (c.sim === false) c.specs = c.specs || {}; }
     return p;
   }
   const slug = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "x";
@@ -85,19 +89,21 @@ const CATALOG = (() => {
 
   // ---------------------------------------------------------------- open a car in the simulator
   async function open(team, car) {
+    const rec = isRecord(car);
+    if (rec && !confirm(`${car.name} is a record: its own specs and competition results, not a CT-17 model.\n\nSimulate it on the ${BASES[car.base]}? The ${Object.keys(car.specs || {}).length} spec(s) you entered go in; every other input stays the CT-17 value. The record itself is not changed.`)) return;
     if (car._teamDesign) { await teamLoadDesign(car._teamDesign); }
     else {
       const has = Object.keys(S.overrides[car.base] || {}).length;
       if (has && !confirm(`Opening ${car.name} replaces the ${car.base.toUpperCase()} changes you have in this browser. Continue?`)) return;
-      S.overrides[car.base] = JSON.parse(JSON.stringify(car.overrides || {}));
+      S.overrides[car.base] = JSON.parse(JSON.stringify(rec ? car.specs || {} : car.overrides || {}));
       if (car.wings && typeof WD !== "undefined") WD.set(car.wings);
       if (typeof FR !== "undefined") delete FR._w[car.base];
     }
-    S.catalogCar = { team: team.name, car: car.name, base: car.base };
+    S.catalogCar = { team: team.name, car: car.name, base: car.base, record: rec };
     location.hash = `${car.base}/overview`;
     if (S.car !== car.base) await setCar(car.base);
     render(); pending();
-    setStatus(Object.keys(S.overrides[car.base]).length ? `${team.name} · ${car.name} is in the car. Press Run simulation for its lap times and points.` : `${team.name} · ${car.name} is the baseline car.`, "ok");
+    setStatus(rec ? `${car.name}'s specs are on the ${BASES[car.base]} (simulated; its record keeps its competition results). Press Run simulation.` : Object.keys(S.overrides[car.base]).length ? `${team.name} · ${car.name} is in the car. Press Run simulation for its lap times and points.` : `${team.name} · ${car.name} is the baseline car.`, "ok");
   }
 
   // ---------------------------------------------------------------- local teams and cars
@@ -172,14 +178,15 @@ const CATALOG = (() => {
     const p = localPack(teamId), c = p.cars.find((x) => x.id === car.id) || (p.cars.push(clean(car)), p.cars[p.cars.length - 1]);
     c.files = (c.files || []).filter((x) => x.name !== file.name).concat(f);
     let note = "";
+    const into = isRecord(c) ? (c.specs = c.specs || {}) : c.overrides;   // a record keeps geometry with its specs (used when simulated)
     if ((kind === "hardpoints" || kind === "frame") && text != null) {         // geometry the model reads goes straight into the car
       try {
         if (S.car !== c.base) await setCar(c.base);
-        if (kind === "frame") { const fr = await call("import_frame", [text]); fr.materials = fr.materials || GEO().frame.materials; c.overrides["geom:frame"] = fr; note = ` Frame: ${fr.tubes.length} tubes now in the car.`; }
-        else { const r = await call("import_hardpoints", [text]), all = c.overrides["geom:hardpoints"] || {}; let n = 0;
+        if (kind === "frame") { const fr = await call("import_frame", [text]); fr.materials = fr.materials || GEO().frame.materials; into["geom:frame"] = fr; note = ` Frame: ${fr.tubes.length} tubes now in the car.`; }
+        else { const r = await call("import_hardpoints", [text]), all = into["geom:hardpoints"] || {}; let n = 0;
           for (const [k, pts] of Object.entries(r.points)) { const a = k === "null" ? r.axle_guess : k; if (!GEO().hardpoints[a]) continue; all[a] = all[a] || {};
             for (const [nm, q] of Object.entries(pts)) { const b0 = GEO().hardpoints[a].points[nm]; if (b0 && dist3(b0, q) > 1e-6) { all[a][nm] = q; n++; } } if (!Object.keys(all[a]).length) delete all[a]; }
-          if (Object.keys(all).length) c.overrides["geom:hardpoints"] = all; note = ` ${n} suspension point(s) differ from the CT-17 and are now in the car.`; }
+          if (Object.keys(all).length) into["geom:hardpoints"] = all; note = ` ${n} suspension point(s) differ from the CT-17 and are now in the car.`; }
       } catch (e) { note = " (Kept as a file; the model could not read it: " + (e.message || e) + ")"; }
     }
     await saveLocal(p); await load(true);
@@ -206,7 +213,8 @@ const CATALOG = (() => {
   // ---------------------------------------------------------------- page
   const fmtT = (ev, e) => (ev && ev[e] && ev[e].time_s != null ? ev[e].time_s.toFixed(e === "endurance" ? 0 : 2) + " s" : "—");
   const pts = (ev) => (ev ? Object.values(ev).reduce((a, d) => a + (d.points || 0), 0) : null);
-  const eventsOf = (c) => c.events || (!Object.keys(c.overrides || {}).length && !c._teamDesign && S.base[c.base] ? S.base[c.base].events : null);
+  const eventsOf = (c) => c.events || (isBaseline(c) && !Object.keys(c.overrides || {}).length && S.base[c.base] ? S.base[c.base].events : null);
+  const RESULT_EVENTS = ["acceleration", "skidpad", "autocross", "endurance"];
   const frame = () => ["tl", "tr", "bl", "br"].map((k) => el("i", { class: "tick " + k }));
   const CAR_PATH = "M18 35 C18 27 40 24 70 24 L110 20 C140 17 175 19 200 24 L246 27 C262 29 272 32 272 35 C272 38 262 41 246 43 L200 46 C175 51 140 53 110 50 L70 46 C40 46 18 43 18 35 Z M8 28 L8 42 M8 35 L40 35 M282 22 L282 48 M272 35 L282 35 M150 28 C162 28 168 31 168 35 C168 39 162 42 150 42 C138 42 132 39 132 35 C132 31 138 28 150 28 Z M60 10 h22 v8 h-22 Z M60 52 h22 v8 h-22 Z M214 8 h26 v10 h-26 Z M214 52 h26 v10 h-26 Z";
   const carSvg = (color) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 290 70"); s.setAttribute("aria-hidden", "true"); s.innerHTML = `<path d="${CAR_PATH}" style="stroke:${color || "rgba(255,255,255,.55)"}"/>`; return s; };
@@ -229,19 +237,21 @@ const CATALOG = (() => {
     const isCur = S.catalogCar && S.catalogCar.car === c.name && S.catalogCar.team === p.team.name;
     return el("div", { class: "carcard" + (isCur ? " cur" : "") + (picked ? " picked" : "") },
       el("div", { class: "tags" }, el("span", { class: "tag " + c.base }, c.base === "ev" ? "Electric" : "Combustion"), el("span", { class: "tag na" }, STATUS[c.status] || "Design"),
+        isRecord(c) ? el("span", { class: "tag na", title: "A record: its own specs and competition results, not run on the CT-17 model" }, "Record") : null,
         c._local ? el("span", { class: "tag na", title: "Only in this browser until it is exported or published" }, "Local") : null),
       el("h3", {}, c.name), el("div", { class: "muted small" }, [c.year, c.by ? `by ${c.by}` : null].filter(Boolean).join(" · ")),
       carSvg(accent),
       el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, fmtT(ev, "autocross"))), el("div", {}, el("dt", {}, "Accel"), el("dd", {}, fmtT(ev, "acceleration"))),
         el("div", {}, el("dt", {}, "Mass, no driver"), el("dd", {}, fmtSpec(specVal(c, "vehicle:mass.mass_no_driver"), 1) + " kg")),
-        el("div", {}, el("dt", {}, "Dyn. points"), el("dd", {}, ev ? pts(ev).toFixed(0) : "run it"))),
+        el("div", {}, el("dt", {}, isRecord(c) ? "Comp. points" : "Dyn. points"), el("dd", {}, ev ? pts(ev).toFixed(0) : isRecord(c) ? "—" : "run it"))),
       c.files && c.files.length ? el("div", { class: "files" }, c.files.map((f) => el("button", { class: "file", title: `Download ${f.name}`, onclick: () => getAttachment(f) }, f.kind.toUpperCase(), " ", f.name))) : null,
       el("div", { class: "acts" },
-        el("button", { class: "btn primary small", onclick: () => open(p.team, c) }, "Open"),
+        el("button", { class: "btn primary small", title: isRecord(c) ? "Put this car's specs on the CT-17 model and simulate it (the record is kept as it is)" : "", onclick: () => open(p.team, c) }, isRecord(c) ? "Simulate" : "Open"),
         el("button", { class: "btn ghost-light small", "aria-pressed": picked, onclick: () => { st.pick = picked ? st.pick.filter((k) => k !== key) : st.pick.concat(key).slice(-4); render(); } }, picked ? "✓ Compare" : "Compare"),
         !c._teamDesign ? el("label", { class: "btn ghost-light small", title: "Attach CAD, hard points (OptimumK CSV), frame tubes, dyno CSV, .tir or YAML" }, "Attach", el("input", { type: "file", hidden: true, onchange: (e) => { const f = e.target.files[0]; if (f) attach(p.team.id, c, f).catch((er) => alert(er.message || er)); } })) : null,
         isCur && !c._teamDesign && S.data[c.base] && same(c.overrides || {}, S.applied[c.base]) && same(S.overrides[c.base], S.applied[c.base]) && Object.keys(S.applied[c.base]).length && !c.events
           ? el("button", { class: "btn ghost-light small", title: "Keep the times and points of the run you just made with this car", onclick: () => saveResults(p.team.id, c) }, "Save results") : null,
+        c._local && !c._teamDesign ? el("button", { class: "btn ghost-light small", onclick: () => { st.form = { kind: "car", team: p.team.id, edit: c }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Edit") : null,
         c._local ? el("button", { class: "btn ghost-light small", onclick: () => confirm(`Delete ${c.name} from this browser?`) && removeCar(p.team.id, c.id) }, "Delete") : null),
       c.notes ? el("p", { class: "note-line" }, c.notes) : null);
   }
@@ -253,12 +263,13 @@ const CATALOG = (() => {
     const rows = [["Team", ...cars.map(([p]) => p.team.name)], ["Class", ...cars.map(([, c]) => c.base.toUpperCase())], ["Year", ...cars.map(([, c]) => c.year || "—")]];
     for (const e of ["acceleration", "skidpad", "autocross", "endurance"]) rows.push([EVENT_NAMES[e] + " [s]", ...cars.map(([, c]) => fmtT(eventsOf(c), e).replace(" s", ""))]);
     rows.push(["Dynamic points", ...cars.map(([, c]) => { const e = eventsOf(c); return e ? pts(e).toFixed(1) : "—"; })]);
+    rows.push(["Results from", ...cars.map(([, c]) => (isRecord(c) ? (eventsOf(c) ? "Competition" : "—") : eventsOf(c) ? "Simulation" : "—"))]);
     const keys = SPECS.concat(SPECS_BASE.ic, SPECS_BASE.ev).filter(([, , , k]) => cars.some(([, c]) => specsFor(c.base).some((s) => s[3] === k)));
     for (const [, label, unit, k, m] of keys) rows.push([`${label} [${unit}]`, ...cars.map(([, c]) => (specsFor(c.base).some((s) => s[3] === k) ? fmtSpec(specVal(c, k), m) : "—"))]);
     return el("section", { class: "panel bp cmp" }, ...frame(), el("span", { class: "kicker" }, "Compare"), el("h2", {}, `${cars.length} car${cars.length === 1 ? "" : "s"} side by side`),
       el("div", { class: "tablewrap" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, ""), ...cars.map(([, c]) => el("th", {}, c.name)))),
         el("tbody", {}, rows.map((r) => el("tr", {}, ...r.map((v, i) => el(i ? "td" : "th", {}, String(v)))))))),
-      el("p", { class: "muted small" }, "Times are from each car's last saved run; a car without results shows —: open it and Run simulation, then save it again."),
+      el("p", { class: "muted small" }, "Simulated cars show their last saved run; records show the results typed in from competition. A car without results shows —. A record's blank specs stay blank (nothing is taken from the CT-17)."),
       el("button", { class: "btn ghost-light small", onclick: () => { st.pick = []; render(); } }, "Clear"));
   }
 
@@ -275,28 +286,54 @@ const CATALOG = (() => {
       box.append(el("span", { class: "kicker" }, "New team"), el("h2", {}, "Add your team"), el("p", {}, "Your team and its cars live in this browser until you export the pack or publish it to the shared catalog."), form);
       return box;
     }
-    // add a car: quick specs over a base model
-    const base = f.base || "ic", teams = Object.values(st.packs);
-    const form = el("form", { onsubmit: async (e) => { e.preventDefault(); const d = new FormData(form), ov = {};
-      for (const [k, , , key, m] of specsFor(base)) { const v = d.get(k); if (v !== "" && v != null && isFinite(+v)) { const x = +v / m, b = baseVal(base, key); if (b == null || Math.abs(x - b) > 1e-9 * Math.max(1, Math.abs(b))) ov[key] = +x.toPrecision(8); } }
-      if (d.get("withbuild") && S.car === base) Object.assign(ov, JSON.parse(JSON.stringify(S.overrides[base])));
-      const name = d.get("name"); const car = { id: slug(name) + "-" + Date.now().toString(36).slice(-4), name, year: +d.get("year") || null, base, status: d.get("status"), notes: d.get("notes") || "", overrides: ov };
-      st.form = null; await addCar(d.get("team"), car); st.msg = `${name} added to ${st.packs[d.get("team")].team.name} with ${Object.keys(ov).length} input(s) different from the ${BASES[base]}. Open it and Run simulation for its results.`; render(); } },
+    // add (or edit) a car. Two kinds: a record (a past car: its own specs and competition results, nothing taken from
+    // the CT-17, not simulated) or a model car (the CT-17 IC / EV model with the inputs that differ).
+    const ed = f.edit || null, teams = Object.values(st.packs);
+    const base = f.base || (ed && ed.base) || "ic", rec = f.sim != null ? !f.sim : ed ? isRecord(ed) : f.record !== false;
+    const v0 = f.vals || {};
+    const pre = (k, key, m) => { if (k in v0) return v0[k]; if (!ed) return ""; const x = rec ? ed.specs && ed.specs[key] : ed.overrides && ed.overrides[key]; return x == null || Array.isArray(x) ? "" : fmt(x * m, 6); };
+    const preEv = (e, k) => { const n = `${e}_${k}`; if (n in v0) return v0[n]; const d = ed && ed.events && ed.events[e]; return d && d[k === "t" ? "time_s" : "points"] != null ? String(d[k === "t" ? "time_s" : "points"]) : ""; };
+    const keepVals = () => { const d = Object.fromEntries(new FormData(form)); return Object.assign({}, f, { vals: d, team: d.team }); };
+    const form = el("form", { onsubmit: async (e) => { e.preventDefault(); const d = new FormData(form), ov = {}, sp = {};
+      for (const [k, , , key, m] of specsFor(base)) { const v = d.get(k); if (v === "" || v == null || !isFinite(+v)) continue; const x = +(+v / m).toPrecision(8);
+        if (rec) sp[key] = x; else { const b = baseVal(base, key); if (b == null || Math.abs(x - b) > 1e-9 * Math.max(1, Math.abs(b))) ov[key] = x; } }
+      if (!rec && d.get("withbuild") && S.car === base) Object.assign(ov, JSON.parse(JSON.stringify(S.overrides[base])));
+      const events = {};
+      if (rec) for (const ev of RESULT_EVENTS) { const t = d.get(ev + "_t"), q = d.get(ev + "_p"); if ((t !== "" && isFinite(+t)) || (q !== "" && isFinite(+q))) events[ev] = { time_s: t !== "" && isFinite(+t) ? +t : null, points: q !== "" && isFinite(+q) ? +q : 0 }; }
+      const name = d.get("name");
+      const car = Object.assign({}, ed ? clean(ed) : {}, { id: ed ? ed.id : slug(name) + "-" + Date.now().toString(36).slice(-4), name, year: +d.get("year") || null, base, status: d.get("status"), notes: d.get("notes") || "" });
+      if (rec) { Object.assign(car, { sim: false, specs: sp, overrides: {}, events: Object.keys(events).length ? events : undefined, results: Object.keys(events).length ? "competition" : undefined }); }
+      else { Object.assign(car, { overrides: ov }); delete car.sim; delete car.specs; delete car.results; if (!ed || !same(ov, ed.overrides || {})) delete car.events; }
+      if (ed && d.get("team") !== f.team) await removeCar(f.team, ed.id);
+      st.form = null; await addCar(d.get("team"), car);
+      st.msg = rec ? `${name} ${ed ? "updated" : "added"} as a record: ${Object.keys(sp).length} spec(s), ${Object.keys(events).length} competition result(s). The baseline cars are unchanged.`
+        : `${name} ${ed ? "updated" : "added"} to ${st.packs[d.get("team")].team.name} with ${Object.keys(ov).length} input(s) different from the ${BASES[base]}. Open it and Run simulation for its results.`;
+      render(); } },
       el("div", { class: "fgrid" },
-        el("label", {}, "Team", el("select", { name: "team" }, teams.map((p) => el("option", { value: p.team.id, selected: p.team.id === (f.team || (st.team !== "all" ? st.team : "uconn")) }, p.team.name)))),
-        el("label", {}, "Car name", el("input", { name: "name", required: true, placeholder: "e.g. CT-16 IC", value: f.name || "" })),
-        el("label", {}, "Year", el("input", { name: "year", type: "number", min: 1980, max: 2100, value: f.year || "" })),
-        el("label", {}, "Base model", el("select", { name: "base", onchange: (e) => { st.form = Object.assign({}, f, { base: e.target.value, name: form.elements.name.value, year: form.elements.year.value }); render(); } },
-          Object.entries(BASES).map(([k, v]) => el("option", { value: k, selected: k === base }, v)))),
-        el("label", {}, "Status", el("select", { name: "status" }, Object.entries(STATUS).map(([k, v]) => el("option", { value: k, selected: k === (f.status || "built") }, v)))),
-        el("label", { class: "wide" }, "Notes", el("input", { name: "notes", placeholder: "What this car is, where the numbers come from" }))),
-      el("h4", { class: "kicker" }, "Specs (leave blank to keep the base model's value)"),
+        el("label", {}, "Team", el("select", { name: "team" }, teams.map((p) => el("option", { value: p.team.id, selected: p.team.id === (v0.team || f.team || (st.team !== "all" ? st.team : "uconn")) }, p.team.name)))),
+        el("label", {}, "Car name", el("input", { name: "name", required: true, placeholder: "e.g. CT-16 IC", value: v0.name ?? (ed ? ed.name : f.name || "") })),
+        el("label", {}, "Year", el("input", { name: "year", type: "number", min: 1980, max: 2100, value: v0.year ?? (ed ? ed.year || "" : f.year || "") })),
+        el("label", {}, "Class", el("select", { name: "base", onchange: (e) => { st.form = Object.assign(keepVals(), { base: e.target.value }); render(); } },
+          [["ic", "IC (combustion)"], ["ev", "EV (electric)"]].map(([k, v]) => el("option", { value: k, selected: k === base }, v)))),
+        el("label", {}, "Status", el("select", { name: "status" }, Object.entries(STATUS).map(([k, v]) => el("option", { value: k, selected: k === (v0.status || (ed && ed.status) || f.status || "built") }, v)))),
+        el("label", { class: "wide" }, "Notes", el("input", { name: "notes", placeholder: "What this car is, where the numbers come from", value: v0.notes ?? (ed ? ed.notes || "" : "") }))),
+      el("div", { class: "seg", role: "radiogroup", "aria-label": "What this car is" },
+        el("label", { class: "check" }, el("input", { type: "radio", name: "kind", checked: rec, onchange: () => { st.form = Object.assign(keepVals(), { sim: false }); render(); } }),
+          el("span", {}, el("b", {}, "Record"), " — a past car: its own specs and competition results. Nothing is taken from the CT-17 and it is not simulated (Simulate on its card does that later).")),
+        el("label", { class: "check" }, el("input", { type: "radio", name: "kind", checked: !rec, onchange: () => { st.form = Object.assign(keepVals(), { sim: true }); render(); } }),
+          el("span", {}, el("b", {}, `Run on the ${BASES[base]}`), " — a design or concept: the inputs you type replace the CT-17's, blanks keep the CT-17 value."))),
+      el("h4", { class: "kicker" }, rec ? "Specs (leave blank what you don't know: it stays blank)" : "Specs (leave blank to keep the base model's value)"),
       el("div", { class: "fgrid specs" }, specsFor(base).map(([k, label, unit, key, m]) => { const b = baseVal(base, key);
-        return el("label", {}, `${label} [${unit}]`, el("input", { name: k, type: "number", step: "any", placeholder: b == null || Array.isArray(b) ? "" : fmt(b * m, 4) })); })),
-      el("label", { class: "check" }, el("input", { type: "checkbox", name: "withbuild" }), ` Also include the ${Object.keys(S.overrides[base] || {}).length} change(s) made to the ${base.toUpperCase()} car on this site`),
-      el("div", { class: "acts" }, el("button", { class: "btn primary", type: "submit" }, "Add the car"), el("button", { class: "btn ghost-light", type: "button", onclick: () => { st.form = null; render(); } }, "Cancel")));
-    box.append(el("span", { class: "kicker" }, "Add a car"), el("h2", {}, "Add a car to the catalog"),
-      el("p", {}, `Every car runs on the UConn vehicle model: pick the base (IC or EV), then type the numbers you have. Anything left blank keeps the base model's value, shown greyed. Attach hard points, frame tubes, a dyno sheet, a .tir or CAD afterwards with Attach on the car's card.`), form);
+        return el("label", {}, `${label} [${unit}]`, el("input", { name: k, type: "number", step: "any", value: pre(k, key, m), placeholder: rec || b == null || Array.isArray(b) ? "" : fmt(b * m, 4) })); })),
+      rec ? el("h4", { class: "kicker" }, "Competition results (optional)") : null,
+      rec ? el("div", { class: "fgrid specs" }, RESULT_EVENTS.flatMap((ev) => [
+        el("label", {}, `${EVENT_NAMES[ev]} time [s]`, el("input", { name: ev + "_t", type: "number", step: "any", min: 0, value: preEv(ev, "t") })),
+        el("label", {}, `${EVENT_NAMES[ev]} points`, el("input", { name: ev + "_p", type: "number", step: "any", min: 0, value: preEv(ev, "p") }))])) : null,
+      !rec ? el("label", { class: "check" }, el("input", { type: "checkbox", name: "withbuild" }), ` Also include the ${Object.keys(S.overrides[base] || {}).length} change(s) made to the ${base.toUpperCase()} car on this site`) : null,
+      el("div", { class: "acts" }, el("button", { class: "btn primary", type: "submit" }, ed ? "Save the car" : "Add the car"), el("button", { class: "btn ghost-light", type: "button", onclick: () => { st.form = null; render(); } }, "Cancel")));
+    box.append(el("span", { class: "kicker" }, ed ? "Edit a car" : "Add a car"), el("h2", {}, ed ? `Edit ${ed.name}` : "Add a car to the catalog"),
+      el("p", {}, rec ? "A record keeps a past car as it was: type the specs and results you have. It does not change the baseline cars and nothing is filled in from the CT-17."
+        : "Every model car runs on the UConn vehicle model: type the numbers you have; anything left blank keeps the base model's value, shown greyed. Attach hard points, frame tubes, a dyno sheet, a .tir or CAD afterwards with Attach on the car's card."), form);
     return box;
   }
 
@@ -327,8 +364,8 @@ const CATALOG = (() => {
           el("button", { class: "btn ghost-light small", onclick: () => exportPack(t.id).catch((e) => alert(e.message || e)) }, "Export pack"),
           p._shared || TEAM.canPush ? el("button", { class: "btn ghost-light small", title: "Write this pack to the site's shared catalog (needs write access)", onclick: () => publish(t.id) }, "Publish") : null),
         el("div", { class: "showroom" }, cars.map((c) => carCard(p, c)),
-          t.id === "uconn" && !st.q && st.cls === "all" ? el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: "uconn", base: "ic", status: "built", name: "CT-16 IC", year: 2025 }; render(); } },
-            el("b", {}, "Older UConn cars"), el("span", {}, "Add CT-14 to CT-16 with the specs you have.")) : null,
+          t.id === "uconn" && !st.q && st.cls === "all" ? el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: "uconn", base: "ic", status: "built", name: "CT-16 IC", year: 2025, record: true }; render(); } },
+            el("b", {}, "Older UConn cars"), el("span", {}, "Add CT-14 to CT-16 as records: their own specs and results, the baseline untouched.")) : null,
           el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: t.id }; render(); } }, el("b", {}, "+ Add a car"), el("span", {}, `to ${t.name}`))));
     });
     return [head, st.form ? teamForm() : null, compareTable(), ...sections].filter(Boolean);

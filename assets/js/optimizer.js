@@ -34,7 +34,7 @@
     const list = [{ k: "@here", name: "This car (inputs on screen)", base: S.car, overrides: () => Object.assign({}, OV()), team: null }];
     try {
       const packs = typeof CATALOG !== "undefined" ? await CATALOG.load() : {};
-      for (const p of Object.values(packs)) for (const c of p.cars) list.push({ k: `${p.team.id}/${c.id}`, name: `${p.team.name} · ${c.name}${c.year ? " (" + c.year + ")" : ""}`, base: c.base, overrides: () => Object.assign({}, c.overrides || {}), team: p.team, car: c });
+      for (const p of Object.values(packs)) for (const c of p.cars) if (c.sim !== false) list.push({ k: `${p.team.id}/${c.id}`, name: `${p.team.name} · ${c.name}${c.year ? " (" + c.year + ")" : ""}`, base: c.base, overrides: () => Object.assign({}, c.overrides || {}), team: p.team, car: c });
     } catch (e) { /* the Garage is optional */ }
     return list;
   }

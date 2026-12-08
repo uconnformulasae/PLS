@@ -13,7 +13,7 @@ const RACE = (() => {
     if (st.garage) return st.garage;
     const out = [];
     try { const packs = typeof CATALOG !== "undefined" ? await CATALOG.load() : {};
-      for (const p of Object.values(packs)) for (const c of p.cars) out.push({ k: `${p.team.id}/${c.id}`, name: `${c.name}`, team: p.team.name, base: c.base, overrides: c.overrides || {} }); } catch (e) { /* optional */ }
+      for (const p of Object.values(packs)) for (const c of p.cars) if (c.sim !== false) out.push({ k: `${p.team.id}/${c.id}`, name: `${c.name}`, team: p.team.name, base: c.base, overrides: c.overrides || {} }); } catch (e) { /* optional */ }
     return (st.garage = out);
   }
   function options() {
