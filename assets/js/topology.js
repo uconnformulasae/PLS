@@ -3,7 +3,8 @@
    pickups) in a design space (a box around its pickups, or your own CAD body), its load cases from the lap
    (assets/data/topology3d_<car>.json, or the bridge's topology_loads() with the inputs as they stand), 3-D SIMP on a
    voxel grid in Web Workers (stiffest for the material kept, or lightest that keeps a safety factor on yield), the
-   surface, its stress, STL export, and the new part's mass put into the car.
+   surface, its stress, STL export, and the new part's mass put into the car. The page is one studio card (the look of
+   studiokit.js) with a step per stage: part & loads, design space, optimize, machine-ready part, into the car.
    Loaded after app.js; uses its helpers (V, plot, plotDiv, line, el, fmt, table, call, setStatus, render, pending, runSim).
    The settings are shared with the workspace tab (localStorage ws.topo.opt / ws.topo.custom). */
 "use strict";
@@ -12,7 +13,7 @@ PAGES.splice(PAGES.findIndex((p) => p.id === "chassis") + 1, 0,
   { id: "topology", label: "Topology Optimization", intro: "Topology optimization takes a 3-D design space (your CAD model of the part, or a box around its pickups), works out how the lap's forces act on it, and removes the material that is not needed: the stiffest part for the material kept, or the lightest part that keeps a safety factor. The new part's mass then goes back into the car." });
 
 const TOPO = {
-  core: null, loads: {}, loadsFrom: {}, cad: null, run: null, prob: null, res: null, live: null, msg: "", busy: false, err: "",
+  core: null, step: 0, cam: null, loads: {}, loadsFrom: {}, cad: null, run: null, prob: null, res: null, live: null, msg: "", busy: false, err: "",
   opt: null, custom: null, shape: null, conv: null,
   pref(k, d) { try { const v = localStorage.getItem("ws." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   save() { try { localStorage.setItem("ws.topo.opt", JSON.stringify(this.opt)); localStorage.setItem("ws.topo.custom", JSON.stringify(this.custom)); } catch (e) { /* private mode */ } },
@@ -40,7 +41,7 @@ function withTopo(b, draw) {
 }
 const topoPart = () => TOPO.core.partOf(TOPO.loads[S.car], TOPO.opt, TOPO.custom, S.car);
 const topoProblem = () => TOPO.core.makeProblem(TOPO.loads[S.car], TOPO.opt, TOPO.custom, TOPO.cad, S.car);
-const topoSet = (k, v) => { TOPO.opt[k] = v; TOPO.save(); render(); };
+const topoSet = (k, v) => { TOPO.core.setOpt(TOPO.opt, k, v); TOPO.save(); render(); };
 const topoMsg = () => document.querySelectorAll(".topo-msg").forEach((m) => { m.textContent = TOPO.msg; });
 
 async function topoRun() {
@@ -61,7 +62,7 @@ async function topoRun() {
   render();
   try {
     const out = await run.start();
-    TOPO.res = C.summarise(P, out);
+    TOPO.res = C.summarise(P, out); TOPO.step = 3;      // straight to the machine-ready part
     TOPO.msg = `${out.stopped ? "Stopped" : out.converged ? "Converged" : "Iteration limit"} after ${out.history.length} iterations, ${out.seconds.toFixed(1)} s` + (out.note ? `: ${out.note}` : "");
     setStatus(`Topology: ${P.part.name} ${fmt(TOPO.res.mass_g, 4)} g · ${TOPO.msg}`, "ok");
   } catch (e) { TOPO.msg = "Failed: " + e.message; setStatus("Topology failed: " + e.message, "err"); }
@@ -94,136 +95,210 @@ function topoStl() {
   setStatus(`${name} written (${(mesh.index.length / 3).toLocaleString()} triangles, mm, car axes)`, "ok");
 }
 
-// ------------------------------------------------------------------ setup
+// ------------------------------------------------------------------ helpers of the cards below the studio
 const topoRow = (label, ctl, note, title) => el("label", { class: "ctl", title: title || note || "", style: "display:inline-flex;gap:6px;align-items:center;margin:0 14px 8px 0" }, label, ctl);
 const topoSel = (opts, v, on) => el("select", { onchange: (e) => on(e.target.value) }, Object.entries(opts).map(([k, l]) => el("option", { value: k, selected: String(k) === String(v) }, l)));
 const topoTable = (...kids) => el("div", { class: "tablewrap" }, el("table", {}, ...kids));
 const topoNum = (v, on, a = {}) => el("input", Object.assign({ type: "number", value: v, style: "width:80px", onchange: (e) => on(+e.target.value) }, a));
 
-V("topology", "topo_run", "Optimize a part", "Pick the part and its design space, then optimize. The loads come from acceleration, skidpad and autocross; the design runs in your browser on several cores at once.", (b) => withTopo(b, () => {
-  const C = TOPO.core, o = TOPO.opt, car = S.car, part = topoPart(), mats = TOPO.loads[car].materials || C.DEFAULT_MATS, busy = !!TOPO.run;
-  const fileIn = el("input", { type: "file", accept: ".stl,.obj", hidden: true, onchange: () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) topoImport(f); } });
-  const space = (() => { try { const P = topoProblem(); return P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; } catch (e) { return null; } })();
-  b.append(el("div", {},
-    topoRow("Part", topoSel(C.PARTS, o.part, (v) => topoSet("part", v))),
-    o.part !== "custom" ? topoRow("Axle", topoSel({ front: "Front", rear: "Rear" }, o.axle, (v) => topoSet("axle", v))) : null,
-    topoRow("Material", topoSel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name} (${m.yield_MPa} MPa)`])), o.material, (v) => topoSet("material", v))),
-    topoRow("Goal", topoSel({ stiff: "Stiffest for the material kept", light: "Lightest that keeps a safety factor" }, o.goal, (v) => topoSet("goal", v))),
-    o.goal === "light" ? topoRow("Safety factor", topoNum(o.sf, (v) => topoSet("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), "On yield, 99th-percentile von Mises stress of the worst load case") : null,
-    topoRow(o.goal === "light" ? "Start from" : "Material kept", topoNum(o.volfrac, (v) => topoSet("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }),
-      `Volume fraction: the share of the design space the part fills${space ? ` (the space is ${fmt(space, 3)} g, so ${fmt(o.volfrac * space, 3)} g)` : ""}`),
-    topoRow("Mesh", topoSel(C.RES, o.res, (v) => topoSet("res", +v))),
-    topoRow("Made by", topoSel(C.MAKE, o.extrude ? "plate" : "free", (v) => topoSet("extrude", v === "plate")), C.MAKE_NOTE),
-    topoRow("Smallest member", topoNum(o.rmin, (v) => topoSet("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "Density filter radius in elements: larger gives fewer, thicker members"),
-    topoRow("Iterations at most", topoNum(o.maxit, (v) => topoSet("maxit", Math.max(5, Math.round(v))), { min: 5, max: 300, step: 5 }))));
-  // design space
-  b.append(el("div", { class: "ctl", style: "margin:2px 0 8px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center" },
-    el("b", {}, "Design space:"),
-    el("label", {}, el("input", { type: "radio", name: "topo-space", checked: o.space === "cad", onchange: () => topoSet("space", "cad") }), " my 3-D CAD model"),
-    el("label", {}, el("input", { type: "radio", name: "topo-space", checked: o.space === "box", onchange: () => topoSet("space", "box") }), " a box around the pickups"),
-    o.space === "box" ? topoRow("room around them [mm]", topoNum(o.pad, (v) => topoSet("pad", v), { min: 0, max: 80, step: 1 })) : null,
-    o.space === "box" ? topoRow("plate thickness [mm]", topoNum(o.thick, (v) => topoSet("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "A flat part (a rocker) is designed in a plate this thick with the pins' bores through it; 0 for a box.") : null,
-    o.space === "cad" ? el("span", {}, el("button", { class: "btn small", onclick: () => fileIn.click() }, TOPO.cad ? "Replace the CAD model…" : "Import the CAD model (STL, OBJ)…"), fileIn) : null,
-    o.space === "cad" && TOPO.cad ? el("span", { class: "muted" }, `${TOPO.cad.name}, ${TOPO.cad.n.toLocaleString()} triangles`) : null,
-    o.space === "cad" && TOPO.cad ? topoRow("units", topoSel({ mm: "mm", m: "m", in: "inch" }, TOPO.cad.units, (v) => { TOPO.cad.units = v; render(); })) : null,
-    o.space === "cad" && TOPO.cad ? el("span", { style: "display:inline-flex;gap:4px;align-items:center" }, "move [mm]", ...[0, 1, 2].map((k) => topoNum(o.off[k], (v) => { o.off[k] = v; TOPO.save(); render(); }, { step: 1, style: "width:64px", "aria-label": "offset " + "xyz"[k] }))) : null,
-    o.space === "cad" && TOPO.cad && part ? el("button", { class: "btn small", onclick: () => { o.off = C.centreOffset(part, TOPO.cad, o); TOPO.save(); render(); } }, "Centre on the pickups") : null,
-    o.space === "cad" && TOPO.cad ? el("label", {}, el("input", { type: "checkbox", checked: !!o.mirror, onchange: (e) => topoSet("mirror", e.target.checked) }), " mirror (a right-side part)") : null));
-  if (o.space === "cad" && !TOPO.cad) b.append(el("p", { class: "muted", style: "font-size:12.5px;margin:0 0 8px" }, "Export the part (or the room it may fill) from the assembly as STL or OBJ, so it sits in car axes: x forward, y left, z up, from the hard-point file's origin. STEP and IGES open in the Workspace's Topology tab. Pickups outside the model are kept as bosses."));
-  // loads
-  if (o.part !== "custom") b.append(el("div", { class: "ctl", style: "margin:0 0 8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
-    el("span", { class: "muted" }, TOPO.loadsFrom[car] === "inputs" ? "Loads from the lap with your inputs." : "Loads from the baseline car's lap (pre-computed)."),
-    el("button", { class: "btn small", disabled: busy, title: "Run the events with the inputs as they stand and take the part loads from that lap", onclick: (e) => topoLoadsFromInputs(e.target) }, "Loads from my inputs"),
-    TOPO.loadsFrom[car] === "inputs" ? el("button", { class: "btn small", onclick: () => { delete TOPO.loads[car]; render(); } }, "Back to the baseline") : null));
-  b.append(el("div", { class: "ctl", style: "margin-top:4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
-    busy ? el("button", { class: "btn", onclick: () => TOPO.run?.stop() }, "Stop") : el("button", { class: "btn navy", disabled: !part, onclick: topoRun }, "Optimize"),
-    el("span", { class: "muted topo-msg" }, TOPO.msg),
-    el("span", { style: "flex:1" }),
-    el("a", { href: "workspace.html#topology", target: "_top", class: "muted", style: "font-size:12.5px" }, "Open in the Workspace (3-D view, STEP / IGES)")));
-  const r = TOPO.res;
-  if (!r) { if (!busy) b.append(el("p", { class: "muted" }, part ? `No design yet: press Optimize. ${part.name}, ${part.cases.length} load case(s); ${part.notes?.[0] || ""}` : "No loads for this part on this axle.")); return; }
-  const kpi = (label, value, note) => el("div", { class: "kpi" }, el("div", { class: "k" }, label), el("div", { class: "v" }, value), note ? el("div", { class: "d" }, note) : null);
-  b.append(el("div", { class: "kpis", style: "margin-top:8px" },
-    kpi("Optimized part", `${fmt(r.mass_g, 4)} g`, `design space ${fmt(r.space_g, 4)} g` + (r.cad_g ? `, CAD body ${fmt(r.cad_g, 4)} g` : "")),
-    kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
-    kpi("Mesh", `${r.meta.elements.toLocaleString()} elements`, `${fmt(r.meta.grid.h_mm, 3)} mm, ${r.out.history.length} iterations${r.out.converged ? "" : r.out.stopped ? " (stopped)" : " (limit)"}`),
-    kpi("Material", r.mat.name, `${r.part.count || 2} on the car`)));
-}), { wide: true, first: true });
+// ------------------------------------------------------------------ the studio: one card, a step per stage
+/* In the look of the subsystem studios (studiokit.js: navy blueprint panel, chapter bar, headline, the 3-D stage on
+   the left, the settings on the right): 1 the part and its loads, 2 the design space, 3 the optimization (live),
+   4 the machine-ready part (the machined profile, its stress, the STL), 5 the new part into the car. */
+const TOPO_STEPS = [
+  { name: "Part & loads", foot: "Forces from the lap: the envelope of acceleration, skidpad and autocross (plus a bump), carried through the corner's links to the part's pickups. Drag to turn, scroll to zoom." },
+  { name: "Design space", foot: "The room the part may fill. Every pickup's boss is kept solid; held pickups (red) are fixed, loaded ones (orange) carry each case." },
+  { name: "Optimize", foot: "SIMP on 8-node hexahedra in parallel Web Workers: material is removed where the load cases do not need it." },
+  { name: "Machine-ready part", foot: "The density field made into a part you can cut: one profile through the plate, smoothed, the bosses filleted on, the bores true circles. Export the STL (mm, car axes) into CAD and check it in FEA." },
+  { name: "Into the car", foot: "The new part's mass goes into the car's mass; run the simulation for what it does to the events." },
+];
+const TOPO_COL = { support: "#ff6b6b", load: "#ee6921", boss: "#93a4c6", off: "#4a5a80", space: "#7fb0ff", part: "#dfe6f3", arrow: "#2dd4bf" };
+const tSel = (opts, v, on, label = "") => el("select", { class: "stu-num", "aria-label": label, onchange: (e) => on(e.target.value) }, Object.entries(opts).map(([k, l]) => el("option", { value: k, selected: String(k) === String(v) }, l)));
+const tNum = (v, on, a = {}) => el("input", Object.assign({ type: "number", class: "stu-num", value: v, onchange: (e) => on(+e.target.value) }, a));
+const tGo = (i) => { TOPO.step = Math.max(0, Math.min(TOPO_STEPS.length - 1, i)); render(); };
 
-// ------------------------------------------------------------------ the shape in 3-D
 function topoTraces() {
-  const C = TOPO.core, o = TOPO.opt, tr = [];
+  const C = TOPO.core, o = TOPO.opt, tr = [], step = TOPO.step || 0;
   let P = TOPO.res ? { meta: TOPO.res.meta, part: TOPO.res.part } : TOPO.run ? TOPO.prob : null;
   if (!P) { try { P = topoProblem(); } catch (e) { P = null; } }
   const part = P?.part || topoPart();
-  const mesh3d = (m, extra) => { const p = m.positions, I = m.index, x = [], y = [], z = [], i = [], j = [], k = []; for (let a = 0; a < p.length; a += 3) { x.push(p[a]); y.push(p[a + 1]); z.push(p[a + 2]); } if (I) for (let a = 0; a < I.length; a += 3) { i.push(I[a]); j.push(I[a + 1]); k.push(I[a + 2]); } else for (let a = 0; a < x.length; a += 3) { i.push(a); j.push(a + 1); k.push(a + 2); } return Object.assign({ type: "mesh3d", x, y, z, i, j, k, hoverinfo: "skip", flatshading: false, lighting: { ambient: 0.55, diffuse: 0.8, specular: 0.15, roughness: 0.6 }, lightposition: { x: 1e4, y: 2e4, z: 3e4 } }, extra); };
-  // design space: a ghost of the voxels (or the CAD body)
-  if (P?.meta && o.view?.space !== false) {
+  const lit = { ambient: 0.45, diffuse: 0.85, specular: 0.45, roughness: 0.35, fresnel: 0.2 };
+  const mesh3d = (m, extra) => { const p = m.positions, I = m.index, x = [], y = [], z = [], i = [], j = [], k = []; for (let a = 0; a < p.length; a += 3) { x.push(p[a]); y.push(p[a + 1]); z.push(p[a + 2]); } if (I) for (let a = 0; a < I.length; a += 3) { i.push(I[a]); j.push(I[a + 1]); k.push(I[a + 2]); } else for (let a = 0; a < x.length; a += 3) { i.push(a); j.push(a + 1); k.push(a + 2); } return Object.assign({ type: "mesh3d", x, y, z, i, j, k, hoverinfo: "skip", flatshading: false, lighting: lit, lightposition: { x: 1e4, y: 2e4, z: 3e4 } }, extra); };
+  // the design space: a ghost, plain in step 2, faint elsewhere
+  if (P?.meta && step <= 2) {
     const val = new Float32Array(P.meta.grid.nx * P.meta.grid.ny * P.meta.grid.nz), m = (TOPO.res ? null : P.spec?.mask);
     if (m) for (let e = 0; e < val.length; e++) val[e] = m[e] ? 1 : 0; else TOPO.res?.out.act.forEach((e) => { val[e] = 1; });
-    tr.push(mesh3d(C.isoSurface(P.meta.grid, P.meta.frame, val, 0.5), { color: "#2a78d6", opacity: 0.08, name: "design space" }));
+    tr.push(mesh3d(C.isoSurface(P.meta.grid, P.meta.frame, val, 0.5), { color: TOPO_COL.space, opacity: step === 1 ? 0.22 : 0.07, name: "design space" }));
   }
-  // the design: live, or the result
-  let val = null, scal = null;
-  if (TOPO.res) { val = TOPO.res.val; if (o.colour === "stress") scal = TOPO.res.vm; }
-  else if (TOPO.run && TOPO.live?.xPhys && TOPO.prob) val = C.gridValues(TOPO.prob, TOPO.live.xPhys);
-  if (val) {
-    const m = TOPO.res ? C.partMesh(TOPO.res, o, scal) : C.isoSurface(P.meta.grid, P.meta.frame, val, +o.iso || 0.5, scal);
-    if (m.index.length) tr.push(mesh3d(m, scal ? { intensity: Array.from(m.scalar), colorscale: "Viridis", cmin: 0, cmax: TOPO.res.mat.yield_MPa / Math.max(1, +o.sf || 2), colorbar: { thickness: 10, len: 0.7, title: { text: "MPa", side: "right" } }, hovertemplate: "%{intensity:.3g} MPa<extra></extra>", hoverinfo: undefined } : { color: "#0B2152", opacity: 1, name: "part" }));
+  if (o.space === "cad" && TOPO.cad && step <= 1) tr.push(mesh3d({ positions: C.cadTris(TOPO.cad, o), index: null }, { color: "#9aa7bd", opacity: 0.18, name: "CAD" }));
+  // the design: live or the raw density in step 3, the machined part from step 4
+  let m = null, scal = null;
+  if (step === 2) {
+    if (TOPO.res) m = C.isoSurface(TOPO.res.meta.grid, TOPO.res.meta.frame, TOPO.res.val, 0.5);
+    else if (TOPO.run && TOPO.live?.xPhys && TOPO.prob) m = C.isoSurface(P.meta.grid, P.meta.frame, C.gridValues(TOPO.prob, TOPO.live.xPhys), 0.5);
+    if (m) C.smooth(m, 4, 0.5, -0.53);
+  } else if (step >= 3 && TOPO.res) {
+    if (o.colour === "stress" && step === 3) scal = TOPO.res.vm;
+    m = C.partMesh(TOPO.res, o, scal);
   }
+  if (m && m.index.length) tr.push(mesh3d(m, scal ? { intensity: Array.from(m.scalar), colorscale: [[0, "#1e3a8a"], [0.5, "#2dd4bf"], [0.8, "#facc15"], [1, "#ee6921"]], cmin: 0, cmax: TOPO.res.mat.yield_MPa / Math.max(1, +o.sf || 2),
+    colorbar: { thickness: 10, len: 0.6, x: 0.98, tickfont: { color: "#c9d6ee", family: S3_FONT }, title: { text: "MPa", side: "right", font: { color: "#c9d6ee" } } }, hovertemplate: "%{intensity:.3g} MPa<extra></extra>", hoverinfo: undefined }
+    : { color: step >= 3 ? TOPO_COL.part : "#b8c6e0", name: "part" }));
+  // the pickups, and the forces of the shown case (steps 1 and 2)
   if (part) {
-    const col = { support: "#c0392b", load: "#eb6834", boss: "#8a9099", off: "#cccccc" }, pk = part.pickups;
-    tr.push({ type: "scatter3d", mode: "markers+text", x: pk.map((q) => q.p_mm[0]), y: pk.map((q) => q.p_mm[1]), z: pk.map((q) => q.p_mm[2]), text: pk.map((q) => q.name), textposition: "top center", textfont: { size: 10, color: "#47526a" },
-      marker: { size: 5, color: pk.map((q) => col[q.role] || "#888"), line: { color: "#fff", width: 1 } }, hovertemplate: pk.map((q) => `${q.name}: ${C.ROLES[q.role]}, boss ${fmt(q.boss_mm, 3)} mm<extra></extra>`) });
+    const pk = part.pickups;
+    tr.push({ type: "scatter3d", mode: step <= 1 ? "markers+text" : "markers", x: pk.map((q) => q.p_mm[0]), y: pk.map((q) => q.p_mm[1]), z: pk.map((q) => q.p_mm[2]), text: pk.map((q) => q.name), textposition: "top center", textfont: { size: 10, color: "#c9d6ee", family: S3_FONT },
+      marker: { size: step >= 3 ? 3 : 5, color: pk.map((q) => TOPO_COL[q.role] || "#888"), line: { color: "#000e2f", width: 1 } }, hovertemplate: pk.map((q) => `${q.name}: ${C.ROLES[q.role]}, boss ${fmt(q.boss_mm, 3)} mm<extra></extra>`) });
     const c = part.cases[Math.min(o.showCase || 0, part.cases.length - 1)];
-    if (c && o.view?.arrows !== false) {
+    if (c && step <= 1) {
       const xs = pk.map((q) => q.p_mm), span = Math.max(30, ...[0, 1, 2].map((k) => Math.max(...xs.map((p) => p[k])) - Math.min(...xs.map((p) => p[k]))));
       const fmax = Math.max(1, ...part.cases.flatMap((x) => Object.values(x.loads).map((l) => Math.hypot(...l.F))));
-      const lx = [], ly = [], lz = [], cx = [], cy = [], cz = [], txt = [];
+      const list = [], tips = { x: [], y: [], z: [], t: [] };
       for (const [n, l] of Object.entries(c.loads)) {
-        const q = pk.find((z) => z.name === n), F = l.F, f = Math.hypot(...F); if (!q || !f) continue;
-        const s = 0.45 * span / fmax, t = q.p_mm.map((v, k) => v + F[k] * s);
-        lx.push(q.p_mm[0], t[0], null); ly.push(q.p_mm[1], t[1], null); lz.push(q.p_mm[2], t[2], null);
-        cx.push(t[0]); cy.push(t[1]); cz.push(t[2]); txt.push(`${n}: ${fmt(f, 3)} N`);
+        const q = pk.find((z) => z.name === n), f = Math.hypot(...l.F); if (!q || !f) continue;
+        const v = l.F.map((F) => F * 0.7 * span / fmax); list.push({ p: q.p_mm, v, col: TOPO_COL.arrow });
+        tips.x.push(q.p_mm[0] + v[0]); tips.y.push(q.p_mm[1] + v[1]); tips.z.push(q.p_mm[2] + v[2]); tips.t.push(`${n}: ${fmt(f, 3)} N`);
       }
-      if (lx.length) {
-        tr.push({ type: "scatter3d", mode: "lines", x: lx, y: ly, z: lz, line: { color: "#2a78d6", width: 5 }, hoverinfo: "skip" });
-        tr.push({ type: "scatter3d", mode: "markers", x: cx, y: cy, z: cz, marker: { size: 5, symbol: "diamond", color: "#2a78d6" }, text: txt, hovertemplate: "%{text}<extra></extra>" });
+      if (list.length) {
+        tr.push(s3Arrows(list, { r: span * 0.022, rmin: 0.6, min: span * 0.01, name: "forces" }));
+        tr.push({ type: "scatter3d", mode: "text", x: tips.x, y: tips.y, z: tips.z, text: tips.t, textfont: { size: 11, color: TOPO_COL.arrow, family: S3_FONT }, textposition: "top center", hoverinfo: "skip" });
       }
     }
   }
-  if (o.space === "cad" && TOPO.cad && !TOPO.res) tr.push(mesh3d({ positions: C.cadTris(TOPO.cad, o), index: null }, { color: "#9aa7bd", opacity: 0.18, name: "CAD" }));
   return tr;
 }
 function topoDrawShape() {
   const p = TOPO.shape; if (!p || !p.isConnected || typeof Plotly === "undefined") return;
-  const cam = p._fullLayout?.scene?.camera;
-  Plotly.react(p, topoTraces(), { margin: { l: 0, r: 0, t: 0, b: 0 }, showlegend: false, paper_bgcolor: "#fff", uirevision: "topo",
-    scene: { aspectmode: "data", xaxis: { title: "x [mm]" }, yaxis: { title: "y [mm]" }, zaxis: { title: "z [mm]" }, camera: cam || { eye: { x: 1.4, y: 1.2, z: 0.9 } } } },
-  { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["resetCameraLastSave3d"] });
+  const ax = (t) => ({ title: { text: t, font: { color: "#93a4c6", size: 11 } }, color: "#93a4c6", gridcolor: "rgba(147,164,198,.16)", zerolinecolor: "rgba(147,164,198,.3)", showbackground: false, tickfont: { size: 10 } });
+  // the camera: kept while turning it within the setup steps; the finished part is first seen face on (along the plate's normal)
+  const r = TOPO.res, onPart = (TOPO.step || 0) >= 3 && r, want = onPart ? `part ${r.part.name} ${r.out.seconds}` : "setup";
+  if (TOPO.camKey !== want) {
+    TOPO.camKey = want; TOPO.cam = null;
+    const A = r?.meta?.frame?.axes;
+    if (onPart && A) { const e = [0, 1, 2].map((k) => 2.0 * A[2][k] + 0.55 * A[0][k] + 0.45 * A[1][k]), up = Math.abs(A[2][2]) > 0.8 ? A[1] : [0, 0, 1];
+      TOPO.cam = { eye: { x: e[0], y: e[1], z: e[2] }, up: { x: up[0], y: up[1], z: up[2] } }; }
+  }
+  Plotly.react(p, topoTraces(), { margin: { l: 0, r: 0, t: 0, b: 0 }, showlegend: false, paper_bgcolor: WS_C.navy, plot_bgcolor: WS_C.navy, uirevision: want,
+    font: { family: S3_FONT, color: "#c9d6ee", size: 11 }, hoverlabel: { bgcolor: "#000e2f", bordercolor: WS_C.orange, font: { family: S3_FONT, color: "#fff", size: 12 } },
+    scene: { aspectmode: "data", bgcolor: WS_C.navy, xaxis: ax("x [mm]"), yaxis: ax("y [mm]"), zaxis: ax("z [mm]"), camera: TOPO.cam || { eye: { x: 1.05, y: 0.9, z: 0.65 } }, dragmode: "orbit" } },
+  { responsive: true, displaylogo: false, displayModeBar: false, scrollZoom: true }).then(() => {
+    if (!p._topoCam) { p._topoCam = true; p.on("plotly_relayout", (e) => { if (e["scene.camera"]) TOPO.cam = e["scene.camera"]; }); }
+  });
 }
-V("topology", "topo_design", "The part in 3-D", "Drag to turn it, scroll to zoom. Faint blue: the design space. Red: held pickups, orange: loaded, grey: kept solid. Blue arrows: the forces of the shown load case.", (b) => withTopo(b, () => {
-  const o = TOPO.opt, part = topoPart();
-  b.append(el("div", { class: "ctl", style: "display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:6px" },
-    part ? topoRow("Load case shown", topoSel(Object.fromEntries(part.cases.map((c, i) => [i, c.name])), o.showCase || 0, (v) => { o.showCase = +v; TOPO.save(); topoDrawShape(); })) : null,
-    TOPO.res ? topoRow("Colour", topoSel({ density: "the part", stress: "von Mises stress" }, o.colour, (v) => { o.colour = v; TOPO.save(); topoDrawShape(); })) : null,
-    TOPO.res ? topoRow("Surface at density", el("input", { type: "range", min: 0.2, max: 0.8, step: 0.05, value: o.iso || 0.5, oninput: (e) => { o.iso = +e.target.value; topoDrawShape(); }, onchange: () => TOPO.save() })) : null,
-    TOPO.res ? el("label", {}, el("input", { type: "checkbox", checked: !!o.smooth, onchange: (e) => { o.smooth = e.target.checked; TOPO.save(); topoDrawShape(); } }), " smooth") : null,
-    TOPO.res ? el("button", { class: "btn small", onclick: topoStl, title: "The smoothed surface as a binary STL, mm, car axes: import it into CAD as the start of the new part" }, "Export STL") : null));
-  TOPO.shape = el("div", { class: "plot", style: "height:560px" });
-  b.append(TOPO.shape);
-  requestAnimationFrame(topoDrawShape);
-}), { wide: true });
+function topoDrawConv() {
+  const p = TOPO.conv; if (!p || !p.isConnected || typeof Plotly === "undefined") return;
+  const h = TOPO.res ? TOPO.res.out.history.map((x) => ({ it: x.it, c: x.compliance, ch: x.change })) : TOPO.live?.history || [];
+  const ax = { color: "#93a4c6", gridcolor: "rgba(147,164,198,.14)", zeroline: false, tickfont: { size: 9 } };
+  Plotly.react(p, [{ x: h.map((x) => x.it), y: h.map((x) => x.c), mode: "lines", line: { color: WS_C.orange, width: 2 }, name: "compliance" },
+    { x: h.map((x) => x.it), y: h.map((x) => x.ch), mode: "lines", yaxis: "y2", line: { color: TOPO_COL.arrow, width: 1.3, dash: "dot" }, name: "change" }],
+  { margin: { l: 36, r: 30, t: 6, b: 24 }, height: 150, showlegend: false, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { family: S3_FONT, color: "#c9d6ee", size: 10 },
+    xaxis: Object.assign({ title: { text: "iteration", font: { size: 9 } } }, ax), yaxis: Object.assign({ type: "log" }, ax), yaxis2: Object.assign({ overlaying: "y", side: "right", rangemode: "tozero" }, ax, { gridcolor: "rgba(0,0,0,0)" }) },
+  { displayModeBar: false, responsive: true });
+}
+
+/* the headline of each step: [title, line under it] */
+function topoHead(part, o, P, space_g) {
+  const r = TOPO.res, step = TOPO.step || 0;
+  if (!part) return ["No loads for this part on this axle.", "Pick another part or the other axle."];
+  if (step === 0) { const f = Math.max(0, ...part.cases.flatMap((c) => Object.values(c.loads).map((l) => Math.hypot(...l.F)))); return [`${part.name[0].toUpperCase() + part.name.slice(1)}: ${part.cases.length} load case${part.cases.length === 1 ? "" : "s"}, up to ${fmt(f, 3)} N on a pickup.`, part.notes?.[0] || "The forces the lap puts on the part."]; }
+  if (step === 1) return P ? [P.meta.slab ? `A ${fmt(+o.thick, 3)} mm plate around the pickups: ${fmt(space_g, 3)} g of ${P.mat.name}.` : `${o.space === "cad" ? "Your CAD body" : "A box around the pickups"}: ${fmt(space_g, 3)} g of ${P.mat.name}.`,
+    `${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm; the part keeps ${fmt(100 * o.volfrac, 3)} % of it (${fmt(o.volfrac * space_g, 3)} g), of which the bosses are ${fmt(P.meta.bossFrac * space_g, 3)} g.`] : ["The design space could not be built.", TOPO.msg || ""];
+  if (step === 2) return TOPO.run ? [`Optimizing the ${part.name}…`, TOPO.msg] : r ? [`${r.out.converged ? "Converged" : "Done"} in ${r.out.history.length} iterations, ${fmt(r.out.seconds, 3)} s.`, "The raw density field: next, the part as it is machined."] : [`Ready to optimize the ${part.name}.`, TOPO.msg || "Press Optimize: it runs in your browser on several cores, a minute or two at the standard mesh."];
+  if (!r) return ["No design yet.", "Optimize the part first (step 3)."];
+  if (step === 3) return [`${fmt(r.mass_g, 3)} g of ${r.mat.name}, safety factor ${fmt(r.sf, 3)}.`, `${r.meta.slab && r.meta.extrude ? `A ${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm plate profile: mill or water-jet it.` : "A free 3-D shape: cast or print it, or machine it in 5 axes."} ${r.part.count || 2} on the car; the design space was ${fmt(r.space_g, 4)} g.`];
+  return [`${r.part.count || 2} × ${fmt(r.mass_g, 3)} g into the car.`, "Type the mass of the part it replaces; the difference goes into the car's mass."];
+}
+
+V("topology", "topo_run", "Topology studio", "Pick the part, its design space and material, optimize it in your browser, and take the machine-ready part (STL) and its mass into the car.", (b) => withTopo(b, () => {
+  const C = TOPO.core, car = S.car, part = topoPart(), mats = TOPO.loads[car].materials || C.DEFAULT_MATS, o = C.optFor(TOPO.opt, part, mats), busy = !!TOPO.run, r = TOPO.res, step = (TOPO.step = TOPO.step || 0);
+  let P = null; try { P = topoProblem(); } catch (e) { /* shown in the headline */ }
+  const space_g = P ? P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3 : null;
+  const head = el("div", { class: "stu-head" }, el("span", { class: "stu-tag" }, `CT-17 ${car.toUpperCase()} · TOPOLOGY`),
+    el("span", { class: "stu-view" }, TOPO_STEPS[step].name.toUpperCase() + (part ? " · " + part.name.toUpperCase() : "")),
+    el("span"), el("img", { src: "assets/img/logo.png", alt: "UConn Formula SAE", class: "stu-logo" }));
+  const steps = el("div", { class: "stu-steps", style: `grid-template-columns:repeat(${TOPO_STEPS.length},1fr)` }, ...TOPO_STEPS.map((s, i) => el("button", { class: (i === step ? "on " : "") + (i < step ? "done" : ""), onclick: () => tGo(i) }, el("i", {}), el("span", {}, `${i + 1} · ${s.name}`))));
+  const [h, sub] = topoHead(part, o, P, space_g);
+  const title = el("div", { class: "stu-title" }, el("h2", {}, h), el("p", { class: step === 2 ? "topo-msg" : "" }, sub));
+  TOPO.shape = el("div", { class: "stu-canvas stu-3d", style: "min-height:520px" });
+  const side = el("div", { class: "stu-side" });
+  b.append(el("section", { class: "panel bp stu eng s3 topo-studio" }, el("i", { class: "tick tl" }), el("i", { class: "tick tr" }), el("i", { class: "tick bl" }), el("i", { class: "tick br" }),
+    head, steps, title, el("div", { class: "stu-body" }, el("div", { class: "stu-stage" }, TOPO.shape), side), el("div", { class: "stu-foot" }, TOPO_STEPS[step].foot)));
+  const next = step < TOPO_STEPS.length - 1 ? el("button", { class: "btn small primary", disabled: (step >= 2 && !r) || null, onclick: () => tGo(step + 1) }, `Next: ${TOPO_STEPS[step + 1].name.toLowerCase()} →`) : null;
+  const kids = [];
+  if (step === 0) {
+    kids.push(el("h4", {}, "The part"), stuRow("Part", tSel(C.PARTS, o.part, (v) => topoSet("part", v), "Part")),
+      o.part !== "custom" ? stuRow("Axle", tSel({ front: "Front", rear: "Rear" }, o.axle, (v) => topoSet("axle", v), "Axle")) : null);
+    if (part) kids.push(el("h4", {}, "Load case shown"), el("div", { class: "stu-subs" }, ...part.cases.map((c, i) => el("button", { class: i === Math.min(o.showCase || 0, part.cases.length - 1) ? "on" : "", title: c.why || "", onclick: () => { TOPO.opt.showCase = i; TOPO.save(); render(); } }, c.name))));
+    if (o.part !== "custom") kids.push(el("h4", {}, "Loads"), el("p", { class: "stu-note" }, TOPO.loadsFrom[car] === "inputs" ? "From the lap with your inputs." : "From the baseline car's lap (pre-computed). Which cases are used, and the pickups' roles: the Load cases card below."),
+      el("div", { class: "stu-btns", style: "margin-top:6px" }, el("button", { class: "btn small ghost-light", disabled: busy || null, onclick: (e) => topoLoadsFromInputs(e.target) }, "Loads from my inputs"),
+        TOPO.loadsFrom[car] === "inputs" ? el("button", { class: "btn small ghost-light", onclick: () => { delete TOPO.loads[car]; render(); } }, "Back to the baseline") : null));
+    else kids.push(el("p", { class: "stu-note" }, "A custom part: type its pickups, forces and moments in the Load cases card below."));
+  } else if (step === 1) {
+    const fileIn = el("input", { type: "file", accept: ".stl,.obj", hidden: true, onchange: () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) topoImport(f); } });
+    kids.push(el("h4", {}, "Design space"), el("div", { class: "stu-subs" }, el("button", { class: o.space === "box" ? "on" : "", onclick: () => topoSet("space", "box") }, "Around the pickups"), el("button", { class: o.space === "cad" ? "on" : "", onclick: () => topoSet("space", "cad") }, "My CAD model")));
+    if (o.space === "box") kids.push(stuRow("Room around them", tNum(o.pad, (v) => topoSet("pad", v), { min: 0, max: 80, step: 1 }), "mm"),
+      stuRow("Plate thickness", tNum(o.thick, (v) => topoSet("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm"),
+      el("p", { class: "stu-note" }, `Pickups in one plane make a plate this thick with the pins' bores through it; 0 for a box. ${part?.design?.plate_mm ? `This part starts at ${part.design.plate_mm} mm.` : ""}`));
+    else {
+      kids.push(el("div", { class: "stu-btns", style: "margin-top:4px" }, el("button", { class: "btn small primary", onclick: () => fileIn.click() }, TOPO.cad ? "Replace the CAD model…" : "Import STL or OBJ…"), fileIn));
+      if (TOPO.cad) kids.push(stuKv("Model", `${TOPO.cad.name}`), stuRow("Units", tSel({ mm: "mm", m: "m", in: "inch" }, TOPO.cad.units, (v) => { TOPO.cad.units = v; render(); }, "Units")),
+        ...[0, 1, 2].map((k) => stuRow(`Move ${"xyz"[k]}`, tNum(o.off[k], (v) => { TOPO.opt.off[k] = v; TOPO.save(); render(); }, { step: 1 }), "mm")),
+        el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.mirror, onchange: (e) => topoSet("mirror", e.target.checked) }), "Mirror (a right-side part)"),
+        part ? el("div", { class: "stu-btns", style: "margin-top:4px" }, el("button", { class: "btn small ghost-light", onclick: () => { TOPO.opt.off = C.centreOffset(part, TOPO.cad, TOPO.opt); TOPO.save(); render(); } }, "Centre on the pickups")) : null);
+      else kids.push(el("p", { class: "stu-note" }, "Export the part (or the room it may fill) from the assembly so it sits in car axes: x forward, y left, z up. STEP and IGES open in the Workspace's Topology tab."));
+    }
+    if (P) kids.push(el("h4", {}, "The space"), stuKv("Elements", P.meta.elements.toLocaleString()), stuKv("Element size", `${fmt(P.meta.grid.h_mm, 3)} mm`), stuKv("Mass if solid", `${fmt(space_g, 4)} g`), stuKv("Bosses", `${fmt(P.meta.bossFrac * space_g, 3)} g`));
+  } else if (step === 2) {
+    kids.push(el("h4", {}, "Material and goal"),
+      stuRow("Material", tSel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name}`])), o.material, (v) => topoSet("material", v), "Material")),
+      el("p", { class: "stu-note" }, `${mats[o.material]?.yield_MPa} MPa, ${mats[o.material]?.rho} kg/m³.` + (C.isComposite(o.material) ? " A quasi-isotropic laminate (in-plane stiffness, a design allowable): cut it from carbon sheet with the loads in the plate. Use your supplier's values." : "")),
+      stuRow("Goal", tSel({ stiff: "Stiffest for the material", light: "Lightest at a safety factor" }, o.goal, (v) => topoSet("goal", v), "Goal")),
+      o.goal === "light" ? stuRow("Safety factor", tNum(o.sf, (v) => topoSet("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), "on yield") : null,
+      stuRow(o.goal === "light" ? "Start from" : "Material kept", tNum(o.volfrac, (v) => topoSet("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), space_g ? `${fmt(o.volfrac * space_g, 3)} g` : ""),
+      el("h4", {}, "Solver"),
+      stuRow("Mesh", tSel(C.RES, o.res, (v) => topoSet("res", +v), "Mesh")),
+      stuRow("Made by", tSel({ plate: "Machined from plate", free: "Any 3-D shape" }, o.extrude ? "plate" : "free", (v) => topoSet("extrude", v === "plate"), "Made by")),
+      stuRow("Smallest member", tNum(o.rmin, (v) => topoSet("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements"),
+      stuRow("Iterations at most", tNum(o.maxit, (v) => topoSet("maxit", Math.max(5, Math.round(v))), { min: 5, max: 300, step: 5 })),
+      el("div", { class: "stu-btns" }, busy ? el("button", { class: "btn small primary", onclick: () => TOPO.run?.stop() }, "Stop") : el("button", { class: "btn small primary", disabled: !P || null, onclick: topoRun }, r ? "Optimize again" : "Optimize")),
+      el("p", { class: "stu-note topo-msg" }, TOPO.msg));
+    if (busy || r) { TOPO.conv = el("div", { style: "margin-top:6px" }); kids.push(el("h4", {}, "Convergence"), TOPO.conv, el("p", { class: "stu-note" }, "Orange: summed compliance (lower is stiffer). Teal: the largest density change.")); }
+  } else if (step === 3 && r) {
+    kids.push(el("h4", {}, "The part"), stuKv("Mass", `${fmt(r.mass_g, 4)} g`), stuKv("Safety factor", fmt(r.sf, 3)), stuKv("Von Mises p99", `${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
+      stuKv("Material", r.mat.name), r.meta.slab ? stuKv("Plate", `${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm`) : null, stuKv("On the car", `${r.part.count || 2}`),
+      el("h4", {}, "Show"), el("div", { class: "stu-subs" }, el("button", { class: o.colour !== "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "density"; TOPO.save(); topoDrawShape(); render(); } }, "The part"), el("button", { class: o.colour === "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "stress"; TOPO.save(); render(); } }, "Stress")),
+      !(r.meta.slab && r.meta.extrude) ? el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.smooth, onchange: (e) => { TOPO.opt.smooth = e.target.checked; TOPO.save(); topoDrawShape(); } }), "Smooth the surface") : null,
+      el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoStl, title: "Binary STL, mm, car axes" }, "Export STL")),
+      el("p", { class: "stu-note" }, "Linear, static, isotropic: no fatigue or buckling. Check the CAD part in FEA before it is cut."));
+  } else if (step === 4 && r) {
+    if (r.part.name === "custom part") kids.push(el("p", { class: "stu-note" }, "A custom part is not one of the car's parts: add its mass change under Chassis & Frame."));
+    else {
+      const key = "vehicle:mass.mass_no_driver", inp = S.data[S.car].schema.inputs.find((i) => i.key === key), n = r.part.count || 2;
+      const old = tNum(r.cad_g ? Math.round(r.cad_g) : "", () => {}, { min: 0, step: 1, placeholder: "g each" }), note = el("p", { class: "stu-note" });
+      kids.push(el("h4", {}, "The swap"), stuRow("Current part", old, "g each"), stuKv("New part", `${fmt(r.mass_g, 4)} g each`), stuKv("Car without driver", `${fmt(key in S.overrides[S.car] ? S.overrides[S.car][key] : inp.value, 4)} kg`),
+        el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: () => {
+          const g0 = +old.value; if (!(g0 > 0)) { note.textContent = "Type the current part's mass first."; return; }
+          const dm = C.massChange_kg(r, g0), ov = S.overrides[S.car], now = key in ov ? ov[key] : inp.value;
+          ov[key] = +(now + dm).toFixed(4); render(); pending();
+          setStatus(`Car mass ${dm >= 0 ? "+" : ""}${fmt(dm, 3)} kg (${n} × ${r.part.name}). Press Run simulation for the lap times.`, "ok");
+        } }, "Put into the car"), el("button", { class: "btn small ghost-light", onclick: () => runSim() }, "Run simulation")), note);
+    }
+  } else kids.push(el("p", { class: "stu-note" }, "Optimize the part first."), el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: () => tGo(2) }, "← Optimize")));
+  kids.push(el("div", { class: "stu-btns" }, step > 0 ? el("button", { class: "btn small ghost-light", onclick: () => tGo(step - 1) }, "← Back") : null, next,
+    step === 0 ? el("a", { href: "workspace.html#topology", target: "_top", class: "stu-note", style: "align-self:center" }, "Open in the Workspace") : null));
+  side.append(...kids.filter(Boolean));
+  requestAnimationFrame(() => { topoDrawShape(); topoDrawConv(); });
+}), { wide: true, first: true });
 
 // ------------------------------------------------------------------ cases, convergence, into the lap
 V("topology", "topo_cases", "Load cases from the lap", "The envelope of the corner's contact-patch forces over acceleration, skidpad and autocross (left wheel: x forward, y left, z up) plus a bump case, and the forces they put on the part's pickups. Compliance and stress are of the final shape.", (b) => withTopo(b, () => {
   const o = TOPO.opt, part = topoPart(); if (!part) throw new Error("no loads for this part");
-  const ax = o.part !== "custom" ? TOPO.loads[S.car].axles[o.axle].cases : [], r = TOPO.res, key = part.key || "custom", on = (o.caseOn = o.caseOn || {})[key] || {};
+  const ax = o.part !== "custom" ? TOPO.loads[S.car].axles[part.axle || o.axle].cases : [], r = TOPO.res, key = part.key || "custom", on = (o.caseOn = o.caseOn || {})[key] || {};
   const rc = (n) => r && r.part.name === part.name ? r.cases.find((c) => c.name === n) : null;
   b.append(topoTable( el("thead", {}, el("tr", {}, ["use", "load case", "from", "contact patch Fx / Fy / Fz [N]", "forces on the part [N]", "compliance [J]", "von Mises p99 [MPa]"].map((h) => el("th", {}, h)))),
-    el("tbody", {}, part.cases.map((c, i) => { const a = ax[i], x = rc(c.name); return el("tr", {},
+    el("tbody", {}, part.cases.map((c, i) => { const a = c.why ? null : ax.find((z) => z.name === c.name), x = rc(c.name); return el("tr", {},
       el("td", {}, el("input", { type: "checkbox", checked: on[i] !== false, onchange: (e) => { o.caseOn[key] = Object.assign({}, on, { [i]: e.target.checked }); TOPO.save(); render(); } })),
-      el("td", {}, c.name), el("td", { class: "muted", title: a?.why || "" }, a ? (a.event === "design rule" || !a.event ? a.why || "" : `${EVENT_NAMES[a.event] || a.event}, ${fmt(a.s, 3)} m`) : ""),
+      el("td", {}, c.name), el("td", { class: "muted", title: a?.why || c.why || "" }, a ? (a.event === "design rule" || !a.event ? a.why || "" : `${EVENT_NAMES[a.event] || a.event}, ${fmt(a.s, 3)} m`) : (c.why || "")),
       el("td", { class: "num" }, a ? `${fmt(a.Fx, 3)} / ${fmt(a.Fy, 3)} / ${fmt(a.Fz, 3)}` : ""),
       el("td", {}, Object.entries(c.loads).map(([n, l]) => `${n} ${fmt(Math.hypot(...l.F), 3)}${Math.hypot(...l.M) ? ` (+${fmt(Math.hypot(...l.M), 3)} N·m)` : ""}`).join(", ")),
       el("td", { class: "num" }, x ? fmt(x.compliance, 4) : "–"), el("td", { class: "num" }, x ? fmt(x.p99, 3) : "–")); }))));
@@ -248,34 +323,6 @@ function topoCustom() {
         el("td", {}, el("button", { class: "btn small", onclick: () => { P.splice(i, 1); put(); } }, "Remove")))))),
     el("button", { class: "btn small", onclick: () => { P.push({ name: `pickup ${P.length + 1}`, p_mm: [0, 0, 0], boss_mm: 8, role: "support" }); put(); } }, "Add a pickup"));
 }
-
-function topoDrawConv() {
-  const p = TOPO.conv; if (!p || !p.isConnected) return;
-  const h = TOPO.res ? TOPO.res.out.history.map((x) => ({ it: x.it, c: x.compliance, ch: x.change })) : TOPO.live?.history || [];
-  plot(p, [line(h.map((x) => x.it), h.map((x) => x.c), "compliance [J]"), line(h.map((x) => x.it), h.map((x) => x.ch), "largest density change", { yaxis: "y2", line: { width: 1.4, dash: "dot" } })],
-    { xaxis: { title: "iteration" }, yaxis: { title: "compliance [J]", type: "log" }, yaxis2: { title: "change", overlaying: "y", side: "right", rangemode: "tozero" } });
-}
-V("topology", "topo_conv", "Convergence", "Summed compliance of the load cases (lower is stiffer) and the largest density change, at each iteration.", (b) => withTopo(b, () => {
-  if (!TOPO.res && !TOPO.run) throw new Error("no design yet: press Optimize");
-  TOPO.conv = plotDiv(); b.append(TOPO.conv); topoDrawConv();
-}));
-
-V("topology", "topo_lap", "Into the lap", "The car with the new part: type the current part's mass, put the change into the car, and run the simulation for what it does to the events.", (b) => withTopo(b, () => {
-  const r = TOPO.res; if (!r) throw new Error("no design yet: press Optimize");
-  if (r.part.name === "custom part") throw new Error("a custom part is not one of the car's parts: add its mass change under Chassis & Frame");
-  const key = "vehicle:mass.mass_no_driver", inp = S.data[S.car].schema.inputs.find((i) => i.key === key), n = r.part.count || 2;
-  const old = el("input", { type: "number", min: 0, step: 1, value: r.cad_g ? Math.round(r.cad_g) : "", placeholder: "g each", style: "width:90px" });
-  const msg = el("span", { class: "muted" });
-  b.append(el("div", { class: "ctl", style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, "Current part", old, "g each →", el("b", {}, `${fmt(r.mass_g, 4)} g`),
-    el("button", { class: "btn navy", onclick: () => {
-      const g0 = +old.value; if (!(g0 > 0)) { msg.textContent = "Type the current part's mass first."; return; }
-      const dm = TOPO.core.massChange_kg(r, g0), ov = S.overrides[S.car], now = key in ov ? ov[key] : inp.value;
-      ov[key] = +(now + dm).toFixed(4); render(); pending();
-      setStatus(`Car mass ${dm >= 0 ? "+" : ""}${fmt(dm, 3)} kg (${n} × ${r.part.name}). Press Run simulation for the lap times.`, "ok");
-    } }, "Put the new mass in the car"),
-    el("button", { class: "btn", onclick: () => runSim() }, "Run simulation"), msg));
-  b.append(el("p", { class: "muted", style: "font-size:12.5px" }, `Changes the car's mass without driver (now ${fmt(key in S.overrides[S.car] ? S.overrides[S.car][key] : inp.value, 4)} kg) by ${n} × (new − current).${r.cad_g ? " Filled in: the CAD body's mass in this material." : ""}`));
-}));
 
 V("topology", "topo_about", "What the model is", "", (b) => withTopo(b, () => {
   const part = topoPart();

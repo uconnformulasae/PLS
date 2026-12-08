@@ -8,7 +8,8 @@
           {kind: "cad", tris: Float32Array}     a closed CAD body (9 numbers per triangle, mm, car axes); a pickup's
                                                 boss is the body's material around its pin (a ball is added only
                                                 where the body does not reach the pickup)
-   Pickups: "support" = held (every node inside its boss), "load" = carries the case's force and moment (spread over
+   Pickups: "support" = held (every node inside its boss; on a plate held at two or more bolts, a bolt finer than the
+   mesh is a pin on its axis), "load" = carries the case's force and moment (spread over
    the nodes inside its boss so they add up to it exactly), "boss" = kept solid, carries nothing, "off" = ignored.
    Every support and load boss is kept solid (passive) so the optimizer cannot cut a pickup off.
    extrude: one profile through the thickness along the frame's third axis (a part machined from plate; for the rocker
@@ -72,6 +73,8 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     if (slab) {   // a plate: room around the pickups in its plane, the plate's thickness through it
       for (const p of P) grow([p.q[0], p.q[1], 0], p.r + pad);
       const c = (Math.min(...w) + Math.max(...w)) / 2; lo[2] = c - slab / 2; hi[2] = c + slab / 2;
+      // pickups in a line (a pedal, a lever) leave a strip too narrow to bend in: at least 35 % as wide as long
+      for (const k of [0, 1]) { const want = 0.35 * (hi[1 - k] - lo[1 - k]); if (hi[k] - lo[k] < want) { const m = (hi[k] + lo[k]) / 2; lo[k] = m - want / 2; hi[k] = m + want / 2; } }
     } else {
       for (const p of P) grow(p.q, p.r + pad);
       const rmax = Math.max(...P.map((p) => p.r));
@@ -80,11 +83,16 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
   }
   const ext = [0, 1, 2].map((k) => hi[k] - lo[k]);
   // ---- grid: element size for about targetElements in the design space (one correction for a CAD body's fill);
-  // a plate gets a whole number of elements through its thickness, at least three
+  // a plate gets a whole number of elements through its thickness: three, or fewer for a large thin plate
   let h = Math.cbrt(ext[0] * ext[1] * ext[2] / targetElements), g, mask;
-  if (slab) h = slab / Math.max(3, Math.ceil(slab / h - 0.25));
+  if (slab) {
+    const area = ext[0] * ext[1], layers = Math.max(3, Math.ceil(slab / h - 0.25));
+    // a large thin plate (a swan neck) at three layers would be far over the mesh size: two, or one, through it
+    const n = layers > 3 ? layers : [3, 2, 1].find((k) => area * k ** 3 / slab ** 2 <= 1.5 * targetElements) || 1;
+    h = slab / n;
+  }
   for (let pass = 0; pass < 2; pass++) {
-    const n = ext.map((e) => Math.max(2, Math.ceil(e / h - 1e-6)));
+    const n = ext.map((e, k) => Math.max(slab && k === 2 ? 1 : 2, Math.ceil(e / h - 1e-6)));
     g = { nx: n[0], ny: n[1], nz: n[2], h, lo: lo.map((v, k) => v - (n[k] * h - ext[k]) / 2) };
     mask = tris ? voxelize(tris, g) : new Uint8Array(g.nx * g.ny * g.nz).fill(1);
     if (slab) for (const p of P) {   // the pins' bores, through the plate
@@ -160,7 +168,20 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
   };
   const fixed = new Uint8Array(3 * nn), sets = {};
   for (const p of P) sets[p.name] = nodesOf(p);
-  for (const p of P) if (p.role === "support") for (const n of sets[p.name]) fixed[3 * n] = fixed[3 * n + 1] = fixed[3 * n + 2] = 1;
+  /* A plate held at two or more bolts: a bolt whose bore is finer than the mesh (not cut) is a pin on its axis (the
+     node column nearest it, free to turn about it), so the bolts work together. Held over its whole boss instead, one
+     bolt could carry every moment by itself and leave the others' bosses as islands (a swan neck's frame mounts). */
+  const bolted = P.filter((p) => p.role === "support" && (p.hole_mm || 0) > 0);
+  const pins = new Set(slab && bolted.length >= 2 ? bolted.filter((p) => p.hole_mm / 2 < 0.6 * h).map((p) => p.name) : []);
+  for (const p of P) if (p.role === "support") {
+    let ns = sets[p.name];
+    if (pins.has(p.name)) {
+      const i = Math.min(nx, Math.max(0, Math.round((p.q[0] - g.lo[0]) / h))), j = Math.min(ny, Math.max(0, Math.round((p.q[1] - g.lo[1]) / h))), col = [];
+      for (let k = 0; k <= nz; k++) { const n = i + nnx * (j + nny * k); if (onNode[n]) col.push(n); }
+      if (col.length) ns = col; else pins.delete(p.name);
+    }
+    for (const n of ns) fixed[3 * n] = fixed[3 * n + 1] = fixed[3 * n + 2] = 1;
+  }
   // ---- loads: force spread evenly, moment as forces w x r with w = J^-1 M (J the nodes' polar inertia) - exact sums
   const loads = cases.map((c) => {
     const f = new Float64Array(3 * nn);
@@ -192,7 +213,7 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     extrude: extrude ? 2 : null, project };
   const meta = { grid: { nx, ny, nz, h_mm: h, lo_mm: g.lo }, frame: fr, elements: nact, bossFrac, cadElements: cad, cases: cases.map((c) => c.name),
     extrude: !!extrude, slab: slab ? { lo: g.lo[2], hi: g.lo[2] + nz * h } : null,
-    pickups: P.map((p) => ({ name: p.name, role: p.role, q: p.q, r: p.r, hole: slab && (p.hole_mm || 0) / 2 >= 0.6 * h ? p.hole_mm / 2 : 0, nodes: sets[p.name].length, onCad: p.onCad })), rho: material.rho, yield_MPa: material.yield_MPa };
+    pickups: P.map((p) => ({ name: p.name, role: p.role, q: p.q, r: p.r, hole: slab && (p.hole_mm || 0) > 0 ? p.hole_mm / 2 : 0, pin: pins.has(p.name), nodes: sets[p.name].length, onCad: p.onCad })), rho: material.rho, yield_MPa: material.yield_MPa };
   const lonely = meta.pickups.filter((p) => (p.role === "support" || p.role === "load") && !p.nodes);
   if (lonely.length) throw new Error(`no grid nodes at ${lonely.map((p) => p.name).join(", ")}: make its boss bigger or the grid finer`);
   return { spec, meta };

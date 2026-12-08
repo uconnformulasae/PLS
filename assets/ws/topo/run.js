@@ -4,8 +4,9 @@
    const run = new TopoRun(spec, {maxit, tol}, onIter);  await run.start();  run.stop();
    onIter({it, compliance, cases, volume, change, beta, grey, xPhys, seconds, note}) after every iteration; start()
    resolves with the final {xPhys, stress (per case, Pa), cases (compliance per case, J), history, converged, stopped}.
-   The final stresses and compliances are those of the 0/1 part (x > 0.5), the shape that gets machined. */
-import { setup, design, settled, cgTol } from "./simp3d.js";
+   The final stresses and compliances are those of the 0/1 part (x > 0.5, every boss joined to it: solid01 in
+   simp3d.js), the shape that gets machined. */
+import { setup, design, settled, cgTol, solid01 } from "./simp3d.js";
 
 export class TopoRun {
   constructor(spec, opt = {}, onIter = () => {}) {
@@ -47,16 +48,17 @@ export class TopoRun {
         }
       }
       // the final 0/1 design's compliances and stresses
-      const { cases, stress } = await this.evaluateAll();
+      const { cases, stress, xs, added } = await this.evaluateAll();
+      if (added) { for (let a = 0; a < xs.length; a++) if (xs[a]) this.m.xPhys[a] = Math.max(this.m.xPhys[a], 1); note = (note ? note + "; " : "") + `${added} element(s) added to join a boss the threshold had cut off`; }
       return { xPhys: Float32Array.from(this.m.xPhys), act: this.m.act, stress, cases, history, converged, stopped: this.stopped, note, volfrac: this.m.volfrac, seconds: (performance.now() - t0) / 1000 };
     } finally { this.workers.forEach((w) => w.terminate()); }
   }
   /* The 0/1 part of the current design (x > 0.5), solved by every worker for its cases. */
   async evaluateAll() {
-    const xs = Float64Array.from(this.m.xPhys, (v) => (v > 0.5 ? 1 : 0));
+    const { xs, added } = solid01(this.m);
     const got = await Promise.all(this.workers.map((w) => this.post(w, { type: "evaluate", xs })));
     const cases = [], stress = []; this.share.forEach((ks, i) => ks.forEach((k, j) => { cases[k] = got[i].c[j]; stress[k] = got[i].s[j]; }));
-    return { cases, stress, xs };
+    return { cases, stress, xs, added };
   }
   /* Yield safety factor of the current design: 99th-percentile von Mises of its 0/1 part, worst load case. */
   async safety() {

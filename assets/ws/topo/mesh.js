@@ -106,8 +106,10 @@ export function machined(grid, frame, val, slab, pickups = [], scal = null, opt 
   /* The outline is smoothed as a signed distance (mm, + inside) rather than as a density: a gaussian of about one
      element takes the voxel steps off without thinning a member away, the bosses join their members with a fillet
      (a smooth maximum), and the bores are cut as true circles. */
-  const D = sdf(F, NX, NY, 0.5, px);
+  const D0 = sdf(F, NX, NY, 0.5, px), D = Float32Array.from(D0);
   blur(D, NX, NY, (opt.blur ?? 0.8) * f);
+  // a member one or two elements wide would blur away: keep its core (the design's own outline, a quarter element in)
+  for (let s = 0; s < D.length; s++) D[s] = Math.max(D[s], D0[s] - 0.25 * h);
   const kf = (opt.fillet ?? 0.6) * h, smax = (a, b) => { const g = Math.max(kf - Math.abs(a - b), 0) / kf; return Math.max(a, b) + g * g * kf / 4; };
   for (const p of pickups) {
     const R = p.r + 2 * kf, I0 = Math.max(0, Math.floor((p.q[0] - R - X0) / px)), I1 = Math.min(NX - 1, Math.ceil((p.q[0] + R - X0) / px));

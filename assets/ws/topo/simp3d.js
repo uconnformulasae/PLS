@@ -224,12 +224,15 @@ function buildHierarchy(m) {
     const L = { nN, ndof: 3 * nN, coords, nb, size, A: new Float64Array(243 * nN), free, invD: new Float64Array(3 * nN),
       r: new Float64Array(3 * nN), x: new Float64Array(3 * nN), t: new Float64Array(3 * nN) };
     levels.push(L);
-    if (nN <= 400 || Math.min(...size) <= 2 || levels.length >= 8) break;
+    // semi-coarsening: a direction one element across (a thin plate's thickness) is kept, the others halved
+    const cf = size.map((sz) => sz > 2);
+    if (nN <= 400 || !cf.some(Boolean) || levels.length >= 8) break;
+    L.cf = cf;
     // coarse nodes: the even grid nodes that some fine node interpolates from (trilinear)
     const cmap = new Map(), ccoords = [], par = new Int32Array(8 * nN).fill(-1), pw = new Float64Array(8 * nN);
     for (let n = 0; n < nN; n++) {
       const c = [coords[3 * n], coords[3 * n + 1], coords[3 * n + 2]];
-      const opts = c.map((v) => (v % 2 ? [[(v - 1) / 2, 0.5], [(v + 1) / 2, 0.5]] : [[v / 2, 1]]));
+      const opts = c.map((v, d) => (!cf[d] ? [[v, 1]] : v % 2 ? [[(v - 1) / 2, 0.5], [(v + 1) / 2, 0.5]] : [[v / 2, 1]]));
       let q = 0;
       for (const [a, wa] of opts[0]) for (const [b, wb] of opts[1]) for (const [cc, wc] of opts[2]) {
         const key = a + 65536 * (b + 65536 * cc);
@@ -256,7 +259,8 @@ function galerkin(m) {
     const AP = new Float64Array(27 * 9), slotId = new Int32Array(27);
     for (let i = 0; i < F.nN; i++) {
       AP.fill(0); slotId.fill(-1);
-      const bx = Math.floor((coords[3 * i] - 1) / 2), by = Math.floor((coords[3 * i + 1] - 1) / 2), bz = Math.floor((coords[3 * i + 2] - 1) / 2);
+      const base = (d) => (F.cf[d] ? Math.floor((coords[3 * i + d] - 1) / 2) : coords[3 * i + d] - 1);
+      const bx = base(0), by = base(1), bz = base(2);
       for (let o = 0; o < 27; o++) {
         const j = nb[27 * i + o]; if (j < 0) continue;
         const b = 9 * (27 * i + o), fj0 = free[3 * j], fj1 = free[3 * j + 1], fj2 = free[3 * j + 2];
@@ -544,4 +548,48 @@ export function evaluate(m, xs, ks = m.loads.map((_, k) => k)) {
   const s = stress(m, Us);
   m.xPhys.set(keep); assemble(m);
   return { compliance, stress: s };
+}
+
+/* The 0/1 part (x > 0.5) with every boss joined to it. A member thinner than the filter can stay grey to the end and
+   vanish at the threshold, leaving a held or loaded boss as an island (the part then is a mechanism, and its stress
+   says nothing). Each boss cut off this way is joined to the part along the densest path through the design (Dijkstra,
+   cost 1.02 - x per element), made a solid member a few elements wide; a plate's columns go solid together.
+   Returns {xs, added (elements made solid)}. */
+export function solid01(m, xPhys = m.xPhys) {
+  const { nx, ny, nz, act, nact, passive, vof } = m, ne = nx * ny * nz, at = new Int32Array(ne).fill(-1);
+  for (let a = 0; a < nact; a++) at[act[a]] = a;
+  const xs = Float64Array.from(xPhys, (v) => (v > 0.5 ? 1 : 0));
+  const nbr = (a, f) => { const e = act[a], i = e % nx, j = ((e - i) / nx) % ny, k = (e - i - nx * j) / (nx * ny);
+    if (i > 0) f(at[e - 1]); if (i < nx - 1) f(at[e + 1]); if (j > 0) f(at[e - nx]); if (j < ny - 1) f(at[e + nx]); if (k > 0) f(at[e - nx * ny]); if (k < nz - 1) f(at[e + nx * ny]); };
+  let added = 0;
+  for (let pass = 0; pass < 8; pass++) {
+    // components of the solid elements; the bosses (passive solids) tell which matter
+    const comp = new Int32Array(nact).fill(-1), boss = []; let nc = 0;
+    for (let a = 0; a < nact; a++) if (xs[a] && comp[a] < 0) {
+      let nb = 0, size = 0; const st = [a]; comp[a] = nc;
+      while (st.length) { const b = st.pop(); size++; if (passive[b] === 1) nb++; nbr(b, (c) => { if (c >= 0 && xs[c] && comp[c] < 0) { comp[c] = nc; st.push(c); } }); }
+      boss.push({ nb, size }); nc++;
+    }
+    const withBoss = boss.map((b, c) => [b, c]).filter(([b]) => b.nb > 0);
+    if (withBoss.length < 2) break;
+    const main = withBoss.reduce((p, q) => (q[0].size > p[0].size ? q : p))[1], from = withBoss.find(([, c]) => c !== main)[1];
+    // Dijkstra from the cut-off component to the main one (binary heap)
+    const dist = new Float64Array(nact).fill(Infinity), prev = new Int32Array(nact).fill(-1), heap = [];
+    const push = (d, a) => { heap.push([d, a]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const t = heap[0], l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let s = i; if (a < heap.length && heap[a][0] < heap[s][0]) s = a; if (b < heap.length && heap[b][0] < heap[s][0]) s = b; if (s === i) break; [heap[s], heap[i]] = [heap[i], heap[s]]; i = s; } } return t; };
+    for (let a = 0; a < nact; a++) if (comp[a] === from) { dist[a] = 0; push(0, a); }
+    let hit = -1;
+    while (heap.length) {
+      const [d, a] = pop(); if (d > dist[a]) continue;
+      if (comp[a] === main) { hit = a; break; }
+      nbr(a, (c) => { if (c < 0 || passive[c] === -1) return; const nd = d + (comp[c] === main ? 0 : 1.02 - Math.min(1, xPhys[c])); if (nd < dist[c]) { dist[c] = nd; prev[c] = a; push(nd, c); } });
+    }
+    if (hit < 0) break;
+    // the path, widened by one element each way, solid through the plate
+    const path = new Set(); for (let a = hit; a >= 0 && comp[a] !== from; a = prev[a]) path.add(a);
+    const wide = new Set(path); for (const a of path) nbr(a, (c) => { if (c >= 0 && passive[c] !== -1) { wide.add(c); nbr(c, (d) => { if (d >= 0 && passive[d] !== -1 && xPhys[d] > 0.15) wide.add(d); }); } });
+    const vars = new Set([...wide].map((a) => vof[a]));
+    for (let a = 0; a < nact; a++) if (!xs[a] && passive[a] !== -1 && vars.has(vof[a])) { xs[a] = 1; added++; }
+  }
+  return { xs, added };
 }

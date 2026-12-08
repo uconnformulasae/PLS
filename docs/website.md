@@ -154,13 +154,19 @@ The **Multibody** page (`assets/js/multibody.js`) shows the car as a multibody s
 
 The **Topology Optimization** page (`assets/js/topology.js`) and the workspace's **Topology** tab
 (`assets/ws/topology3d.js`) run the same 3-D optimizer, `assets/ws/topo/core.js`: a part (rocker, upright, lower or
-upper wishbone, or a custom bracket from your own pickups) in a design space (your CAD body, or a box around its
+upper A-arm (wishbone), the rear and front wing swan necks, the brake caliper bracket, the brake pedal, the welded frame
+tabs at every chassis pickup (rocker pivot, coil-over, each A-arm leg, toe link), or a custom bracket from your own
+pickups) in a design space (your CAD body, or a box around its
 pickups), its load cases from acceleration, skidpad and autocross plus a bump case, carried through the corner's links
 to the pickups (`assets/data/topology3d_<car>.json` from `.github/build.py`, or `topology_loads()` in the bridge with
-the inputs as they stand). SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
+the inputs as they stand). On the page it is one studio card in the look of the subsystem studios (navy blueprint
+panel, chapter bar, headline, the 3-D stage and the settings beside it), a step per stage: 1 Part & loads, 2 Design
+space, 3 Optimize (live shape and convergence), 4 Machine-ready part (the machined profile, its stress, the STL;
+the page goes there when the run ends), 5 Into the car; the load-case table and the model notes are cards below it.
+SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
 part's mass goes into the car. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
-coarse grids, Chebyshev smoothing, W-cycle); a Heaviside projection sharpened in steps makes the part solid / void, and
+coarse grids, Chebyshev smoothing, W-cycle; a thin plate's thickness is not coarsened, the other two directions are); a Heaviside projection sharpened in steps makes the part solid / void, and
 its reported stress and stiffness are those of that 0/1 part. On a CAD body each pickup's boss is the body's own
 material around the pin, so bores and clevis gaps stay empty. A box around pickups that lie in one plane (a rocker,
 a wishbone) is a plate of the set thickness (12.7 mm by default) with the pins' bores cut through it and a boss ring
@@ -168,7 +174,21 @@ round each; supports and loads act on the bore's ring. "Machined from plate" (th
 the part's thickness (its third axis: the rocker's pivot axis), for a part you mill or water-jet, and the final part
 is drawn and exported as that profile extruded through the plate: the outline smoothed as a signed distance, the
 bosses filleted on, the bores true circles, flat faces (`machined()` in `topo/mesh.js`); its mass is that solid's.
-Too small a volume fraction for the bosses plus members is refused with the least that works. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
+Too small a volume fraction for the bosses plus members is refused with the least that works. Plate thickness,
+volume fraction and material are per part: each part starts from its design hint in the loads file (`design` in
+`parts3d`: a swan neck 6.35 mm at 12 %, a frame tab 4.8 mm 4130 at 50 %, a wishbone 9.5 mm) and keeps any value
+set for it; a large thin plate is meshed two or one element through. A plate held at two or more bolts has each bolt
+finer than the mesh as a pin on its axis, so the bolts share the moment. The final 0/1 part joins any held or loaded
+boss the threshold left as an island (a member thinner than the filter can stay grey) along the densest path through
+the design (`solid01` in `topo/simp3d.js`); its stress and mass are of that joined part. A frame tab is one plate of a
+double-shear clevis (half the pickup's force, four an axle). The swan necks
+carry half their wing's downforce and drag at the lap's top speed plus its mass in a bump, braking and cornering (and,
+front, the aero binder's 150 / 50 lbf design load); the frame tabs what the links put on the chassis, welded to the
+nearest tube of `IC/data/frame`; the caliper bracket the brake torque over the rotor's radius; the pedal 2000 N (FSAE).
+The wing mounts' bolt and frame positions, the caliper's place and the pedal box are ASSUMED in `fsae_vd/topology.py`
+(`WING_MOUNT`, `CALIPER`, `PEDAL`). Materials include carbon laminates (2x2 twill, plain weave, 5-harness satin, UD
+T700 and M40J quasi-isotropic, forged carbon) as in-plane properties with a design allowable, for parts cut from
+carbon sheet; the wing designer's skins and endplates, the frame tubes and the suspension links have carbon options. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
 three.js view. The settings are shared between the two.
 
 ## Pre-computed data

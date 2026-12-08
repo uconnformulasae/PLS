@@ -40,7 +40,7 @@ const STEP = Object.fromEntries(STEPS.map((s) => [s.id, s]));
 const val = (v, car) => (typeof v === "function" ? v(car) : v);
 const STATUS_ICON = { edit: "●", skip: "⤼", done: "✓" };
 const BASE_NAME = { ic: "CT-17 IC", ev: "CT-17 EV" };
-const DENSITY = { "Steel (7850)": 7850, "Aluminium (2700)": 2700, "Titanium (4430)": 4430, "CFRP (1550)": 1550, "Nylon / PA12 (1010)": 1010, "ABS (1050)": 1050, "Custom": null };
+const DENSITY = { "Steel (7850)": 7850, "Aluminium (2700)": 2700, "Titanium (4430)": 4430, "CFRP (1550)": 1550, "Carbon 2x2 twill laminate (1550)": 1550, "Carbon UD T700 laminate (1570)": 1570, "Forged carbon (1500)": 1500, "Carbon / foam sandwich (600)": 600, "Nylon / PA12 (1010)": 1010, "ABS (1050)": 1050, "Custom": null };
 
 const stepState = (app) => prefs.get("build.steps." + app.store.s.car, {});
 const setStep = (app, id, v) => { const s = stepState(app); if (v == null) delete s[id]; else s[id] = v; prefs.put("build.steps." + app.store.s.car, s); app.store.set({ buildSteps: Date.now() }); };

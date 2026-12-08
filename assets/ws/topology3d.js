@@ -6,8 +6,8 @@
 
    Parts with loads from the lap (assets/data/topology3d_<car>.json, fsae_vd.topology.parts3d; "Loads from my inputs"
    re-runs it with the workspace's inputs through the engine's topology_loads): rocker, upright, lower and upper
-   wishbone, each axle. Any other part (a bracket, a pedal, a mount, a hub) is a custom part: put its pickups where
-   they are, hold some, load others.
+   A-arm, caliper bracket and the frame tabs at the chassis pickups on each axle, the wings' swan necks and the brake
+   pedal. Any other part (a hub, an engine mount) is a custom part: put its pickups where they are, hold some, load others.
 
    Solver: topo/simp3d.js (hex elements, conjugate gradients, density filter, optimality criteria) on a pool of
    workers, one per load case (topo/run.js). The result: a closed surface (topo/mesh.js) shown over the design
@@ -20,7 +20,7 @@ import { prefs, setInput } from "./core/store.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -81,11 +81,11 @@ function mountSetup(host, app) {
   const num = (v, on, a = {}) => el("input", Object.assign({ type: "number", value: v, onchange: (e) => on(+e.target.value) }, a));
   const sel = (opts, v, on) => el("select", { onchange: (e) => on(e.target.value) }, Object.entries(opts).map(([k, l]) => el("option", { value: k, selected: String(k) === String(v) }, l)));
   const row = (label, ctl, unit, note) => el("div", { class: "prop" }, el("label", {}, label), el("div", { class: "prop-ctl" }, ctl, unit ? el("span", { class: "unit" }, unit) : null), note ? el("div", { class: "prop-note" }, note) : null);
-  const set = (k, v, what) => { T.opt[k] = v; save(); changed(what || "setup"); };
+  const set = (k, v, what) => { setOpt(T.opt, k, v); save(); changed(what || "setup"); };
   const draw = async () => {
     const car = app.store.s.car, o = T.opt;
     try { await loadsFor(app, car); } catch (e) { root.replaceChildren(el("div", { class: "empty" }, "The load cases could not be loaded: " + e.message)); return; }
-    const part = currentPart(app), data = T.loads[car], mats = MATS(app);
+    const part = currentPart(app), data = T.loads[car], mats = MATS(app), oe = optFor(o, part, mats);
     const busy = !!T.run;
     const sec = (title, open, ...kids) => el("details", { class: "gx-sec", open: prefs.get("topo.sec." + title, open) || null, ontoggle: (e) => prefs.put("topo.sec." + title, e.target.open) }, el("summary", {}, title), ...kids);
     // ---- part and loads
@@ -115,15 +115,16 @@ function mountSetup(host, app) {
             el("div", { class: "prop-ctl" }, el("button", { class: "btn small", title: "Move the model so its centre is at the pickups' centre", onclick: () => centreCad(app) }, "Centre on the pickups"),
               el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.mirror || null, onchange: (e) => set("mirror", e.target.checked) }), " mirror (a right-side part)")))) : null) : null,
       o.space === "box" ? row("Room around the pickups", num(o.pad, (v) => set("pad", v), { min: 0, max: 80, step: 1 }), "mm", "The box is laid along the part's own axes.") : null,
-      o.space === "box" ? row("Plate thickness", num(o.thick, (v) => set("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm", "When the pickups lie in one plane (a rocker) the box is a plate this thick, with the pins' bores through it. 0: a box as thick as the largest boss.") : null);
+      o.space === "box" ? row("Plate thickness", num(oe.thick, (v) => set("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm", "When the pickups lie in one plane (a rocker) the box is a plate this thick, with the pins' bores through it. 0: a box as thick as the largest boss.") : null);
     // ---- optimization
     const optSec = sec("Optimization", true,
-      row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name} (${m.yield_MPa} MPa, ${m.rho} kg/m³)`])), o.material, (v) => set("material", v))),
+      row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name} (${m.yield_MPa} MPa, ${m.rho} kg/m³)`])), oe.material, (v) => set("material", v)), null,
+        isComposite(oe.material) ? `A quasi-isotropic laminate: its in-plane stiffness, and a design allowable in place of the yield. Cut the part from carbon sheet (Made by: plate) with the loads in the plate; through the thickness a laminate is far weaker than this. Typical values: put in your supplier's.` : null),
       row("Goal", sel({ stiff: "Stiffest part for the material kept", light: "Lightest part that keeps a safety factor" }, o.goal, (v) => set("goal", v)), null,
         o.goal === "light" ? "Starts from the material below, settles the shape, checks the stress, and takes material away again until the next step would fall under the safety factor." : "Minimum compliance (the most stiffness) for the share of the design space kept."),
       o.goal === "light" ? row("Safety factor on yield", num(o.sf, (v) => set("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), null, "On the 99th-percentile von Mises stress of the worst load case.") : null,
-      row(o.goal === "light" ? "Material to start from" : "Material to keep", num(o.volfrac, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), "of the space",
-        (() => { try { const P = problem(app); const g = P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; return `The volume fraction. The design space is ${fmt(g, 3)} g of ${P.mat.name}: ${fmt(o.volfrac * 100, 3)} % is about ${fmt(o.volfrac * g, 3)} g, of which the bosses round the pins are ${fmt(P.meta.bossFrac * g, 3)} g.`; } catch (e) { return e.message ? `The volume fraction: ${e.message}.` : "The volume fraction: the share of the design space the new part fills."; } })()),
+      row(o.goal === "light" ? "Material to start from" : "Material to keep", num(oe.volfrac, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), "of the space",
+        (() => { try { const P = problem(app); const g = P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; return `The volume fraction. The design space is ${fmt(g, 3)} g of ${P.mat.name}: ${fmt(oe.volfrac * 100, 3)} % is about ${fmt(oe.volfrac * g, 3)} g, of which the bosses round the pins are ${fmt(P.meta.bossFrac * g, 3)} g.`; } catch (e) { return e.message ? `The volume fraction: ${e.message}.` : "The volume fraction: the share of the design space the new part fills."; } })()),
       row("Mesh", sel(RES, o.res, (v) => set("res", +v))),
       row("Made by", sel(MAKE, o.extrude ? "plate" : "free", (v) => set("extrude", v === "plate")), null, o.extrude ? MAKE_NOTE : null),
       row("Smallest member", num(o.rmin, (v) => set("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements", "The density filter's radius: larger gives fewer, thicker members (easier to machine)."),
@@ -132,13 +133,13 @@ function mountSetup(host, app) {
     let casesSec = null;
     if (part) {
       const key = part.key || "custom", on = (o.caseOn = o.caseOn || {})[key] || {};
-      const axleCases = o.part !== "custom" ? data.axles[o.axle].cases : null;
+      const axleCases = o.part !== "custom" ? data.axles[part.axle || o.axle].cases : null;
       casesSec = sec("Load cases", true, el("table", { class: "gx-t tp-cases" }, el("tbody", {}, part.cases.map((c, i) => {
-        const lc = axleCases?.[i];
+        const lc = c.why ? null : axleCases?.find((a) => a.name === c.name);
         return el("tr", {}, el("td", {}, el("label", {}, el("input", { type: "checkbox", checked: on[i] !== false || null, onchange: (e) => { o.caseOn[key] = Object.assign({}, on, { [i]: e.target.checked }); save(); changed("setup"); } }), " ", c.name)),
-          el("td", { class: "small muted", title: lc?.why || "" }, lc ? `Fx ${fmt(lc.Fx, 3)} · Fy ${fmt(lc.Fy, 3)} · Fz ${fmt(lc.Fz, 3)} N` : ""),
+          el("td", { class: "small muted", title: lc?.why || c.why || "" }, lc ? `Fx ${fmt(lc.Fx, 3)} · Fy ${fmt(lc.Fy, 3)} · Fz ${fmt(lc.Fz, 3)} N` : (c.why || "")),
           el("td", {}, el("button", { class: "mini", title: "Show this case's forces in the view", onclick: () => { o.showCase = i; save(); changed("view"); } }, o.showCase === i ? "●" : "○")));
-      }))), axleCases ? el("div", { class: "prop-note" }, `Contact-patch forces of the ${o.axle} left wheel (x forward, y left, z up), the envelope of the lap plus a bump case.`) : null);
+      }))), axleCases && part.cases.some((c) => !c.why && axleCases.find((a) => a.name === c.name)) ? el("div", { class: "prop-note" }, `Contact-patch forces of the ${part.axle || o.axle} left wheel (x forward, y left, z up), the envelope of the lap plus a bump case.`) : null);
     }
     // ---- pickups
     let pickSec = null;

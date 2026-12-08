@@ -77,7 +77,8 @@ export function wingEl(G, d, name) {
   e.baseMass = perim(b.unit.map(([px, py]) => [b.le[0] + b.chord * (px * bx[0] + s * py * bz[0]), b.le[1] + b.chord * (px * bx[1] + s * py * bz[1])])) * b.span;
   return e;
 }
-const PLATE_MATS = { "Carbon plate": 1550, "Carbon on foam core": 600, "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 };
+const PLATE_MATS = { "Carbon plate": 1550, "Carbon 2x2 twill plate": 1550, "Carbon plain weave plate": 1550, "Carbon UD quasi-isotropic plate": 1570,
+  "Carbon spread-tow plate": 1520, "Forged carbon": 1500, "Carbon on foam core": 600, "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 };   // as wings.js
 function wingPlates(G, d, wing) {
   return (((G.wing_stacks || {}).endplates || {})[wing] || []).map((p) => { const e = (d.plates || {})[p.name] || {};
     const o = { base: p, edited: Object.keys(e).length > 0, height: e.height ?? p.height, length: e.length ?? p.length, thickness: e.thickness ?? p.thickness, density: e.density ?? PLATE_MATS[e.material || "Carbon plate"] };

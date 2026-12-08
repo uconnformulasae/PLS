@@ -9,16 +9,26 @@ import { isoSurface, smooth, machined, volume } from "./mesh.js";
 export { isoSurface, smooth, stl, machined, volume } from "./mesh.js";
 export { world, local } from "./problem.js";
 
-export const PARTS = { rocker: "Rocker (bell crank)", upright: "Upright", lower_wishbone: "Lower wishbone", upper_wishbone: "Upper wishbone", custom: "Custom part (any bracket or mount)" };
+/* Every part the loads file can hold (fsae_vd.topology.parts3d); a part on one axle only (a wing's swan neck, the
+   pedal) is taken from that axle whichever is picked. */
+export const PARTS = { rocker: "Rocker (bell crank)", upright: "Upright", lower_wishbone: "Lower A-arm (wishbone)", upper_wishbone: "Upper A-arm (wishbone)",
+  rear_wing_mount: "Rear wing swan neck", front_wing_mount: "Front wing swan neck", caliper_bracket: "Brake caliper bracket", brake_pedal: "Brake pedal",
+  tab_chas_rocpiv: "Frame tab: rocker pivot", tab_chas_attpnt: "Frame tab: coil-over mount", tab_chas_lowfor: "Frame tab: lower A-arm, front leg",
+  tab_chas_lowaft: "Frame tab: lower A-arm, rear leg", tab_chas_uppfor: "Frame tab: upper A-arm, front leg", tab_chas_uppaft: "Frame tab: upper A-arm, rear leg",
+  tab_chas_tiepnt: "Frame tab: toe link", custom: "Custom part (any bracket or mount)" };
 export const RES = { 3000: "Quick (about 3,000 elements)", 8000: "Standard (about 8,000)", 16000: "Fine (about 16,000)", 30000: "Very fine (about 30,000, slow)" };
 export const MAKE = { free: "Any 3-D shape (cast, printed)", plate: "Machined from plate: one profile through the thickness" };
 export const MAKE_NOTE = "Machined from plate: every column of elements along the part's third axis (the rocker's pivot axis) is solid or empty together, so the result is a 2.5-D profile you can mill or water-jet. It is less stiff than a free 3-D shape of the same mass, and needs a few elements through each plate (a finer mesh).";
 export const ROLES = { support: "held", load: "loaded", boss: "kept solid", off: "ignored" };
 export const UNITS = { mm: 1, m: 1000, in: 25.4 };
-export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 } };
+export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 },
+  "cf-twill-qi": { name: "Carbon 2x2 twill 3K T300, quasi-isotropic", E_GPa: 47, nu: 0.3, rho: 1550, yield_MPa: 380 } };
+/* Carbon laminates (keys cf-*): in-plane properties of a quasi-isotropic layup, so a plate part (Machined from plate)
+   cut from carbon sheet; the "yield" is a design allowable. Through the thickness a laminate is much weaker. */
+export const isComposite = (key) => /^cf-/.test(key || "");
 export const OPT_VERSION = 2;
 export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, extrude: true,
-  off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
+  off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, byPart: {}, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
 /* The options with the ones saved in the browser. Settings saved before the plate design space (version 1) keep the
    part, loads and view but take the new solver settings (volume fraction, mesh, filter, plate), which they predate. */
 export function withSaved(saved) {
@@ -26,6 +36,20 @@ export function withSaved(saved) {
   const old = saved.v !== OPT_VERSION, solver = ["volfrac", "res", "rmin", "extrude", "pad", "maxit", "thick", "v"];
   for (const [k, v] of Object.entries(saved)) if (!(old && solver.includes(k))) o[k] = v;
   return o;
+}
+/* Plate thickness, material share and material are per part: a value set for a part is kept for it; otherwise the
+   part's design hint from the loads file (a swan neck is a thin, sparse plate, a frame tab steel), else the global value. */
+const HINT = { thick: "plate_mm", volfrac: "volfrac", material: "material" };
+export function optFor(o, part, mats) {
+  const own = o.byPart?.[o.part] || {}, d = (o.part !== "custom" && part?.design) || {}, r = Object.assign({}, o);
+  for (const [k, h] of Object.entries(HINT)) r[k] = own[k] ?? d[h] ?? o[k];
+  if (mats && !mats[r.material]) r.material = o.material;
+  return r;
+}
+/* Set an option; the per-part ones go to the part being designed. */
+export function setOpt(o, k, v) {
+  if (k in HINT) { o.byPart = Object.assign({}, o.byPart); o.byPart[o.part] = Object.assign({}, o.byPart[o.part], { [k]: v }); }
+  else o[k] = v;
 }
 export const defaultCustom = () => ({ pickups: [{ name: "mount A", p_mm: [0, 0, 0], boss_mm: 8, role: "support" }, { name: "load point", p_mm: [60, 0, 0], boss_mm: 8, role: "load", F: [0, 0, -1000], M: [0, 0, 0] }] });
 
@@ -38,11 +62,12 @@ export function partOf(loads, o, custom, car) {
       frame: { origin_mm: c, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }, pickups: P.map((p) => ({ name: p.name, p_mm: p.p_mm, boss_mm: p.boss_mm, role: p.role })),
       cases: [{ name: "custom", loads: Object.fromEntries(P.filter((p) => p.role === "load").map((p) => [p.name, { F: p.F || [0, 0, 0], M: p.M || [0, 0, 0] }])) }] };
   }
-  const d = loads?.axles?.[o.axle];
-  if (!d || d.error) return null;
-  const p = d.parts[o.part]; if (!p) return null;
-  const key = `${car}.${o.axle}.${o.part}`;
-  return Object.assign({}, p, { key, pickups: p.pickups.map((q) => Object.assign({}, q, { role: o.roles[`${key}.${q.name}`] || q.role, boss_mm: o.boss[`${key}.${q.name}`] || q.boss_mm })) });
+  const ok = (a) => loads?.axles?.[a] && !loads.axles[a].error && loads.axles[a].parts?.[o.part];
+  const axle = ok(o.axle) ? o.axle : ["front", "rear"].find(ok);
+  if (!axle) return null;
+  const p = loads.axles[axle].parts[o.part];
+  const key = `${car}.${axle}.${o.part}`;
+  return Object.assign({}, p, { key, axle, pickups: p.pickups.map((q) => Object.assign({}, q, { role: o.roles[`${key}.${q.name}`] || q.role, boss_mm: o.boss[`${key}.${q.name}`] || q.boss_mm })) });
 }
 export function caseList(part, o) {
   const on = o.caseOn?.[part.key || "custom"];
@@ -63,9 +88,9 @@ export function centreOffset(part, cad, o) {
   return [0, 1, 2].map((k) => +(((plo[k] + phi[k]) - (lo[k] + hi[k])) / 2).toFixed(2));
 }
 /* {part, mat, spec, meta}: the voxel problem for the options. */
-export function makeProblem(loads, o, custom, cad, car) {
-  const part = partOf(loads, o, custom, car); if (!part) throw new Error("no loads for this part yet");
-  const mats = loads?.materials || DEFAULT_MATS, mat = mats[o.material] || Object.values(mats)[0];
+export function makeProblem(loads, o0, custom, cad, car) {
+  const part = partOf(loads, o0, custom, car); if (!part) throw new Error("no loads for this part yet");
+  const mats = loads?.materials || DEFAULT_MATS, o = optFor(o0, part, mats), mat = mats[o.material] || Object.values(mats)[0];
   if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
   return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad, thick_mm: +o.thick || 0 }, caseIdx: caseList(part, o),
     targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin, extrude: !!o.extrude }) };

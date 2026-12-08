@@ -14,8 +14,15 @@ const WD = {
   set(design) { if (!this._d) this._d = {}; this._d[S.car] = design || { els: {}, plates: {} }; this.save(); },
   edited() { const d = this.load(); return Object.keys(d.els).length + Object.keys(d.plates).length > 0; },
 };
-const SKINS = { "Carbon, 2 plies on foam": 1.0, "Carbon, 3 plies": 1.3, "Carbon, 4 plies": 1.7, "Fibreglass, 3 plies": 1.9, "Aluminium sheet 0.8 mm": 2.2 };      // kg per m² of skin: typical figures, change them to yours
-const PLATE_MATS = { "Carbon plate": 1550, "Carbon on foam core": 600, "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 };                                // kg/m³
+// kg per m² of skin: typical figures, change them to yours. Carbon weaves: cured prepreg at about 40 % resin by weight
+// (a 200 g/m² fabric ply weighs about 0.33 kg/m² cured), foam core 3 mm at 52 kg/m³.
+const SKINS = { "Carbon, 2 plies on foam": 1.0, "Carbon, 3 plies": 1.3, "Carbon, 4 plies": 1.7,
+  "Carbon 2x2 twill 200 g/m², 2 plies on foam": 0.82, "Carbon 2x2 twill 200 g/m², 3 plies": 0.99, "Carbon plain weave 200 g/m², 3 plies": 0.98,
+  "Carbon 5-harness satin 370 g/m², 2 plies": 1.22, "Carbon UD 150 g/m², 4 plies (0/45/90/-45)": 0.92, "Carbon spread-tow 80 g/m², 4 plies": 0.54,
+  "Carbon spread-tow 80 g/m², 2 plies on foam": 0.43, "Forged carbon 1.5 mm": 2.25,
+  "Fibreglass, 3 plies": 1.9, "Aluminium sheet 0.8 mm": 2.2 };
+const PLATE_MATS = { "Carbon plate": 1550, "Carbon 2x2 twill plate": 1550, "Carbon plain weave plate": 1550, "Carbon UD quasi-isotropic plate": 1570,
+  "Carbon spread-tow plate": 1520, "Forged carbon": 1500, "Carbon on foam core": 600, "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 };   // kg/m³
 const wdBaseEls = () => { const e = GEO().wing_elements; return Array.isArray(e) ? e : []; };
 const wdBase = (name) => wdBaseEls().find((e) => e.name === name);
 const interp = (x, xs, ys) => { if (x <= xs[0]) return ys[0]; for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1] || 1); return ys[ys.length - 1]; };
