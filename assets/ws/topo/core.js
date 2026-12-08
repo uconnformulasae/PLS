@@ -5,7 +5,8 @@
 import { buildProblem } from "./problem.js";
 import { TopoRun } from "./run.js";
 export { TopoRun };
-export { isoSurface, smooth, stl } from "./mesh.js";
+import { isoSurface, smooth, machined, volume } from "./mesh.js";
+export { isoSurface, smooth, stl, machined, volume } from "./mesh.js";
 export { world, local } from "./problem.js";
 
 export const PARTS = { rocker: "Rocker (bell crank)", upright: "Upright", lower_wishbone: "Lower wishbone", upper_wishbone: "Upper wishbone", custom: "Custom part (any bracket or mount)" };
@@ -15,8 +16,17 @@ export const MAKE_NOTE = "Machined from plate: every column of elements along th
 export const ROLES = { support: "held", load: "loaded", boss: "kept solid", off: "ignored" };
 export const UNITS = { mm: 1, m: 1000, in: 25.4 };
 export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 } };
-export const defaultOpt = () => ({ part: "rocker", axle: "front", space: "box", pad: 8, material: "al7075-t6", volfrac: 0.12, res: 8000, rmin: 1.5, maxit: 200, goal: "stiff", sf: 2, extrude: false,
+export const OPT_VERSION = 2;
+export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, extrude: true,
   off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
+/* The options with the ones saved in the browser. Settings saved before the plate design space (version 1) keep the
+   part, loads and view but take the new solver settings (volume fraction, mesh, filter, plate), which they predate. */
+export function withSaved(saved) {
+  const o = defaultOpt(); if (!saved || typeof saved !== "object") return o;
+  const old = saved.v !== OPT_VERSION, solver = ["volfrac", "res", "rmin", "extrude", "pad", "maxit", "thick", "v"];
+  for (const [k, v] of Object.entries(saved)) if (!(old && solver.includes(k))) o[k] = v;
+  return o;
+}
 export const defaultCustom = () => ({ pickups: [{ name: "mount A", p_mm: [0, 0, 0], boss_mm: 8, role: "support" }, { name: "load point", p_mm: [60, 0, 0], boss_mm: 8, role: "load", F: [0, 0, -1000], M: [0, 0, 0] }] });
 
 /* The part being designed (loads: the topology3d json of the car), with the pickups' roles and bosses as edited. */
@@ -57,7 +67,7 @@ export function makeProblem(loads, o, custom, cad, car) {
   const part = partOf(loads, o, custom, car); if (!part) throw new Error("no loads for this part yet");
   const mats = loads?.materials || DEFAULT_MATS, mat = mats[o.material] || Object.values(mats)[0];
   if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
-  return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad }, caseIdx: caseList(part, o),
+  return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad, thick_mm: +o.thick || 0 }, caseIdx: caseList(part, o),
     targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin, extrude: !!o.extrude }) };
 }
 export const goalOf = (o, mat) => (o.goal === "light" ? { sf: Math.max(1, +o.sf || 2), yield_MPa: mat.yield_MPa } : null);
@@ -67,6 +77,15 @@ export function gridValues(P, xPhys) {
   let a = 0; for (let e = 0; e < val.length; e++) if (m[e]) val[e] = xPhys[a++];
   return val;
 }
+/* The final part as a surface (car axes, mm): a plate design is the machined profile through the plate (flat faces,
+   round bores); anything else the iso-surface of the densities, smoothed. scal: per element value for colour. */
+export function partMesh(r, o = {}, scal = null) {
+  const m = r.meta;
+  if (m.slab && m.extrude) return machined(m.grid, m.frame, r.val, m.slab, m.pickups, scal);
+  const mesh = isoSurface(m.grid, m.frame, r.val, +o.iso || 0.5, scal);
+  if (o.smooth !== false) smooth(mesh, 6, 0.5, -0.53);
+  return mesh;
+}
 export function summarise(P, out) {
   const { meta, mat } = P, h3 = (meta.grid.h_mm / 1e3) ** 3, ne = meta.grid.nx * meta.grid.ny * meta.grid.nz;
   const val = new Float32Array(ne); out.act.forEach((e, a) => { val[e] = out.xPhys[a]; });
@@ -74,7 +93,9 @@ export function summarise(P, out) {
   const p99 = out.stress.map((s) => { const a = []; for (let i = 0; i < s.length; i++) if (out.xPhys[i] > 0.5) a.push(s[i]); a.sort((x, y) => x - y); return a.length ? a[Math.floor(0.99 * (a.length - 1))] : 0; });
   const worst = p99.indexOf(Math.max(...p99));
   const vm = new Float32Array(ne); out.act.forEach((e, a) => { vm[e] = out.xPhys[a] > 0.5 ? out.stress[worst][a] / 1e6 : 0; });
-  return { val, vm, out, meta, mass_g: solid * h3 * mat.rho * 1e3, space_g: meta.elements * h3 * mat.rho * 1e3, cad_g: meta.cadElements ? meta.cadElements * h3 * mat.rho * 1e3 : null,
+  const r0 = { val, meta };
+  const made = meta.slab && meta.extrude ? volume(partMesh(r0)) : null;   // mm^3 of the machined part
+  return { val, vm, out, meta, mass_g: made ? Math.abs(made) * mat.rho * 1e-6 : solid * h3 * mat.rho * 1e3, voxel_g: solid * h3 * mat.rho * 1e3, space_g: meta.elements * h3 * mat.rho * 1e3, cad_g: meta.cadElements ? meta.cadElements * h3 * mat.rho * 1e3 : null,
     p99_MPa: p99.map((s) => s / 1e6), worst, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6 })),
     part: P.part, mat };
 }

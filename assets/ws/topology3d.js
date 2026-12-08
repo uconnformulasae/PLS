@@ -20,7 +20,7 @@ import { prefs, setInput } from "./core/store.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, defaultOpt, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -29,7 +29,7 @@ const T = {
   loads: {},                 // car -> topology3d json (baseline, or from the user's inputs)
   loadsFrom: {},             // car -> "baseline" | "inputs"
   cad: null,                 // {name, tris (Float32Array, mm car axes, as imported), units, n}
-  opt: Object.assign(defaultOpt(), prefs.get("topo.opt", {})),
+  opt: withSaved(prefs.get("topo.opt", {})),
   custom: prefs.get("topo.custom", defaultCustom()),
   run: null, prob: null, res: null, live: null, msg: "", busy: false,
 };
@@ -114,7 +114,8 @@ function mountSetup(host, app) {
           el("div", { class: "prop" }, el("label", {}, "Move it [mm]"), el("div", { class: "prop-ctl" }, ...[0, 1, 2].map((k) => num(o.off[k], (v) => { o.off[k] = v; save(); changed("setup"); }, { step: 1, title: "xyz"[k], "aria-label": "offset " + "xyz"[k] }))),
             el("div", { class: "prop-ctl" }, el("button", { class: "btn small", title: "Move the model so its centre is at the pickups' centre", onclick: () => centreCad(app) }, "Centre on the pickups"),
               el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.mirror || null, onchange: (e) => set("mirror", e.target.checked) }), " mirror (a right-side part)")))) : null) : null,
-      o.space === "box" ? row("Room around the pickups", num(o.pad, (v) => set("pad", v), { min: 0, max: 80, step: 1 }), "mm", "The box is laid along the part's own axes; a flat part (a rocker) gets the thickness of its largest boss.") : null);
+      o.space === "box" ? row("Room around the pickups", num(o.pad, (v) => set("pad", v), { min: 0, max: 80, step: 1 }), "mm", "The box is laid along the part's own axes.") : null,
+      o.space === "box" ? row("Plate thickness", num(o.thick, (v) => set("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm", "When the pickups lie in one plane (a rocker) the box is a plate this thick, with the pins' bores through it. 0: a box as thick as the largest boss.") : null);
     // ---- optimization
     const optSec = sec("Optimization", true,
       row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name} (${m.yield_MPa} MPa, ${m.rho} kg/m³)`])), o.material, (v) => set("material", v))),
@@ -122,7 +123,7 @@ function mountSetup(host, app) {
         o.goal === "light" ? "Starts from the material below, settles the shape, checks the stress, and takes material away again until the next step would fall under the safety factor." : "Minimum compliance (the most stiffness) for the share of the design space kept."),
       o.goal === "light" ? row("Safety factor on yield", num(o.sf, (v) => set("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), null, "On the 99th-percentile von Mises stress of the worst load case.") : null,
       row(o.goal === "light" ? "Material to start from" : "Material to keep", num(o.volfrac, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), "of the space",
-        (() => { try { const P = problem(app); const g = P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; return `The volume fraction. The design space is ${fmt(g, 3)} g of ${P.mat.name}: ${fmt(o.volfrac * 100, 3)} % is about ${fmt(o.volfrac * g, 3)} g.`; } catch { return "The volume fraction: the share of the design space the new part fills."; } })()),
+        (() => { try { const P = problem(app); const g = P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; return `The volume fraction. The design space is ${fmt(g, 3)} g of ${P.mat.name}: ${fmt(o.volfrac * 100, 3)} % is about ${fmt(o.volfrac * g, 3)} g, of which the bosses round the pins are ${fmt(P.meta.bossFrac * g, 3)} g.`; } catch (e) { return e.message ? `The volume fraction: ${e.message}.` : "The volume fraction: the share of the design space the new part fills."; } })()),
       row("Mesh", sel(RES, o.res, (v) => set("res", +v))),
       row("Made by", sel(MAKE, o.extrude ? "plate" : "free", (v) => set("extrude", v === "plate")), null, o.extrude ? MAKE_NOTE : null),
       row("Smallest member", num(o.rmin, (v) => set("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements", "The density filter's radius: larger gives fewer, thicker members (easier to machine)."),
@@ -272,8 +273,7 @@ class TopoView {
       const m = T.prob.spec.mask; let a = 0; for (let e = 0; e < val.length; e++) if (m[e]) val[e] = T.live.xPhys[a++];
     } else if (T.res) { grid = T.res.meta.grid; frame = T.res.meta.frame; val = T.res.val; scal = o.colour === "stress" ? T.res.vm : null; }
     if (!val) return;
-    const mesh = isoSurface(grid, frame, val, +o.iso || 0.5, scal);
-    if (o.smooth && !T.run) smooth(mesh, 2, 0.5);
+    const mesh = T.run ? isoSurface(grid, frame, val, +o.iso || 0.5, scal) : partMesh(T.res, o, scal);
     this.last = mesh;
     const mat = new THREE.MeshStandardMaterial({ color: scal ? 0xffffff : 0xeb6834, roughness: 0.55, metalness: 0.1, vertexColors: !!scal, side: THREE.DoubleSide });
     const obj = this.meshOf(mesh, mat);
@@ -371,8 +371,7 @@ function intoCar(app, r) {
 }
 function exportStl(app) {
   const r = T.res; if (!r) return;
-  const mesh = isoSurface(r.meta.grid, r.meta.frame, r.val, +T.opt.iso || 0.5);
-  if (T.opt.smooth) smooth(mesh, 2, 0.5);
+  const mesh = partMesh(r, T.opt);
   const name = `${app.store.s.car}_${r.part.name.replace(/[^\w]+/g, "_")}_topology.stl`.replace(/_+/g, "_");
   const a = el("a", { href: URL.createObjectURL(new Blob([stl(mesh, r.part.name)], { type: "model/stl" })), download: name });
   document.body.append(a); a.click(); a.remove();

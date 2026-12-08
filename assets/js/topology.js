@@ -21,7 +21,7 @@ const TOPO = {
 function topoCore() {
   return (TOPO.coreP = TOPO.coreP || import(new URL("assets/ws/topo/core.js", document.baseURI).href).then((m) => {
     TOPO.core = m;
-    TOPO.opt = Object.assign(m.defaultOpt(), TOPO.pref("topo.opt", {}));
+    TOPO.opt = m.withSaved(TOPO.pref("topo.opt", {}));
     TOPO.custom = TOPO.pref("topo.custom", m.defaultCustom());
     return m;
   }));
@@ -87,8 +87,7 @@ async function topoImport(f) {
 }
 function topoStl() {
   const r = TOPO.res, C = TOPO.core; if (!r) return;
-  const mesh = C.isoSurface(r.meta.grid, r.meta.frame, r.val, +TOPO.opt.iso || 0.5);
-  if (TOPO.opt.smooth) C.smooth(mesh, 2, 0.5);
+  const mesh = C.partMesh(r, TOPO.opt);
   const name = `${S.car}_${r.part.name.replace(/[^\w]+/g, "_")}_topology.stl`.replace(/_+/g, "_");
   const a = el("a", { href: URL.createObjectURL(new Blob([C.stl(mesh, r.part.name)], { type: "model/stl" })), download: name });
   document.body.append(a); a.click(); a.remove();
@@ -123,6 +122,7 @@ V("topology", "topo_run", "Optimize a part", "Pick the part and its design space
     el("label", {}, el("input", { type: "radio", name: "topo-space", checked: o.space === "cad", onchange: () => topoSet("space", "cad") }), " my 3-D CAD model"),
     el("label", {}, el("input", { type: "radio", name: "topo-space", checked: o.space === "box", onchange: () => topoSet("space", "box") }), " a box around the pickups"),
     o.space === "box" ? topoRow("room around them [mm]", topoNum(o.pad, (v) => topoSet("pad", v), { min: 0, max: 80, step: 1 })) : null,
+    o.space === "box" ? topoRow("plate thickness [mm]", topoNum(o.thick, (v) => topoSet("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "A flat part (a rocker) is designed in a plate this thick with the pins' bores through it; 0 for a box.") : null,
     o.space === "cad" ? el("span", {}, el("button", { class: "btn small", onclick: () => fileIn.click() }, TOPO.cad ? "Replace the CAD model…" : "Import the CAD model (STL, OBJ)…"), fileIn) : null,
     o.space === "cad" && TOPO.cad ? el("span", { class: "muted" }, `${TOPO.cad.name}, ${TOPO.cad.n.toLocaleString()} triangles`) : null,
     o.space === "cad" && TOPO.cad ? topoRow("units", topoSel({ mm: "mm", m: "m", in: "inch" }, TOPO.cad.units, (v) => { TOPO.cad.units = v; render(); })) : null,
@@ -168,8 +168,7 @@ function topoTraces() {
   if (TOPO.res) { val = TOPO.res.val; if (o.colour === "stress") scal = TOPO.res.vm; }
   else if (TOPO.run && TOPO.live?.xPhys && TOPO.prob) val = C.gridValues(TOPO.prob, TOPO.live.xPhys);
   if (val) {
-    const m = C.isoSurface(P.meta.grid, P.meta.frame, val, +o.iso || 0.5, scal);
-    if (TOPO.res && o.smooth) C.smooth(m, 2, 0.5);
+    const m = TOPO.res ? C.partMesh(TOPO.res, o, scal) : C.isoSurface(P.meta.grid, P.meta.frame, val, +o.iso || 0.5, scal);
     if (m.index.length) tr.push(mesh3d(m, scal ? { intensity: Array.from(m.scalar), colorscale: "Viridis", cmin: 0, cmax: TOPO.res.mat.yield_MPa / Math.max(1, +o.sf || 2), colorbar: { thickness: 10, len: 0.7, title: { text: "MPa", side: "right" } }, hovertemplate: "%{intensity:.3g} MPa<extra></extra>", hoverinfo: undefined } : { color: "#0B2152", opacity: 1, name: "part" }));
   }
   if (part) {

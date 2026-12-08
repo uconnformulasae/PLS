@@ -162,8 +162,13 @@ part at the material kept or the lightest that keeps a safety factor on yield; t
 part's mass goes into the car. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
 coarse grids, Chebyshev smoothing, W-cycle); a Heaviside projection sharpened in steps makes the part solid / void, and
 its reported stress and stiffness are those of that 0/1 part. On a CAD body each pickup's boss is the body's own
-material around the pin, so bores and clevis gaps stay empty. "Machined from plate" keeps one profile through the
-part's thickness (its third axis: the rocker's pivot axis), for a part you mill or water-jet. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
+material around the pin, so bores and clevis gaps stay empty. A box around pickups that lie in one plane (a rocker,
+a wishbone) is a plate of the set thickness (12.7 mm by default) with the pins' bores cut through it and a boss ring
+round each; supports and loads act on the bore's ring. "Machined from plate" (the default) keeps one profile through
+the part's thickness (its third axis: the rocker's pivot axis), for a part you mill or water-jet, and the final part
+is drawn and exported as that profile extruded through the plate: the outline smoothed as a signed distance, the
+bosses filleted on, the bores true circles, flat faces (`machined()` in `topo/mesh.js`); its mass is that solid's.
+Too small a volume fraction for the bosses plus members is refused with the least that works. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
 three.js view. The settings are shared between the two.
 
 ## Pre-computed data

@@ -36,7 +36,7 @@ export class TopoRun {
         const sf = await this.safety();
         if (sf >= goal.sf) {
           best = { x: Float64Array.from(this.m.x), xPhys: Float64Array.from(this.m.xPhys), volfrac: this.m.volfrac, sf };
-          const next = Math.max(0.02, this.m.volfrac * Math.min(0.9, Math.max(0.55, Math.sqrt(goal.sf / sf))));
+          const next = Math.max(this.spec.minVolfrac || 0.02, this.m.volfrac * Math.min(0.9, Math.max(0.55, Math.sqrt(goal.sf / sf))));
           if (next >= this.m.volfrac - 1e-4) { converged = true; note = "the smallest volume fraction tried still meets the safety factor"; break; }
           this.m.volfrac = next; this.m.stage = 0; this.m.mv.fill(this.m.move);
           this.onIter(Object.assign({ xPhys: this.m.xPhys, volfrac: next, note: `safety factor ${sf.toFixed(2)}: taking more material away (volume fraction ${next.toFixed(3)})` }, r));

@@ -2,7 +2,9 @@
 
    part   {frame: {origin_mm, axes (3 unit rows u, v, w)}, pickups: [{name, p_mm, boss_mm, role}], cases: [{name, loads: {pickup: {F, M}}}]}
           (assets/data/topology3d_<car>.json, from fsae_vd.topology.parts3d, or a custom part made in the workspace)
-   space  {kind: "box", pad_mm}                 a box around the pickups, along the part's frame
+   space  {kind: "box", pad_mm, thick_mm}       a box around the pickups, along the part's frame; when the pickups lie in
+                                                one plane (a rocker) and thick_mm is set, a plate that thick with the
+                                                pins' bores (hole_mm) through it and a boss ring round each
           {kind: "cad", tris: Float32Array}     a closed CAD body (9 numbers per triangle, mm, car axes); a pickup's
                                                 boss is the body's material around its pin (a ball is added only
                                                 where the body does not reach the pickup)
@@ -52,6 +54,10 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
   if (!cases.length) throw new Error("pick at least one load case");
   if (!picks.some((q) => q.role === "load")) throw new Error("no pickup carries a load (role: load)");
   const P = picks.map((q) => ({ ...q, q: local(fr, q.p_mm), r: Math.max(1, q.boss_mm || 8) }));
+  /* A box around pickups that all lie in one plane (a rocker) is a plate of the given thickness, with the pins'
+     bores through it: the part as it would be machined. */
+  const wspan = Math.max(...P.map((p) => p.q[2])) - Math.min(...P.map((p) => p.q[2]));
+  const slab = space.kind === "box" && +space.thick_mm > 0 && wspan < 0.5 * +space.thick_mm ? +space.thick_mm : 0;
   // ---- bounds (local mm)
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const grow = (p, r = 0) => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k] - r); hi[k] = Math.max(hi[k], p[k] + r); } };
@@ -62,18 +68,32 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     for (let t = 0; t < space.tris.length; t += 3) { const q = local(fr, [space.tris[t], space.tris[t + 1], space.tris[t + 2]]); tris[t] = q[0]; tris[t + 1] = q[1]; tris[t + 2] = q[2]; grow(q); }
     for (const p of P) grow(p.q, p.r);
   } else {
-    const pad = Math.max(0, +space.pad_mm || 0);
-    for (const p of P) grow(p.q, p.r + pad);
-    const rmax = Math.max(...P.map((p) => p.r));
-    for (let k = 0; k < 3; k++) if (hi[k] - lo[k] < 2 * rmax) { const c = (hi[k] + lo[k]) / 2; lo[k] = c - rmax; hi[k] = c + rmax; }   // a flat part still gets a boss's thickness
+    const pad = Math.max(0, +space.pad_mm || 0), w = P.map((p) => p.q[2]);
+    if (slab) {   // a plate: room around the pickups in its plane, the plate's thickness through it
+      for (const p of P) grow([p.q[0], p.q[1], 0], p.r + pad);
+      const c = (Math.min(...w) + Math.max(...w)) / 2; lo[2] = c - slab / 2; hi[2] = c + slab / 2;
+    } else {
+      for (const p of P) grow(p.q, p.r + pad);
+      const rmax = Math.max(...P.map((p) => p.r));
+      for (let k = 0; k < 3; k++) if (hi[k] - lo[k] < 2 * rmax) { const c = (hi[k] + lo[k]) / 2; lo[k] = c - rmax; hi[k] = c + rmax; }   // a flat part still gets a boss's thickness
+    }
   }
   const ext = [0, 1, 2].map((k) => hi[k] - lo[k]);
-  // ---- grid: element size for about targetElements in the design space (one correction for a CAD body's fill)
+  // ---- grid: element size for about targetElements in the design space (one correction for a CAD body's fill);
+  // a plate gets a whole number of elements through its thickness, at least three
   let h = Math.cbrt(ext[0] * ext[1] * ext[2] / targetElements), g, mask;
+  if (slab) h = slab / Math.max(3, Math.ceil(slab / h - 0.25));
   for (let pass = 0; pass < 2; pass++) {
-    const n = ext.map((e) => Math.max(2, Math.ceil(e / h)));
+    const n = ext.map((e) => Math.max(2, Math.ceil(e / h - 1e-6)));
     g = { nx: n[0], ny: n[1], nz: n[2], h, lo: lo.map((v, k) => v - (n[k] * h - ext[k]) / 2) };
     mask = tris ? voxelize(tris, g) : new Uint8Array(g.nx * g.ny * g.nz).fill(1);
+    if (slab) for (const p of P) {   // the pins' bores, through the plate
+      const rh = (p.hole_mm || 0) / 2; if (rh < 0.6 * h) continue;
+      for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+        if (Math.hypot(g.lo[0] + (i + 0.5) * h - p.q[0], g.lo[1] + (j + 0.5) * h - p.q[1]) > rh) continue;
+        for (let k = 0; k < g.nz; k++) mask[i + g.nx * (j + g.ny * k)] = 0;
+      }
+    }
     let cnt = 0; for (const v of mask) cnt += v;
     if (!tris || pass || !cnt) break;
     const fill = cnt / mask.length;
@@ -98,7 +118,14 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
         const c = ctr(i, j, k); if (Math.hypot(c[0] - p.q[0], c[1] - p.q[1]) <= Math.max(r, 0.75 * h) && Math.abs(c[2] - p.q[2]) <= 2 * r) els.push(e);
       }
     }
-    p.onCad = els.length > 0;
+    if (slab) {
+      const rh = (p.hole_mm || 0) / 2 >= 0.6 * h ? (p.hole_mm || 0) / 2 : 0, ring = [];
+      for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const c = ctr(i, j, k), d = Math.hypot(c[0] - p.q[0], c[1] - p.q[1]);
+        if (d > rh && d <= Math.max(r, rh + 0.75 * h)) { els.push(i + nx * (j + ny * k)); if (d <= rh + 1.01 * h) ring.push(els[els.length - 1]); }
+      }
+      p.ring = ring.length ? ring : els; p.onCad = els.length > 0;
+    } else p.onCad = els.length > 0;
     if (!els.length) {
       const [[i0, i1], [j0, j1], [k0, k1]] = range(p, r, r);
       for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -118,7 +145,7 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
   const nodesOf = (p) => {
     if (p.onCad) {
       const set = new Set();
-      for (const e of bossEls[p.name]) { const i = e % nx, j = Math.floor(e / nx) % ny, k = Math.floor(e / (nx * ny)); for (let c = 0; c < 8; c++) set.add((i + (c & 1)) + nnx * ((j + ((c >> 1) & 1)) + nny * (k + (c >> 2)))); }
+      for (const e of p.ring || bossEls[p.name]) { const i = e % nx, j = Math.floor(e / nx) % ny, k = Math.floor(e / (nx * ny)); for (let c = 0; c < 8; c++) set.add((i + (c & 1)) + nnx * ((j + ((c >> 1) & 1)) + nny * (k + (c >> 2)))); }
       return [...set];
     }
     const out = [], r = Math.max(p.r, 0.9 * h);
@@ -157,11 +184,15 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     }
     return f;
   });
-  let nact = 0; for (const v of mask) nact += v;
-  const spec = { nx, ny, nz, h: h / 1e3, mask, passive, fixed, loads, E: material.E_GPa * 1e9, nu: material.nu, volfrac, rmin, penal: 3, move: 0.1,
+  let nact = 0, npas = 0; for (let e = 0; e < ne; e++) if (mask[e]) { nact++; if (passive[e] === 1) npas++; }
+  // the bosses are kept whatever the volume fraction: too little left for the members leaves them grey and cut off
+  const bossFrac = npas / Math.max(1, nact), least = Math.ceil((bossFrac + 0.06) * 100) / 100;
+  if (volfrac < least) throw new Error(`the pickups' bosses alone are ${(100 * bossFrac).toFixed(0)} % of this design space: keep at least ${(100 * least).toFixed(0)} % (or make the room around the pickups smaller)`);
+  const spec = { nx, ny, nz, h: h / 1e3, mask, passive, fixed, loads, E: material.E_GPa * 1e9, nu: material.nu, volfrac, minVolfrac: least, rmin, penal: 3, move: 0.1,
     extrude: extrude ? 2 : null, project };
-  const meta = { grid: { nx, ny, nz, h_mm: h, lo_mm: g.lo }, frame: fr, elements: nact, cadElements: cad, cases: cases.map((c) => c.name),
-    pickups: P.map((p) => ({ name: p.name, role: p.role, q: p.q, r: p.r, nodes: sets[p.name].length, onCad: p.onCad })), rho: material.rho, yield_MPa: material.yield_MPa };
+  const meta = { grid: { nx, ny, nz, h_mm: h, lo_mm: g.lo }, frame: fr, elements: nact, bossFrac, cadElements: cad, cases: cases.map((c) => c.name),
+    extrude: !!extrude, slab: slab ? { lo: g.lo[2], hi: g.lo[2] + nz * h } : null,
+    pickups: P.map((p) => ({ name: p.name, role: p.role, q: p.q, r: p.r, hole: slab && (p.hole_mm || 0) / 2 >= 0.6 * h ? p.hole_mm / 2 : 0, nodes: sets[p.name].length, onCad: p.onCad })), rho: material.rho, yield_MPa: material.yield_MPa };
   const lonely = meta.pickups.filter((p) => (p.role === "support" || p.role === "load") && !p.nodes);
   if (lonely.length) throw new Error(`no grid nodes at ${lonely.map((p) => p.name).join(", ")}: make its boss bigger or the grid finer`);
   return { spec, meta };
