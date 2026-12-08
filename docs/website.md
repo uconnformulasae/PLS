@@ -170,8 +170,11 @@ each imported part in Build) makes the machinist's drawing in the team's SolidWo
 border and UConn title block (part, number, parent assembly, drawn by, material, rev, sheet), front / top / right views
 with hidden lines removed, a shaded isometric, hole callouts (⌀, fit tolerance, THRU, 2X), hole positions from datum
 hole A, boss radii, plate thickness with flatness / parallelism to datum A, section A-A, a hole or pickup table and
-notes (material, edges, the optimizer's mass and safety factor). Print / Save as PDF, SVG per sheet, and the plate
-profile as DXF (mm, holes as circles) for CAM or water-jet. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
+notes (material, edges, the optimizer's mass and safety factor). Print / Save as PDF, SVG per sheet, **DXF (edit in
+CAD)**: one editable R12 DXF per sheet, in sheet mm, with real lines, circles, polylines and text on layers VISIBLE,
+CENTER, DIM, HATCH, ANNOTATION, TEXT, TITLE and BORDER, so a change can be made in SolidWorks (File > Open, type DXF,
+*Import to a new drawing*), AutoCAD or DraftSight; and for plates the profile as DXF (mm, holes as circles) for CAM or
+water-jet, which can also be sketched and extruded back into an editable part. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
 coarse grids, Chebyshev smoothing, W-cycle; a thin plate's thickness is not coarsened, the other two directions are); a Heaviside projection sharpened in steps makes the part solid / void, and
 its reported stress and stiffness are those of that 0/1 part. On a CAD body each pickup's boss is the body's own
 material around the pin, so bores and clevis gaps stay empty. A box around pickups that lie in one plane (a rocker,

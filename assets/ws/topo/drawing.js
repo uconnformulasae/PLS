@@ -237,16 +237,56 @@ function sectionLoops(M, y) {
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const FONT = "Century Gothic, Futura, 'Avenir Next', Arial, sans-serif";
 const n2 = (v) => +v.toFixed(3);
+/* A sheet draws twice: SVG for the screen, print and PDF, and DXF (R12, sheet millimetres, y up) for editing in
+   SolidWorks (File > Open > DXF > Import to a new drawing), AutoCAD, DraftSight or any CAD program. In the DXF the
+   views are polylines, the holes circles, the text real text and every kind of line on its own layer:
+   VISIBLE (part edges), CENTER (centre and section lines), DIM (dimensions, leaders, callouts), HATCH, ANNOTATION
+   (control frames, datums, tables), TEXT, TITLE (title block), BORDER. */
+const DXF_LAYERS = [["VISIBLE", 7, "CONTINUOUS"], ["CENTER", 1, "CENTER"], ["DIM", 3, "CONTINUOUS"], ["HATCH", 8, "CONTINUOUS"], ["ANNOTATION", 7, "CONTINUOUS"], ["TEXT", 7, "CONTINUOUS"], ["TITLE", 7, "CONTINUOUS"], ["BORDER", 8, "CONTINUOUS"]];
+const dxfText = (s) => String(s ?? "").replace(/⌀|Ø/g, "%%c").replace(/±/g, "%%p").replace(/°/g, "%%d").replace(/[—–−]/g, "-").replace(/[^\x20-\x7e]/g, (ch) => `\\U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
+const g = (v) => (Math.abs(v) < 5e-7 ? "0" : (+v.toFixed(4)).toString());
 class Sheet {
-  constructor() { this.o = []; }
+  constructor() { this.o = []; this.d = []; this.zone = null; }
   add(s) { this.o.push(s); }
-  line(x1, y1, x2, y2, w = 0.18, c = "#333", dash) { this.add(`<line x1="${n2(x1)}" y1="${n2(y1)}" x2="${n2(x2)}" y2="${n2(y2)}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`); }
-  poly(pts, w = 0.35, c = "#111", close = false) { this.add(`<path d="M${pts.map((p) => `${n2(p[0])} ${n2(p[1])}`).join("L")}${close ? "Z" : ""}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`); }
-  rect(x, y, w, h, sw = 0.25, c = "#333", fill = "none") { this.add(`<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}" fill="${fill}" stroke="${c}" stroke-width="${sw}"/>`); }
-  circle(x, y, r, w = 0.35, c = "#111") { this.add(`<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r)}" fill="none" stroke="${c}" stroke-width="${w}"/>`); }
-  text(x, y, s, size = 3, o = {}) { this.add(`<text x="${n2(x)}" y="${n2(y)}" font-size="${size}" font-family="${FONT}" fill="${o.c || "#333"}"${o.anchor ? ` text-anchor="${o.anchor}"` : ""}${o.rot ? ` transform="rotate(${o.rot} ${n2(x)} ${n2(y)})"` : ""}${o.bold ? ' font-weight="700"' : ""}>${esc(s)}</text>`); }
-  arrow(x, y, dx, dy, c = "#444") { const l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, L = 2.4, W = 0.75; this.add(`<path d="M${n2(x)} ${n2(y)}L${n2(x - L * ux - W * uy)} ${n2(y - L * uy + W * ux)}L${n2(x - L * ux + W * uy)} ${n2(y - L * uy - W * ux)}Z" fill="${c}"/>`); }
+  layer(c, w, dash) { if (this.zone) return this.zone; if (dash) return "CENTER"; if (c === "#999" || c === "#666") return "BORDER"; if (c === DIMC) return "DIM"; return w >= 0.3 || (c === "#111" && w >= 0.25) ? "VISIBLE" : "ANNOTATION"; }
+  dline(x1, y1, x2, y2, L) { this.d.push(`0\nLINE\n8\n${L}\n10\n${g(x1)}\n20\n${g(210 - y1)}\n30\n0\n11\n${g(x2)}\n21\n${g(210 - y2)}\n31\n0`); }
+  dpoly(pts, L, close) { if (pts.length === 2 && !close) return this.dline(pts[0][0], pts[0][1], pts[1][0], pts[1][1], L);
+    this.d.push(`0\nPOLYLINE\n8\n${L}\n66\n1\n10\n0\n20\n0\n30\n0\n70\n${close ? 1 : 0}\n` + pts.map((p) => `0\nVERTEX\n8\n${L}\n10\n${g(p[0])}\n20\n${g(210 - p[1])}\n30\n0`).join("\n") + `\n0\nSEQEND\n8\n${L}`); }
+  line(x1, y1, x2, y2, w = 0.18, c = "#333", dash) { this.add(`<line x1="${n2(x1)}" y1="${n2(y1)}" x2="${n2(x2)}" y2="${n2(y2)}" stroke="${c}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`); this.dline(x1, y1, x2, y2, this.layer(c, w, dash)); }
+  poly(pts, w = 0.35, c = "#111", close = false) { this.add(`<path d="M${pts.map((p) => `${n2(p[0])} ${n2(p[1])}`).join("L")}${close ? "Z" : ""}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`); this.dpoly(pts, this.layer(c, w), close); }
+  rect(x, y, w, h, sw = 0.25, c = "#333", fill = "none") { this.add(`<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}" fill="${fill}" stroke="${c}" stroke-width="${sw}"/>`); this.dpoly([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], this.layer(c, sw), true); }
+  circle(x, y, r, w = 0.35, c = "#111") { this.add(`<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r)}" fill="none" stroke="${c}" stroke-width="${w}"/>`); this.d.push(`0\nCIRCLE\n8\n${this.layer(c, w)}\n10\n${g(x)}\n20\n${g(210 - y)}\n30\n0\n40\n${g(r)}`); }
+  text(x, y, s, size = 3, o = {}) {
+    this.add(`<text x="${n2(x)}" y="${n2(y)}" font-size="${size}" font-family="${FONT}" fill="${o.c || "#333"}"${o.anchor ? ` text-anchor="${o.anchor}"` : ""}${o.rot ? ` transform="rotate(${o.rot} ${n2(x)} ${n2(y)})"` : ""}${o.bold ? ' font-weight="700"' : ""}>${esc(s)}</text>`);
+    const L = this.zone || (o.c === DIMC ? "DIM" : o.c === "#666" ? "BORDER" : "TEXT"), h = { start: 0, middle: 1, end: 2 }[o.anchor || "start"];
+    this.d.push(`0\nTEXT\n8\n${L}\n10\n${g(x)}\n20\n${g(210 - y)}\n30\n0\n40\n${g(0.7 * size)}\n1\n${dxfText(s)}\n50\n${g(-(o.rot || 0))}\n7\nSTANDARD` + (h ? `\n72\n${h}\n11\n${g(x)}\n21\n${g(210 - y)}\n31\n0` : ""));
+  }
+  solid(pts, L) { const [a, b, c] = pts; this.d.push(`0\nSOLID\n8\n${L}\n10\n${g(a[0])}\n20\n${g(210 - a[1])}\n30\n0\n11\n${g(b[0])}\n21\n${g(210 - b[1])}\n31\n0\n12\n${g(c[0])}\n22\n${g(210 - c[1])}\n32\n0\n13\n${g(c[0])}\n23\n${g(210 - c[1])}\n33\n0`); }
+  arrow(x, y, dx, dy, c = "#444") { const l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, L = 2.4, W = 0.75, p = [[x, y], [x - L * ux - W * uy, y - L * uy + W * ux], [x - L * ux + W * uy, y - L * uy - W * ux]];
+    this.add(`<path d="M${p.map((q) => `${n2(q[0])} ${n2(q[1])}`).join("L")}Z" fill="${c}"/>`); this.solid(p, this.zone || (c === DIMC ? "DIM" : "ANNOTATION")); }
+  tri(p, c = "#333") { this.add(`<path d="M${p.map((q) => `${n2(q[0])} ${n2(q[1])}`).join("L")}Z" fill="${c}"/>`); this.solid(p, "ANNOTATION"); }
+  /* A cut face: the loops (sheet mm) hatched at 45 degrees; the DXF gets the outline and the hatch as lines. */
+  section(loops, step = 1.6) {
+    this.add(`<path d="${loops.map((l) => "M" + l.map((p) => `${n2(p[0])} ${n2(p[1])}`).join("L") + "Z").join("")}" fill="url(#hatch)" fill-rule="evenodd" stroke="#111" stroke-width="0.35"/>`);
+    for (const l of loops) this.dpoly(l, "VISIBLE", true);
+    const r = Math.SQRT1_2, rot = (p) => [r * (p[0] + p[1]), r * (p[1] - p[0])], back = (q) => [r * (q[0] - q[1]), r * (q[0] + q[1])];
+    const E = loops.flatMap((l) => l.map((p, i) => [rot(p), rot(l[(i + 1) % l.length])]));
+    let v0 = Infinity, v1 = -Infinity; for (const [a] of E) { v0 = Math.min(v0, a[1]); v1 = Math.max(v1, a[1]); }
+    for (let v = Math.ceil(v0 / step) * step; v < v1; v += step) {
+      const xs = []; for (const [a, b] of E) if ((a[1] > v) !== (b[1] > v)) xs.push(a[0] + (v - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+      xs.sort((a, b) => a - b); for (let k = 0; k + 1 < xs.length; k += 2) { const p = back([xs[k], v]), q = back([xs[k + 1], v]); this.dline(p[0], p[1], q[0], q[1], "HATCH"); }
+    }
+  }
   svg(defs = "") { return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 297 210" width="297mm" height="210mm"><defs>${defs}</defs><rect width="297" height="210" fill="#fff"/>${this.o.join("")}</svg>`; }
+  dxf() {
+    const ltype = (n, desc, pat) => `0\nLTYPE\n2\n${n}\n70\n0\n3\n${desc}\n72\n65\n73\n${pat.length}\n40\n${g(pat.reduce((a, b) => a + Math.abs(b), 0))}` + pat.map((x) => `\n49\n${g(x)}`).join("");
+    return ["0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n9\n$MEASUREMENT\n70\n1\n9\n$EXTMIN\n10\n0\n20\n0\n30\n0\n9\n$EXTMAX\n10\n297\n20\n210\n30\n0\n9\n$LIMMIN\n10\n0\n20\n0\n9\n$LIMMAX\n10\n297\n20\n210\n0\nENDSEC",
+      "0\nSECTION\n2\nTABLES",
+      `0\nTABLE\n2\nLTYPE\n70\n2\n${ltype("CONTINUOUS", "Solid line", [])}\n${ltype("CENTER", "Center ____ _ ____", [6, -1, 1, -1])}\n0\nENDTAB`,
+      `0\nTABLE\n2\nLAYER\n70\n${DXF_LAYERS.length + 1}\n0\nLAYER\n2\n0\n70\n0\n62\n7\n6\nCONTINUOUS\n` + DXF_LAYERS.map(([n, c, lt]) => `0\nLAYER\n2\n${n}\n70\n0\n62\n${c}\n6\n${lt}`).join("\n") + "\n0\nENDTAB",
+      "0\nTABLE\n2\nSTYLE\n70\n1\n0\nSTYLE\n2\nSTANDARD\n70\n0\n40\n0\n41\n1\n50\n0\n71\n0\n42\n2.5\n3\ntxt\n4\n\n0\nENDTAB",
+      "0\nENDSEC", "0\nSECTION\n2\nENTITIES", ...this.d, "0\nENDSEC\n0\nEOF"].join("\n") + "\n";
+  }
 }
 const tw = (s, size) => String(s).length * size * 0.56;
 const DIMC = "#555";
@@ -295,7 +335,7 @@ function fcf(S, x, y, sym, val, datum) {   // feature control frame
   return w1 + w2 + w3;
 }
 function datumTag(S, x, y, letter, dir = 1) {   // triangle on the feature, box below (dir 1) or above (-1)
-  S.add(`<path d="M${n2(x - 1.3)} ${n2(y)}L${n2(x + 1.3)} ${n2(y)}L${n2(x)} ${n2(y + 1.6 * dir)}Z" fill="#333"/>`);
+  S.tri([[x - 1.3, y], [x + 1.3, y], [x, y + 1.6 * dir]]);
   const by = y + dir * 4; S.line(x, y + 1.6 * dir, x, by, 0.18, "#333");
   S.rect(x - 2.5, dir > 0 ? by : by - 5, 5, 5, 0.18, "#333"); S.text(x, (dir > 0 ? by : by - 5) + 3.7, letter, 3, { anchor: "middle", c: "#333" });
 }
@@ -305,6 +345,7 @@ function border(S, info, sheet, sheets, logo) {
   for (let i = 0; i < 6; i++) { const x = 10 + (277 / 6) * (i + 0.5); S.text(x, 8.3, String(6 - i), 3, { anchor: "middle", c: "#666" }); S.text(x, 204.3, String(6 - i), 3, { anchor: "middle", c: "#666" }); if (i) { const xx = 10 + (277 / 6) * i; S.line(xx, 4, xx, 10, 0.18, "#999"); S.line(xx, 200, xx, 206, 0.18, "#999"); } }
   for (let j = 0; j < 4; j++) { const y = 10 + (190 / 4) * (j + 0.5) + 1; const l = "DCBA"[j]; S.text(7, y, l, 3, { anchor: "middle", c: "#666" }); S.text(290, y, l, 3, { anchor: "middle", c: "#666" }); if (j) { const yy = 10 + (190 / 4) * j; S.line(4, yy, 10, yy, 0.18, "#999"); S.line(287, yy, 293, yy, 0.18, "#999"); } }
   // title block
+  S.zone = "TITLE";
   const X0 = 147, XM = 202, X1 = 287, Y0 = 170, rh = 10;
   S.rect(X0, Y0, X1 - X0, 3 * rh, 0.35, "#333");
   for (let k = 1; k < 3; k++) S.line(X0, Y0 + k * rh, X1, Y0 + k * rh, 0.25, "#333");
@@ -321,7 +362,9 @@ function border(S, info, sheet, sheets, logo) {
   S.text((c2 + c3) / 2, yb + 6.4, `SHEET ${sheet} OF ${sheets}`, 2.2, { anchor: "middle", c: "#111" });
   S.text((c3 + X1) / 2, yb + 6.6, "A4", 3.2, { anchor: "middle", c: "#111" });
   if (logo) S.add(`<image x="${XM + 18}" y="${Y0 - 20}" width="66" height="19.4" preserveAspectRatio="xMidYMid meet" href="${logo}" xlink:href="${logo}" filter="url(#ink)"/>`);
+  if (logo) S.d.push(`0\nTEXT\n8\nTITLE\n10\n${XM + 51}\n20\n${210 - (Y0 - 5)}\n30\n0\n40\n3.5\n1\nUCONN FORMULA SAE\n7\nSTANDARD\n72\n1\n11\n${XM + 51}\n21\n${210 - (Y0 - 5)}\n31\n0`);   // the logo is a picture: its name in the DXF
   else S.text(XM + 50, Y0 - 5, "UCONN FORMULA SAE", 5, { anchor: "middle", c: "#111", bold: true });
+  S.zone = null;
   S.text(12, 198.4, `Generated by the UConn FSAE lap sim (${info.source || "topology optimization"}), ${info.date}. Check the CAD part before release.`, 2, { c: "#888" });
 }
 function tolBlock(S, x, y, units) {
@@ -353,7 +396,7 @@ export function sheets(M, info0, opt = {}) {
   const fm = map(front, FX, FY), tm = map(top, FX, FY - gap - (top.box[3] - top.box[1]) * s), rm = map(right, FX + W * s + gap, FY);
   const toF = (x, y) => fm([x, y]);
   const defs = `<filter id="ink"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter><pattern id="hatch" width="1.6" height="1.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.6" stroke="#333" stroke-width="0.16"/></pattern>`;
-  const n = 2, out = [];
+  const n = 2, out = [], dxfs = [];
 
   // ---------- sheet 1
   const S = new Sheet();
@@ -414,7 +457,7 @@ export function sheets(M, info0, opt = {}) {
   S.text(FX + W * s / 2, Math.min(160, fy1 + below + 2), `SCALE ${sc[1]}`, 2.8, { anchor: "middle", c: "#555" });
   tolBlock(S, 30, 170, info.units);
   border(S, info, 1, n, opt.logo);
-  out.push(S.svg(defs));
+  out.push(S.svg(defs)); dxfs.push(S.dxf());
 
   // ---------- sheet 2: section, table, notes
   const T = new Sheet();
@@ -424,7 +467,7 @@ export function sheets(M, info0, opt = {}) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const l of loops) for (const [x, z] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     const s2 = (SC.find(([q]) => (x1 - x0) * q <= 125 && (z1 - z0) * q <= 55) || SC[SC.length - 1]);
     const k2 = s2[0], ox = 26 + (125 - (x1 - x0) * k2) / 2, oy = 30 + (55 - (z1 - z0) * k2) / 2, m2 = (p) => [ox + (p[0] - x0) * k2, oy + (z1 - p[1]) * k2];
-    T.add(`<path d="${loops.map((l) => "M" + l.map((p) => m2(p).map(n2).join(" ")).join("L") + "Z").join("")}" fill="url(#hatch)" fill-rule="evenodd" stroke="#111" stroke-width="0.35"/>`);
+    T.section(loops.map((l) => l.map(m2)));
     // bores cut by the section: their diameters
     const [a, b] = [m2([x0, z0]), m2([x1, z1])];
     dimV(T, a[0], b[1], a[0], a[1], a[0] - 8, f(z1 - z0));
@@ -437,10 +480,11 @@ export function sheets(M, info0, opt = {}) {
   if (M.holes.length) M.holes.forEach((h, i) => rows.push([String.fromCharCode(65 + i), h.name, f(h.at[0]), f(h.at[1]), "THRU", `⌀${fd(h.d)}`]));
   else M.pickups.forEach((p, i) => rows.push([String(i + 1), p.name, f(p.at[0]), f(p.at[1]), f(p.at[2]), p.role || ""]));
   if (rows.length) {
-    const cols = [9, 36, 18, 18, 16, 20], hx = 186, hy = 22, rh = 5.2;
+    const cols = [9, 36, 18, 18, 16, 20], hx = 186, hy = 22, rh = 5.2; T.zone = "ANNOTATION";
     T.text(hx, hy - 2.5, M.holes.length ? "HOLE TABLE (FROM DATUM HOLE A)" : "PICKUP TABLE (FROM LOWER-LEFT CORNER)", 2.8, { c: "#111", bold: true });
     const head = ["ID", M.holes.length ? "PICKUP" : "PICKUP", `X [${info.units}]`, `Y [${info.units}]`, M.holes.length ? "Z" : `Z [${info.units}]`, M.holes.length ? "SIZE" : "ROLE"];
     [head, ...rows].forEach((r, j) => { let x = hx; r.forEach((c, i) => { T.rect(x - 20, hy + j * rh, cols[i], rh, 0.18, "#555", j ? "none" : "#eef0f4"); T.text(x - 20 + 1, hy + j * rh + 3.7, String(c).slice(0, i === 1 ? 18 : 10), i === 1 ? 2.4 : 2.6, { c: "#111" }); x += cols[i]; }); });
+    T.zone = null;
   }
   // notes
   const st = M.stats, notes = [
@@ -455,8 +499,8 @@ export function sheets(M, info0, opt = {}) {
   T.text(30, 118, "NOTES:", 3.2, { c: "#111", bold: true });
   let ny = 124; notes.forEach((t, i) => { const words = t.split(" "), lines = [""]; for (const w of words) { if ((lines[lines.length - 1] + " " + w).length > 92) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? " " : "") + w; } lines.forEach((l, j) => { T.text(30, ny, (j ? "    " : `${i + 1}. `) + l, 2.7, { c: "#222" }); ny += 4; }); ny += 0.8; });
   border(T, info, 2, n, opt.logo);
-  out.push(T.svg(defs));
-  return { svgs: out, scale: sc[1], front };
+  out.push(T.svg(defs)); dxfs.push(T.dxf());
+  return { svgs: out, dxfs, scale: sc[1], front };
 }
 
 /* The isometric view, shaded grey on white, as a PNG data URL (null without a canvas). */
@@ -529,8 +573,11 @@ export async function openDrawing(src, meta = {}) {
       w.document.write(`<!doctype html><title>${esc(fname())}</title><style>@page{size:A4 landscape;margin:0}html,body{margin:0}svg{display:block;width:297mm;height:210mm;page-break-after:always}</style>${cur.svgs.join("")}<script>onload=()=>setTimeout(()=>print(),250)<\/script>`);
       w.document.close();
     }, true),
+    Object.assign(btn("DXF (edit in CAD)", () => cur.dxfs.forEach((d, i) => save(`${fname()}_sheet${i + 1}.dxf`, d, "application/dxf"))),
+      { title: "One DXF per sheet (mm, 1:1 on the sheet), editable: in SolidWorks File > Open, type DXF, Import to a new drawing (or open it in AutoCAD / DraftSight). Views, holes, text, dimensions and the title block come in on their own layers." }),
     btn("SVG", () => cur.svgs.forEach((sv, i) => save(`${fname()}_sheet${i + 1}.svg`, sv, "image/svg+xml"))),
-    src.plate ? btn("DXF profile", () => save(`${fname()}.dxf`, dxf(M, cur.front), "application/dxf")) : null,
+    src.plate ? Object.assign(btn("DXF profile", () => save(`${fname()}_profile.dxf`, dxf(M, cur.front), "application/dxf")),
+      { title: "The part's outline at full size (mm, from datum hole A): sketch it in a SolidWorks part and extrude by the plate thickness for an editable model, or send it to CAM / water-jet" }) : null,
     btn("Close", () => box.remove())].filter(Boolean));
   bar.append(acts);
   box.append(bar, view); document.body.append(box);
