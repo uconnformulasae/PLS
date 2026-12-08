@@ -6,6 +6,8 @@ import { buildProblem } from "./problem.js";
 import { TopoRun } from "./run.js";
 export { TopoRun };
 import { isoSurface, smooth, machined, volume } from "./mesh.js";
+import { findHoles, fitHoles, apply, turn } from "./holes.js";
+export { findHoles, fitHoles } from "./holes.js";
 export { isoSurface, smooth, stl, machined, volume } from "./mesh.js";
 export { world, local } from "./problem.js";
 
@@ -54,12 +56,12 @@ export function setOpt(o, k, v) {
 export const defaultCustom = () => ({ pickups: [{ name: "mount A", p_mm: [0, 0, 0], boss_mm: 8, role: "support" }, { name: "load point", p_mm: [60, 0, 0], boss_mm: 8, role: "load", F: [0, 0, -1000], M: [0, 0, 0] }] });
 
 /* The part being designed (loads: the topology3d json of the car), with the pickups' roles and bosses as edited. */
-export function partOf(loads, o, custom, car) {
+export function partOf(loads, o, custom, car, cad = null) {
   if (o.part === "custom") {
     const P = custom.pickups;
     const xs = P.map((p) => p.p_mm), c = [0, 1, 2].map((k) => xs.reduce((s, p) => s + p[k], 0) / Math.max(1, xs.length));
     return { name: "custom part", count: 1, sprung: true, notes: ["a custom part: one load case, the forces and moments typed in the pickup table"],
-      frame: { origin_mm: c, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }, pickups: P.map((p) => ({ name: p.name, p_mm: p.p_mm, boss_mm: p.boss_mm, role: p.role })),
+      frame: { origin_mm: c, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }, pickups: P.map((p) => ({ name: p.name, p_mm: p.p_mm, boss_mm: p.boss_mm, role: p.role, ...(p.axis ? { axis: p.axis, hole_mm: p.hole_mm, len_mm: p.len_mm } : {}) })),
       cases: [{ name: "custom", loads: Object.fromEntries(P.filter((p) => p.role === "load").map((p) => [p.name, { F: p.F || [0, 0, 0], M: p.M || [0, 0, 0] }])) }] };
   }
   const ok = (a) => loads?.axles?.[a] && !loads.axles[a].error && loads.axles[a].parts?.[o.part];
@@ -67,18 +69,97 @@ export function partOf(loads, o, custom, car) {
   if (!axle) return null;
   const p = loads.axles[axle].parts[o.part];
   const key = `${car}.${axle}.${o.part}`;
-  return Object.assign({}, p, { key, axle, pickups: p.pickups.map((q) => Object.assign({}, q, { role: o.roles[`${key}.${q.name}`] || q.role, boss_mm: o.boss[`${key}.${q.name}`] || q.boss_mm })) });
+  const part = Object.assign({}, p, { key, axle, pickups: p.pickups.map((q) => Object.assign({}, q, { role: o.roles[`${key}.${q.name}`] || q.role, boss_mm: o.boss[`${key}.${q.name}`] || q.boss_mm })) });
+  return o.space === "cad" ? onHoles(part, cad, o) : part;
+}
+/* A CAD body fitted to the part's pickups by its holes (fitCad): each matched pickup moves onto its hole's centre and
+   takes the hole's axis, diameter and length, so its boss, support or load is on the body's own bore. */
+function onHoles(part, cad, o) {
+  const fit = o.place; if (!cad || !fit?.pairs || fit.for !== part.key) return part;
+  const H = cadHoles(cad, o);
+  return Object.assign({}, part, { pickups: part.pickups.map((q) => {
+    const h = H[fit.pairs[q.name]]; if (!h) return q;
+    return Object.assign({}, q, { p_mm: h.c.map((v) => +v.toFixed(3)), hardpoint_mm: q.p_mm, axis: h.a, hole_mm: +h.d.toFixed(3), len_mm: +h.len.toFixed(3), onHole: true });
+  }) });
 }
 export function caseList(part, o) {
   const on = o.caseOn?.[part.key || "custom"];
   return part.cases.map((_, i) => i).filter((i) => !on || on[i] !== false);
 }
-/* The CAD body in car axes (mm), with the units, the mirror (a right-side part on the left corner) and the offset. */
+/* The CAD body in car axes (mm): the file's units, the mirror (a right-side part on the left corner), the fit to the
+   pickups (o.place: rotation R and offset t, from fitCad), then the offset typed in. */
+const toCar = (cad, o) => {
+  const s = UNITS[cad.units] || 1, f = o.off || [0, 0, 0], m = o.mirror ? -1 : 1, P = o.place?.R ? o.place : null;
+  return (x, y, z) => { let p = [x * s, m * y * s, z * s]; if (P) p = apply(P.R, P.t, p); return [p[0] + f[0], p[1] + f[1], p[2] + f[2]]; };
+};
 export function cadTris(cad, o) {
   if (!cad) return null;
-  const s = UNITS[cad.units] || 1, f = o.off, m = o.mirror ? -1 : 1, t = cad.tris, out = new Float32Array(t.length);
-  for (let i = 0; i < t.length; i += 3) { out[i] = t[i] * s + f[0]; out[i + 1] = m * t[i + 1] * s + f[1]; out[i + 2] = t[i + 2] * s + f[2]; }
+  const T = toCar(cad, o), t = cad.tris, out = new Float32Array(t.length);
+  for (let i = 0; i < t.length; i += 3) { const p = T(t[i], t[i + 1], t[i + 2]); out[i] = p[0]; out[i + 1] = p[1]; out[i + 2] = p[2]; }
   return out;
+}
+/* The body's round holes (holes.js), in mm in the file's axes (found once per body and units), or in car axes. */
+export function holesOf(cad) {
+  if (!cad) return [];
+  const s = UNITS[cad.units] || 1;
+  if (!cad._holes || cad._holes.s !== s) {
+    const t = new Float32Array(cad.tris.length); for (let i = 0; i < t.length; i++) t[i] = cad.tris[i] * s;
+    cad._holes = { s, list: findHoles(t) };
+  }
+  return cad._holes.list;
+}
+export function cadHoles(cad, o) {
+  const T = toCar(cad, o), m = o.mirror ? -1 : 1, R = o.place?.R;
+  return holesOf(cad).map((h) => {
+    let a = [h.a[0], m * h.a[1], h.a[2]]; if (R) a = turn(R, a);
+    return { ...h, c: T(h.c[0] / (UNITS[cad.units] || 1), h.c[1] / (UNITS[cad.units] || 1), h.c[2] / (UNITS[cad.units] || 1)), a };
+  });
+}
+/* Put the CAD body on the part's pickups by its holes: the pose that lands the most pickups on a hole of their size.
+   Sets o.place (and clears the offset and mirror, which the fit includes); null if no hole matches (o unchanged). */
+export function fitCad(part, cad, o) {
+  const H = holesOf(cad), picks = part.pickups.filter((q) => q.role !== "off").map((q) => ({ ...q, p_mm: q.hardpoint_mm || q.p_mm }));
+  const fit = fitHoles(picks, H, part.frame.axes[2]);
+  if (!fit) return null;
+  o.place = { R: fit.R, t: fit.t, pairs: fit.pairs, rms: +fit.rms.toFixed(3), matched: fit.matched, of: fit.of, mirror: fit.mirror, for: part.key || "custom" };
+  o.off = [0, 0, 0]; o.mirror = false;
+  return o.place;
+}
+/* Place a CAD body for the part being designed, once per part (a new body or new units clear o.place): fitted by its
+   holes, else centred on the pickups. Returns the fit, {none: true}, or null when nothing was to be done. */
+export function autoPlace(part, cad, o) {
+  if (!cad || o.space !== "cad" || !part || !part.key || o.place?.for === part.key) return null;
+  const f = fitCad(part, cad, o); if (f) return f;
+  o.place = { for: part.key, none: true }; o.off = centreOffset(part, cad, o);
+  return o.place;
+}
+/* How the 3-D views show the part: in its own axes (u, v, w: the frame's axes, w the pin axis / plate normal) with
+   (0, 0, 0) at the middle of its pickups, so it sits square and centred whatever its place on the car; or, inCar, in car
+   axes as it sits on the car, (0, 0, 0) the car's origin. p: a point to view coordinates, v: a vector, M: the 4x4
+   (row-major) of p, centre: that middle in car axes. */
+export function viewFrame(part, inCar) {
+  const I = { p: (q) => q, v: (q) => q, car: true, M: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], centre: [0, 0, 0], labels: ["x", "y", "z"] };
+  if (inCar || !part?.frame) return I;
+  const A = part.frame.axes, P = part.pickups.filter((q) => q.role !== "off").map((q) => q.p_mm);
+  if (!P.length) return I;
+  const c = [0, 1, 2].map((k) => (Math.min(...P.map((p) => p[k])) + Math.max(...P.map((p) => p[k]))) / 2);
+  const v = (q) => A.map((a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2]), t = v(c).map((x) => -x);
+  return { p: (q) => v([q[0] - c[0], q[1] - c[1], q[2] - c[2]]), v, car: false, centre: c, labels: ["u", "v", "w"],
+    M: [A[0][0], A[0][1], A[0][2], t[0], A[1][0], A[1][1], A[1][2], t[1], A[2][0], A[2][1], A[2][2], t[2], 0, 0, 0, 1] };
+}
+/* One line on how the body was placed, for the design-space panel. */
+export function placeNote(part, cad, o) {
+  if (!cad) return "";
+  const n = holesOf(cad).length, p = o.place, holes = `${n} round hole${n === 1 ? "" : "s"}`;
+  if (!part?.key) return `${holes} found in the body${n ? ": Pickups from its holes puts a pickup on each" : ""}.`;
+  if (p?.pairs && p.for === part.key) return `Fitted by its holes: ${p.matched} of ${p.of} pickups on a hole of the body, ${fmtMm(p.rms)} mm apart (rms)${p.mirror ? ", mirrored" : ""}. Their bosses, supports and loads are on those bores.`;
+  return `${holes} found; none spaced like the pickups, so the body is centred on them: line it up by hand.`;
+}
+const fmtMm = (v) => (v < 0.1 ? v.toFixed(2) : v.toFixed(1));
+/* A custom part's pickups from the CAD body's holes as it sits: the largest held, the rest loaded (type the forces). */
+export function pickupsFromHoles(cad, o) {
+  return cadHoles(cad, o).slice(0, 12).map((h, i) => ({ name: `hole ${i + 1} (⌀${+h.d.toFixed(1)})`, p_mm: h.c.map((v) => +v.toFixed(2)), boss_mm: +Math.max(4, 0.5 * h.d + Math.max(2, 0.25 * h.d)).toFixed(1),
+    role: i === 0 ? "support" : "load", F: i === 0 ? undefined : [0, 0, -500], M: i === 0 ? undefined : [0, 0, 0], axis: h.a.map((v) => +v.toFixed(5)), hole_mm: +h.d.toFixed(3), len_mm: +h.len.toFixed(3) }));
 }
 /* The offset that puts the CAD body's centre on the pickups' centre. */
 export function centreOffset(part, cad, o) {
@@ -89,7 +170,7 @@ export function centreOffset(part, cad, o) {
 }
 /* {part, mat, spec, meta}: the voxel problem for the options. */
 export function makeProblem(loads, o0, custom, cad, car) {
-  const part = partOf(loads, o0, custom, car); if (!part) throw new Error("no loads for this part yet");
+  const part = partOf(loads, o0, custom, car, cad); if (!part) throw new Error("no loads for this part yet");
   const mats = loads?.materials || DEFAULT_MATS, o = optFor(o0, part, mats), mat = mats[o.material] || Object.values(mats)[0];
   if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
   return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad, thick_mm: +o.thick || 0 }, caseIdx: caseList(part, o),

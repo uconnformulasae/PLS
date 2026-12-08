@@ -1,7 +1,8 @@
 /* Data Analysis (data.html): on top of assets/ws/workspace.css (colours, buttons, title and status bars). */
 html, body { height: 100%; margin: 0; }
-.da { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; min-height: 0; }
-.da-top select { border-radius: 6px; border: 0; padding: 3px 6px; font-weight: 600; }
+.da { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100vh; min-height: 0; }
+.da > * { min-width: 0; }   /* the window's width: bars wrap instead of running off */
+.da-top select { border-radius: 6px; border: 1px solid rgba(255,255,255,.25); padding: 3px 6px; font-weight: 600; background: var(--navy-2); color: #fff; }
 .da-top .btn { margin: 0; }
 .da-links { gap: 2px; }
 .da-links a { color: #fff; text-decoration: none; padding: 4px 12px; border-radius: 5px; font-weight: 600; }

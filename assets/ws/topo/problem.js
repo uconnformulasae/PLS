@@ -7,7 +7,8 @@
                                                 pins' bores (hole_mm) through it and a boss ring round each
           {kind: "cad", tris: Float32Array}     a closed CAD body (9 numbers per triangle, mm, car axes); a pickup's
                                                 boss is the body's material around its pin (a ball is added only
-                                                where the body does not reach the pickup)
+                                                where the body does not reach the pickup); a pickup on one of the
+                                                body's holes (axis, hole_mm, len_mm: core.js fitCad) uses that bore
    Pickups: "support" = held (every node inside its boss; on a plate held at two or more bolts, a bolt finer than the
    mesh is a pin on its axis), "load" = carries the case's force and moment (spread over
    the nodes inside its boss so they add up to it exactly), "boss" = kept solid, carries nothing, "off" = ignored.
@@ -18,6 +19,7 @@
 export const local = (fr, p) => { const d = [p[0] - fr.origin_mm[0], p[1] - fr.origin_mm[1], p[2] - fr.origin_mm[2]]; return fr.axes.map((a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2]); };
 export const world = (fr, q) => [0, 1, 2].map((k) => fr.origin_mm[k] + fr.axes[0][k] * q[0] + fr.axes[1][k] * q[1] + fr.axes[2][k] * q[2]);
 const rot = (fr, v) => fr.axes.map((a) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2]);   // car-axes vector -> local
+const unit3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
 /* Which elements of the grid lie inside a closed triangle mesh (local mm): parity of crossings along +w through each
    column centre. Open or overlapping meshes give stripes; the caller reports how much of the grid came out solid. */
@@ -118,13 +120,21 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
   const cadMask = tris ? mask.slice() : null, bossEls = {};
   const range = (p, r, rz) => [0, 1, 2].map((d) => { const n = [nx, ny, nz][d], rr = d === 2 ? rz : r; return [Math.max(0, Math.floor((p.q[d] - rr - g.lo[d]) / h)), Math.min(n - 1, Math.floor((p.q[d] + rr - g.lo[d]) / h))]; });
   for (const p of P) {
-    const r = p.r, els = [];
+    let r = p.r; const els = [];
     if (cadMask) {
-      const [[i0, i1], [j0, j1], [k0, k1]] = range(p, r, 2 * r);
+      /* A pickup on one of the body's own holes (holes.js) has the hole's axis, size and length: the boss is the
+         body's material round that bore, its whole length, and the pin bears on the bore's wall (p.ring). */
+      const ax = p.axis ? unit3(rot(fr, p.axis)) : [0, 0, 1], rh = p.axis ? (p.hole_mm || 0) / 2 : 0;
+      if (rh) r = p.r = Math.max(r, rh + Math.max(2, 0.5 * rh, 1.5 * h));
+      const half = p.axis && p.len_mm ? p.len_mm / 2 + 0.75 * h : 2 * r, reach = Math.hypot(r, half), ring = [];
+      const [[i0, i1], [j0, j1], [k0, k1]] = range(p, reach, reach);
       for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const e = i + nx * (j + ny * k); if (!cadMask[e]) continue;
-        const c = ctr(i, j, k); if (Math.hypot(c[0] - p.q[0], c[1] - p.q[1]) <= Math.max(r, 0.75 * h) && Math.abs(c[2] - p.q[2]) <= 2 * r) els.push(e);
+        const c = ctr(i, j, k), d = [c[0] - p.q[0], c[1] - p.q[1], c[2] - p.q[2]], along = d[0] * ax[0] + d[1] * ax[1] + d[2] * ax[2];
+        const rad = Math.hypot(d[0] - along * ax[0], d[1] - along * ax[1], d[2] - along * ax[2]);
+        if (rad <= Math.max(r, 0.75 * h) && Math.abs(along) <= half) { els.push(e); if (rh >= 0.6 * h && rad <= rh + 1.5 * h) ring.push(e); }
       }
+      if (ring.length) p.ring = ring;
     }
     if (slab) {
       const rh = (p.hole_mm || 0) / 2 >= 0.6 * h ? (p.hole_mm || 0) / 2 : 0, ring = [];

@@ -270,7 +270,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .carcard .acts .btn { padding: 5px 11px; font-size: 12px; }
 .carcard .files { display: flex; gap: 4px; flex-wrap: wrap; }
 .carcard .file { font: 500 10px/1.2 var(--mono); letter-spacing: .06em; color: var(--on-navy); background: rgba(255, 255, 255, .06);
-  border: 1px solid rgba(255, 255, 255, .14); border-radius: 4px; padding: 4px 6px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: 4px; padding: 4px 6px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
 .carcard .file:hover { border-color: #fff; color: #fff; }
 .carcard .note-line { margin: 0; font-size: 12px; color: var(--on-navy-2); line-height: 1.35; }
 .carcard.empty { cursor: pointer; min-height: 160px; gap: 6px; }
@@ -289,6 +289,18 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .panel.cmp tbody th { text-align: left; font: 500 11px var(--mono); letter-spacing: .08em; color: var(--on-navy); text-transform: uppercase; }
 .panel.cmp thead th { font: 700 14px var(--head); color: #fff; }
 .panel.cmp .btn { position: relative; z-index: 1; }
+
+/* ---------- the menus folded into the Menu button: whenever they do not fit (shell.js adds .compact), as below 900 px */
+.top.compact { flex-wrap: wrap; }
+.top.compact .navtoggle { display: inline-flex; order: 2; }
+.top.compact .mainnav { order: 4; flex-basis: 100%; display: none; flex-direction: column; align-items: stretch; padding: 6px 0 4px; }
+.top.compact.navopen .mainnav { display: flex; }
+.top.compact .mainnav > a, .top.compact .mainnav > .dd > button { justify-content: space-between; padding: 12px 6px; font-size: 14px; }
+.top.compact .mainnav .dd { flex-direction: column; }
+.top.compact .ddpanel { position: static; width: auto; transform: none; display: none; box-shadow: none; margin: 4px 0 8px; grid-template-columns: 1fr 1fr; }
+.top.compact .dd.open .ddpanel { display: grid; transform: none; }
+.top.compact .ddpanel.mega { position: static; width: auto; max-height: 70vh; } .top.compact .dd.open .ddpanel.mega { display: block; }
+.top.compact .ddcols { columns: 2 200px; }
 
 /* ---------- small screens */
 @media (max-width: 1500px) { .product { display: none; } }
@@ -349,7 +361,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .rc-h { display: grid; grid-template-columns: 18px minmax(0, 220px) 62px 74px; gap: 8px; align-items: center; background: rgba(0, 14, 47, .82); border-left: 3px solid var(--c);
   padding: 4px 8px; border-radius: 4px; font: 500 11.5px/1.2 var(--mono); color: #fff; }
 .rc-h b { color: var(--c); }
-.rc-h .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; }
+.rc-h .n { overflow-wrap: anywhere; font-family: inherit; }
 .rc-h .v, .rc-h .g { text-align: right; color: rgba(255, 255, 255, .8); }
 .rc-board { background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; padding: 12px; }
 .rc-board h4 { margin: 0 0 10px; font: 500 10.5px/1.2 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--orange); }
@@ -414,12 +426,20 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .stu-side { background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; padding: 12px; color: #fff; font-size: 13px; max-height: 640px; overflow: auto; }
 .stu-side h4 { margin: 12px 0 8px; font: 500 10.5px/1.2 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--orange); }
 .stu-side h4:first-child { margin-top: 0; }
+/* the topology view's axes switch: part axes (centred) or car axes, over the stage's top-left corner */
+.topo-frame { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 16px); }
+.topo-frame button { background: rgba(0, 14, 47, .78); color: rgba(255, 255, 255, .85); border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 3px 10px; font: 500 11.5px/1.2 var(--mono); cursor: pointer; white-space: nowrap; }
+.topo-frame button.on { background: var(--orange); border-color: var(--orange); color: #fff; }
 .stu-chips, .stu-subs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .stu-chips button, .stu-subs button { background: transparent; color: rgba(255, 255, 255, .8); border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 4px 11px; font: 500 12px/1.2 var(--mono); cursor: pointer; }
 .stu-chips button { border-left: 3px solid var(--c, #fff); }
 .stu-chips button.on, .stu-subs button.on { background: var(--orange); border-color: var(--orange); color: #fff; }
 .stu-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px auto; gap: 8px; align-items: center; margin: 6px 0; color: var(--on-navy); }
 .stu-row small { color: var(--on-navy-2); font-size: 11px; }
+/* a choice (a select) gets the row's room, not the 92 px of a number, so its words are not cut off */
+.stu-row:has(> select) { grid-template-columns: minmax(0, 1fr); gap: 3px; }   /* label above, the select the panel's full width */
+.stu-row:has(> select) > small:empty { display: none; }
+.stu-row > select { width: 100%; min-width: 0; }
 .stu .stu-side .stu-num, .stu .stu-side input.stu-num { width: 100%; background: rgba(255, 255, 255, .08); color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 6px; padding: 5px 7px; font: 500 12.5px var(--mono); }
 .stu-num option { color: #000; }
 .stu-side textarea { width: 100%; background: rgba(255, 255, 255, .06); color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 6px; font: 12px var(--mono); margin: 6px 0; }

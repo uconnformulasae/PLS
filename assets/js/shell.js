@@ -81,6 +81,7 @@ window.addEventListener("hashchange", () => {
 });
 const cardFromHash = () => { const [, p, id] = location.hash.slice(1).split("/"); return id && p === S.page ? id : null; };
 
+let TOPNAV_FIT = null;   // drawNav's fit: re-checked when the menus change
 function closeMenus() { document.querySelectorAll(".mainnav .dd.open").forEach((d) => d.classList.remove("open")); }
 function drawNav() {
   let nav = $(".mainnav");
@@ -93,8 +94,17 @@ function drawNav() {
       el("a", { class: "wslink", href: "data.html", title: "Data analysis: logged runs against the lap sim" }, "Data"));
     document.addEventListener("click", (e) => { if (!e.target.closest(".mainnav .dd")) closeMenus(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
-    const fit = () => document.documentElement.style.setProperty("--hdr-h", top.offsetHeight + "px");
-    window.addEventListener("resize", fit); setTimeout(fit, 0);
+    /* The menus fold into the Menu button whenever they do not fit beside the logo and the controls, whatever the
+       window's width (more sections, a larger font), so no item ever runs under another. */
+    const compact = () => {
+      top.classList.remove("compact");
+      const c = $(".top-controls"), over = nav.scrollWidth > nav.clientWidth + 1 || (c && c.getBoundingClientRect().right > top.getBoundingClientRect().right + 1);
+      top.classList.toggle("compact", over);
+      if (!over) top.classList.remove("navopen");
+    };
+    const fit = () => { compact(); document.documentElement.style.setProperty("--hdr-h", top.offsetHeight + "px"); };
+    window.addEventListener("resize", fit); setTimeout(fit, 0); document.fonts?.ready.then(fit);
+    TOPNAV_FIT = fit;
   }
   const groups = analyzeIds(), inAnalyze = groups.some(([, ps]) => ps.some((p) => p.id === S.page));
   const wasOpen = !!$(".mainnav .dd.open");
@@ -105,6 +115,7 @@ function drawNav() {
       "Analyze", el("i", { class: "caret" })),
     analyzePanel(groups));
   nav.replaceChildren(...NAV_TOP.map((id) => (id === "@analyze" ? dd : link(id))).filter(Boolean));
+  if (TOPNAV_FIT) requestAnimationFrame(TOPNAV_FIT);
 }
 
 // ------------------------------------------------------------------ a build handed over from the 3-D builder (workspace.html)

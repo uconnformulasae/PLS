@@ -21,7 +21,7 @@ import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
 import { openDrawing, fromTopology, topologyMeta } from "./topo/drawing.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -44,7 +44,12 @@ async function loadsFor(app, car) {
 }
 const MATS = (app) => T.loads[app.store.s.car]?.materials || { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 } };
 
-const currentPart = (app) => partOf(T.loads[app.store.s.car], T.opt, T.custom, app.store.s.car);
+/* The part, with a CAD body placed on it (fitted by its holes) the first time it is shown with that part. */
+const currentPart = (app) => {
+  const at = () => partOf(T.loads[app.store.s.car], T.opt, T.custom, app.store.s.car, T.cad);
+  let p = at(); if (p && autoPlace(p, T.cad, T.opt)) { save(); p = at(); }
+  return p;
+};
 const caseList = (part) => casesOn(part, T.opt);
 const cadTris = () => cadOf(T.cad, T.opt);
 const problem = (app) => makeProblem(T.loads[app.store.s.car], T.opt, T.custom, T.cad, app.store.s.car);
@@ -109,9 +114,12 @@ function mountSetup(host, app) {
         el("label", { class: "tp-radio" }, el("input", { type: "radio", name: "tp-space", checked: o.space === "box" || null, onchange: () => set("space", "box") }), " a box around the pickups")),
       o.space === "cad" ? el("div", { class: "prop" },
         el("div", { class: "prop-ctl" }, el("button", { class: "btn small primary", onclick: () => fileIn.click() }, T.cad ? "Replace the CAD model…" : "Import the CAD model…"), fileIn),
-        T.cad ? el("div", { class: "prop-note" }, `${T.cad.name}: ${T.cad.n.toLocaleString()} triangles`) : el("div", { class: "prop-note" }, "STEP, IGES, SolidWorks (.SLDPRT / .SLDASM), STL, OBJ or GLB. Export it from the assembly so it sits in car axes (x forward, y left, z up, from the hard-point file's origin), or line it up below. A closed solid; holes in the model stay holes."),
+        T.cad ? el("div", { class: "prop-note" }, `${T.cad.name}: ${T.cad.n.toLocaleString()} triangles`) : el("div", { class: "prop-note" }, "STEP, IGES, SolidWorks (.SLDPRT / .SLDASM), STL, OBJ or GLB. Its round holes are fitted to the part's pickups (turned and moved into place); a body without them, export from the assembly in car axes (x forward, y left, z up), or line it up below. A closed solid; holes in the model stay holes."),
         T.cad ? el("div", {},
-          row("Units in the file", sel({ mm: "mm", m: "m", in: "inch" }, T.cad.units, (v) => { T.cad.units = v; changed("setup"); })),
+          row("Units in the file", sel({ mm: "mm", m: "m", in: "inch" }, T.cad.units, (v) => { T.cad.units = v; T.opt.place = null; save(); changed("setup"); })),
+          el("div", { class: "prop-note" }, placeNote(part, T.cad, o)),
+          el("div", { class: "prop-ctl" }, part?.key ? el("button", { class: "btn small", title: "Find the body's round holes and turn and move it so they sit on the part's pickups", onclick: () => { T.opt.place = null; T.opt.off = [0, 0, 0]; T.opt.mirror = false; currentPart(app); save(); changed("setup"); } }, "Fit to the pickups by its holes") : null,
+            o.part === "custom" ? el("button", { class: "btn small", title: "A pickup on each round hole of the body, as it sits: the largest held, the others loaded (type their forces)", onclick: () => { const P = pickupsFromHoles(T.cad, T.opt); if (!P.length) { app.status("No round holes found in the body", "err"); return; } T.custom.pickups = P; save(); changed("setup"); } }, "Pickups from its holes") : null),
           el("div", { class: "prop" }, el("label", {}, "Move it [mm]"), el("div", { class: "prop-ctl" }, ...[0, 1, 2].map((k) => num(o.off[k], (v) => { o.off[k] = v; save(); changed("setup"); }, { step: 1, title: "xyz"[k], "aria-label": "offset " + "xyz"[k] }))),
             el("div", { class: "prop-ctl" }, el("button", { class: "btn small", title: "Move the model so its centre is at the pickups' centre", onclick: () => centreCad(app) }, "Centre on the pickups"),
               el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.mirror || null, onchange: (e) => set("mirror", e.target.checked) }), " mirror (a right-side part)")))) : null) : null,
@@ -119,8 +127,8 @@ function mountSetup(host, app) {
       o.space === "box" ? row("Plate thickness", num(oe.thick, (v) => set("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm", "When the pickups lie in one plane (a rocker) the box is a plate this thick, with the pins' bores through it. 0: a box as thick as the largest boss.") : null);
     // ---- optimization
     const optSec = sec("Optimization", true,
-      row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name} (${m.yield_MPa} MPa, ${m.rho} kg/m³)`])), oe.material, (v) => set("material", v)), null,
-        isComposite(oe.material) ? `A quasi-isotropic laminate: its in-plane stiffness, and a design allowable in place of the yield. Cut the part from carbon sheet (Made by: plate) with the loads in the plate; through the thickness a laminate is far weaker than this. Typical values: put in your supplier's.` : null),
+      row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, m.name])), oe.material, (v) => set("material", v)), null,
+        `${mats[oe.material]?.yield_MPa} MPa ${isComposite(oe.material) ? "allowable" : "yield"}, ${mats[oe.material]?.rho} kg/m³.` + (isComposite(oe.material) ? ` A quasi-isotropic laminate: its in-plane stiffness, and a design allowable in place of the yield. Cut the part from carbon sheet (Made by: plate) with the loads in the plate; through the thickness a laminate is far weaker than this. Typical values: put in your supplier's.` : "")),
       row("Goal", sel({ stiff: "Stiffest part for the material kept", light: "Lightest part that keeps a safety factor" }, o.goal, (v) => set("goal", v)), null,
         o.goal === "light" ? "Starts from the material below, settles the shape, checks the stress, and takes material away again until the next step would fall under the safety factor." : "Minimum compliance (the most stiffness) for the share of the design space kept."),
       o.goal === "light" ? row("Safety factor on yield", num(o.sf, (v) => set("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), null, "On the 99th-percentile von Mises stress of the worst load case.") : null,
@@ -183,13 +191,15 @@ async function importCad(app, f) {
     const meshes = await readMeshes(f.name, await f.arrayBuffer());
     const { tris, n, units } = trianglesOf(meshes);
     T.cad = { name: f.name, tris, n, units };
-    T.opt.space = "cad"; save();
-    app.log(`Topology: design space from ${f.name} (${n.toLocaleString()} triangles, read as ${T.cad.units})`, "ok"); app.status(`${f.name} is the design space`, "ok");
+    T.opt.space = "cad"; T.opt.place = null; T.opt.off = [0, 0, 0]; T.opt.mirror = false; save();
+    const part = currentPart(app), how = placeNote(part, T.cad, T.opt);
+    app.log(`Topology: design space from ${f.name} (${n.toLocaleString()} triangles, read as ${T.cad.units}). ${how}`, "ok"); app.status(`${f.name} is the design space. ${how}`, "ok");
     changed("setup");
   } catch (e) { app.log(`${f.name}: ${e.message}`, "err"); app.status(`${f.name}: ${e.message}`, "err"); }
 }
 function centreCad(app) {
   const part = currentPart(app); if (!part || !T.cad) return;
+  T.opt.place = { for: part.key || "custom", none: true }; T.opt.off = [0, 0, 0];
   T.opt.off = centreOffset(part, T.cad, T.opt);
   save(); changed("setup");
 }
@@ -205,32 +215,44 @@ class TopoView {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(35, 1, 1, 1e5); this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, r.domElement); this.controls.enableDamping = true;
+    this.controls.addEventListener("start", () => { this.moved = true; });
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(300, 200, 500); this.scene.add(sun);
     const sun2 = new THREE.DirectionalLight(0xffffff, 0.6); sun2.position.set(-300, -200, -200); this.scene.add(sun2);
-    this.g = {}; for (const k of ["space", "cad", "result", "picks", "arrows"]) { this.g[k] = new THREE.Group(); this.scene.add(this.g[k]); }
-    this.scene.add((this.axes = new THREE.AxesHelper(40)));
+    // everything is drawn in car axes inside root, whose matrix shows it in the part's own axes (or leaves it in the car's)
+    this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; this.scene.add(this.root);
+    this.g = {}; for (const k of ["space", "cad", "result", "picks", "arrows"]) { this.g[k] = new THREE.Group(); this.root.add(this.g[k]); }
+    this.scene.add((this.axes = new THREE.AxesHelper(40)));   // at (0, 0, 0) of the view: the part's middle, or the car's origin
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(this.wrap);
     const loop = () => { this._raf = requestAnimationFrame(loop); this.controls.update(); r.render(this.scene, this.camera); };
     loop();
     this.fitted = null;
   }
-  resize() { const w = this.wrap.clientWidth, h = this.wrap.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  resize() {
+    const w = this.wrap.clientWidth, h = this.wrap.clientHeight; if (!w || !h) return;
+    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (this.lastBox && !this.moved) this.fit(this.lastBox);   // a resized view keeps the whole part in it until you turn it
+  }
   dispose() { cancelAnimationFrame(this._raf); this.ro.disconnect(); this.renderer.dispose(); }
   clear(k) { const g = this.g[k]; for (const c of [...g.children]) { g.remove(c); c.traverse?.((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); } }
   meshOf(m, mat) { const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(m.positions, 3)); if (m.index) geo.setIndex(new THREE.BufferAttribute(m.index, 1)); geo.computeVertexNormals(); return new THREE.Mesh(geo, mat); }
   fit(box) {
     const c = box.getCenter(new THREE.Vector3()), r = Math.max(30, box.getSize(new THREE.Vector3()).length() / 2);
+    this.lastBox = box.clone(); this.moved = false;
+    // far enough that the bounding sphere fits the narrower of the view's height and width
+    const half = (this.camera.fov * Math.PI) / 360, d = (1.12 * r) / Math.sin(half) / Math.min(1, this.camera.aspect || 1);
     this.controls.target.copy(c);
-    this.camera.position.copy(c).add(new THREE.Vector3(1.1, -1.6, 0.9).normalize().multiplyScalar(r * 3.2));
-    this.camera.near = r / 50; this.camera.far = r * 100; this.camera.updateProjectionMatrix();
-    this.axes.position.copy(box.min);
+    this.camera.position.copy(c).add(new THREE.Vector3(1.1, -1.6, 0.9).normalize().multiplyScalar(d));
+    this.camera.near = d / 100; this.camera.far = d * 20; this.camera.updateProjectionMatrix();
+    this.axes.scale.setScalar(Math.max(0.5, r / 120));
   }
   /* Everything but the result: design space (CAD ghost, or the voxel space), pickups, the shown case's forces. */
   setup() {
     const app = this.app, o = T.opt;
     for (const k of ["space", "cad", "picks", "arrows"]) this.clear(k);
     const part = currentPart(app); if (!part) return;
+    const VF = viewFrame(part, !!o.view.car);
+    this.root.matrix.set(...VF.M); this.root.updateMatrixWorld(true);
     let P = null; try { P = T.prob && T.run ? T.prob : problem(app); } catch (e) { this.hud.textContent = e.message; }
     const box = new THREE.Box3();
     if (P) {
@@ -249,7 +271,7 @@ class TopoView {
     for (const q of part.pickups) {
       if (q.role === "off") continue;
       const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(2, q.boss_mm * 0.35), 18, 12), new THREE.MeshStandardMaterial({ color: ROLE_COL[q.role] }));
-      s.position.set(...q.p_mm); this.g.picks.add(s); box.expandByPoint(s.position);
+      s.position.set(...q.p_mm); this.g.picks.add(s); s.updateMatrixWorld(); box.expandByPoint(s.getWorldPosition(new THREE.Vector3()));
     }
     const c = part.cases[Math.min(o.showCase || 0, part.cases.length - 1)];
     if (c) {
@@ -262,7 +284,8 @@ class TopoView {
       }
     }
     for (const [k, v] of Object.entries({ space: o.view.space, cad: o.view.space, picks: o.view.picks, arrows: o.view.arrows })) this.g[k].visible = v !== false;
-    const key = `${app.store.s.car}.${o.part}.${o.axle}.${o.space}.${T.cad?.name || ""}`;
+    if (VF.car) box.expandByPoint(new THREE.Vector3(0, 0, 0));   // the car's origin in view
+    const key = `${app.store.s.car}.${o.part}.${o.axle}.${o.space}.${T.cad?.name || ""}.${VF.car ? "car" : "part"}`;
     if (!box.isEmpty() && this.fitted !== key) { this.fit(box); this.fitted = key; }
   }
   /* The design: the live density field while running, or the final result. */
@@ -295,6 +318,9 @@ function mountView(host, app) {
   const bar = el("div", { class: "tp-bar" },
     ...[["space", "Design space"], ["result", "Result"], ["picks", "Pickups"], ["arrows", "Forces"]].map(([k, l]) =>
       el("label", {}, el("input", { type: "checkbox", checked: T.opt.view[k] !== false || null, onchange: (e) => { T.opt.view[k] = e.target.checked; save(); v.setup(); v.result(); } }), " ", l)),
+    el("span", { class: "tp-frame", role: "group", "aria-label": "Axes of the view" },
+      ...[[false, "Part axes", "The part square and centred in its own axes (u, v, w; w along the pin / through the plate), (0, 0, 0) at the middle of its pickups"], [true, "Car axes (0, 0, 0)", "Where the part sits on the car: car axes, the axes drawn at the car's origin (0, 0, 0)"]].map(([car, l, tip]) =>
+        el("button", { class: "mini" + (!!T.opt.view.car === car ? " on" : ""), title: tip, onclick: (e) => { T.opt.view.car = car; save(); e.target.parentNode.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.target)); v.setup(); } }, l))),
     el("button", { class: "mini", onclick: () => { v.fitted = null; v.setup(); } }, "Fit"));
   host.append(bar);
   let t = null;

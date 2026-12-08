@@ -177,7 +177,18 @@ CENTER, DIM, HATCH, ANNOTATION, TEXT, TITLE and BORDER, so a change can be made 
 water-jet, which can also be sketched and extruded back into an editable part. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
 coarse grids, Chebyshev smoothing, W-cycle; a thin plate's thickness is not coarsened, the other two directions are); a Heaviside projection sharpened in steps makes the part solid / void, and
 its reported stress and stiffness are those of that 0/1 part. On a CAD body each pickup's boss is the body's own
-material around the pin, so bores and clevis gaps stay empty. A box around pickups that lie in one plane (a rocker,
+material around the pin, so bores and clevis gaps stay empty. An imported body is fitted to the part by its own
+geometry (`assets/ws/topo/holes.js`): its round bores are found (the axis its faces turn about, a circle fit, faces
+looking in, most of the way round; a clevis's two ears are one hole), and the body is turned, moved and if need be
+mirrored so the bores sit on the part's pickups. Every way three (two) pickups' spacing matches three (two) bores' is
+tried; the pose that lands the most pickups on a bore of their size wins and all matched pairs refine it. Each
+matched pickup then moves onto its bore and takes its axis, diameter and length: the boss is the body's material round
+that bore along its length, and the support or load acts on the bore's wall. The panel says how many pickups matched
+and how far apart (rms); with no match the body is centred on the pickups to line up by hand. For a custom part,
+"Pickups from its holes" puts a pickup on each bore (the largest held, the others loaded: type their forces). The 3-D
+views show the part square and centred in its own axes (u, v, w, from the part's frame: w along the pin or through
+the plate; (0, 0, 0) at the middle of its pickups, `core.viewFrame`); "Car axes (0, 0, 0)" shows it where it sits on
+the car, with the car's origin and axes drawn. Exports (STL, drawing) stay in car axes. A box around pickups that lie in one plane (a rocker,
 a wishbone) is a plate of the set thickness (12.7 mm by default) with the pins' bores cut through it and a boss ring
 round each; supports and loads act on the bore's ring. "Machined from plate" (the default) keeps one profile through
 the part's thickness (its third axis: the rocker's pivot axis), for a part you mill or water-jet, and the final part

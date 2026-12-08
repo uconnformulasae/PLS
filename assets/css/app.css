@@ -125,7 +125,7 @@ tr:last-child td { border-bottom: 0; }
 .field.changed { background: var(--changed); }
 .field label { min-width: 0; }
 .field .n { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; display: block; }
-.field .h { font-size: 11px; color: var(--ink-3); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field .h { font-size: 11px; color: var(--ink-3); display: block; overflow-wrap: anywhere; }   /* wraps: a narrow window shows all of it */
 .field .in { display: flex; align-items: center; gap: 4px; }
 .field input { width: 100%; padding: 5px 6px; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .field .u { font-size: 11px; color: var(--ink-3); min-width: 30px; }
@@ -230,6 +230,8 @@ svg.view .tick { fill: #9aa3b5; font-family: var(--font); } svg.view .tick.name 
 .dform { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px 18px; margin: 10px 0; }
 .dform label { display: grid; grid-template-columns: minmax(0, 1fr) 104px auto; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
 .dform label.widef { grid-column: 1 / -1; grid-template-columns: 110px minmax(0, 1fr); }
+/* a choice (select) takes the room the label leaves, so its words are not cut to "Carbon, 2" */
+.dform label:has(> select) { grid-template-columns: auto minmax(0, 1fr) auto; } .dform label > select { width: 100%; min-width: 0; }
 .dform input { padding: 5px 6px; text-align: right; } .dform label.widef input { text-align: left; } .dform .u { font-size: 11px; color: var(--ink-3); min-width: 26px; }
 textarea { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
 @media (max-width: 600px) { .dform input { font-size: 16px; } }
