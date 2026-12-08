@@ -202,7 +202,7 @@ panels.register({
   id: "toolbox", title: "Toolbox",
   mount(host, app) {
     // [name, page it runs on (index.html, in the Subsystems workspace) | command id | null = not available yet]
-    const items = [["Analysis systems", [["Quasi-steady lap", "overview"], ["Multibody lap (OCP)", "multibody"], ["Transient manoeuvre", "multibody"], ["Setup optimisation", "optimise"], ["Sensitivity", "optimise"], ["Sweep one input", "studies"]]],
+    const items = [["Analysis systems", [["Quasi-steady lap", "overview"], ["Multibody lap (OCP)", "multibody"], ["Transient manoeuvre", "multibody"], ["Setup optimization", "optimise"], ["Sensitivity", "optimise"], ["Sweep one input", "studies"]]],
       ["Component systems", [["Tire model (MF 6.1)", "tires"], ["Suspension kinematics", "suspension"], ["Frame stiffness (beam)", "chassis"], ["Topology (suspension parts)", "topology"], ["Wing and engine studios / CFD replay", "aero"], ["Brake thermal", "brakes"]]],
       ["Data", [["Logged run vs prediction (.csv)", "optimise"], ["AiM log into Data graphs (.csv)", "cmd:data.import"], ["Damper dyno", null], ["Engine dyno", null]]]];
     const open = (to) => (to.startsWith("cmd:") ? app.run(to.slice(4)) : app.openPage(to));
@@ -213,7 +213,7 @@ panels.register({
 });
 
 /* ------------------------------------------------------------ the site's pages (index.html, embedded)
-   Every page of the main site (subsystem plots, editors, aero tools, multibody, topology, studies, optimisation,
+   Every page of the main site (subsystem plots, editors, aero tools, multibody, topology, studies, optimization,
    team, import / export) inside the workspace. It shares the workspace's inputs, undo, runs and engine (main.js,
    window.lapsimHost). The model tree picks the page: a group opens its subsystem page. */
 const GROUP_PAGE = { chassis: "chassis", suspension: "suspension", tires: "tires", aero: "aero", brakes: "brakes", powertrain: "powertrain", accumulator: "energy", cooling: "energy", events: "overview" };

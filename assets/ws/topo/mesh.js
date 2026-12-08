@@ -1,4 +1,4 @@
-/* The optimised density field as a surface: surface nets on the element-centred samples (one vertex per grid cell
+/* The optimized density field as a surface: surface nets on the element-centred samples (one vertex per grid cell
    the iso level passes through, at the mean of its edge crossings; one quad per crossed sample edge), padded with
    void so the surface is closed. Positions come out in car axes, mm. Also: binary STL. */
 import { world } from "./problem.js";
@@ -65,7 +65,7 @@ export function smooth(mesh, passes = 2, k = 0.5) {
 /* Binary STL of an indexed mesh (mm). */
 export function stl(mesh, name = "topology") {
   const P = mesh.positions, I = mesh.index, nt = I.length / 3, buf = new ArrayBuffer(84 + 50 * nt), dv = new DataView(buf);
-  const head = `${name} - UConn FSAE lap sim topology optimisation (mm)`.slice(0, 79);
+  const head = `${name} - UConn FSAE lap sim topology optimization (mm)`.slice(0, 79);
   for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
   dv.setUint32(80, nt, true);
   for (let t = 0; t < nt; t++) {

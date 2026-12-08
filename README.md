@@ -9,7 +9,7 @@ fsae_ev_bms; `web/bridge/`), checked out next to this one as `../PLS-main` (`git
 index.html             the page
 workspace.html         the engineering workspace (Design / Simulate / Build / Topology; see assets/ws/README.md)
 data.html              data analysis: logged runs (RaceStudio / MoTeC CSV), laps, math channels and filters, the real
-                       car against the lap sim, and the lap sim's optimiser on the calibrated real car (assets/da/)
+                       car against the lap sim, and the lap sim's optimizer on the calibrated real car (assets/da/)
 _config.yml            GitHub Pages settings
 docs/website.md        how the site works: build, publishing, every page, pre-computed data
 assets/
@@ -44,7 +44,7 @@ their cars, see [docs/catalog.md](docs/catalog.md); Phase 3: the 3-D builder, `w
 [assets/ws/README.md](assets/ws/README.md); Phase 4: the Analyze menu lists every analysis card by subsystem, with a
 finder and a link to each card, plus dynamic tires, suspension link loads and "which inputs move the lap". See
 [docs/analyses.md](docs/analyses.md) for where each analysis on main lives on the site; Phase 5: the Michigan 2026 scorecard on Full-car sim, which
-scores the run with the official 2026 best times and ranks it in the real field, plus the EV endurance strategy; Phase 6: whole-car optimisation across Garage cars, on Optimize; Phase 7: the Race page, a ghost race of up to four cars on one event; the wing studio on Aero: design sections, angles and mesh, then results, flow and drag; the wing story videos are kept behind ?wingstory).
+scores the run with the official 2026 best times and ranks it in the real field, plus the EV endurance strategy; Phase 6: whole-car optimization across Garage cars, on Optimize; Phase 7: the Race page, a ghost race of up to four cars on one event; the wing studio on Aero: design sections, angles and mesh, then results, flow and drag; the wing story videos are kept behind ?wingstory).
 
 - **Interface and feature model:** the build → drive/race → compare flow, the car showroom, part picking by subsystem,
   live specs labelled by where each number comes from, build-vs-baseline comparison and ghost racing follow

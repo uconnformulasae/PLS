@@ -29,7 +29,7 @@ const PAGES = [
   ["overview", "Full car", "Full car simulation"], ["drivers", "Driver", "Driver"], ["lap", "Lap explorer", "Lap explorer"],
   ["powertrain", "Powertrain", "Powertrain"], ["energy", "Energy", "Accumulator (EV) / cooling and fuel (IC)"], ["tires", "Tires", "Tires and grip"],
   ["suspension", "Suspension", "Suspension"], ["aero", "Aero", "Aero (wing studio, wing designer, CFD replay)"], ["brakes", "Brakes", "Brakes"],
-  ["chassis", "Chassis", "Chassis and frame"], ["multibody", "Multibody", "Multibody (min-time lap, transient check)"], ["topology", "Topology", "Topology optimisation"],
+  ["chassis", "Chassis", "Chassis and frame"], ["multibody", "Multibody", "Multibody (min-time lap, transient check)"], ["topology", "Topology", "Topology optimization"],
   ["studies", "Studies", "Studies (sweeps)"], ["optimise", "Optimize", "Optimization"], ["data", "Import / export", "Import and export (CAD, results)"],
   ["team", "Team", "Team designs and publishing"], ["inputs", "All inputs", "All inputs"], ["about", "Home", "Home (what each section does)"],
 ];

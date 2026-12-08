@@ -22,7 +22,7 @@ const NAV_GROUPS = [
   ["Studies & Data", ["studies", "inputs", "data", "team"]],
 ];
 const NAV_TOP = ["about", "garage", "build", "@analyze", "overview", "optimise", "race"];
-const NAV_LABEL = { about: "Home", overview: "Full Car Simulation", optimise: "Optimize" };
+const NAV_LABEL = { about: "Home", overview: "Full Car Simulation", optimize: "Optimize" };
 const SHELL_PAGES = { garage: () => (typeof CATALOG !== "undefined" ? CATALOG.page() : garagePage()), build: buildPage, race: racePage };
 const short = (t) => { t = String(val(t) || ""); const i = t.indexOf(". "); t = i > 0 ? t.slice(0, i) : t.replace(/\.$/, ""); return t.length > 72 ? t.slice(0, 70) + "…" : t; };
 const goPage = (id) => { location.hash = `${S.car}/${id}`; };

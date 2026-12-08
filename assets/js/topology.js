@@ -1,4 +1,4 @@
-/* Topology Optimization page: the same 3-D optimiser as the workspace's Topology tab (assets/ws/topology3d.js), on
+/* Topology Optimization page: the same 3-D optimizer as the workspace's Topology tab (assets/ws/topology3d.js), on
    the site. Both run assets/ws/topo/core.js: a part (rocker, upright, wishbones, or a custom bracket from your own
    pickups) in a design space (a box around its pickups, or your own CAD body), its load cases from the lap
    (assets/data/topology3d_<car>.json, or the bridge's topology_loads() with the inputs as they stand), 3-D SIMP on a
@@ -9,7 +9,7 @@
 "use strict";
 
 PAGES.splice(PAGES.findIndex((p) => p.id === "chassis") + 1, 0,
-  { id: "topology", label: "Topology Optimization", intro: "Topology optimisation takes a 3-D design space (your CAD model of the part, or a box around its pickups), works out how the lap's forces act on it, and removes the material that is not needed: the stiffest part for the material kept, or the lightest part that keeps a safety factor. The new part's mass then goes back into the car." });
+  { id: "topology", label: "Topology Optimization", intro: "Topology optimization takes a 3-D design space (your CAD model of the part, or a box around its pickups), works out how the lap's forces act on it, and removes the material that is not needed: the stiffest part for the material kept, or the lightest part that keeps a safety factor. The new part's mass then goes back into the car." });
 
 const TOPO = {
   core: null, loads: {}, loadsFrom: {}, cad: null, run: null, prob: null, res: null, live: null, msg: "", busy: false, err: "",
@@ -34,9 +34,9 @@ async function topoLoads(car) {
 function withTopo(b, draw) {
   const car = S.car;
   if (TOPO.core && TOPO.loads[car]) { draw(); return; }
-  b.append(el("div", { class: "muted" }, "Loading the optimiser and the part loads…"));
+  b.append(el("div", { class: "muted" }, "Loading the optimizer and the part loads…"));
   topoLoads(car).then(() => { if (S.car !== car || !b.isConnected) return; b.replaceChildren(); try { draw(); } catch (e) { b.replaceChildren(el("div", { class: "err" }, "Not available: " + (e.message || e))); } },
-    (e) => { if (b.isConnected) b.replaceChildren(el("div", { class: "err" }, "The topology optimiser could not be loaded: " + (e.message || e))); });
+    (e) => { if (b.isConnected) b.replaceChildren(el("div", { class: "err" }, "The topology optimizer could not be loaded: " + (e.message || e))); });
 }
 const topoPart = () => TOPO.core.partOf(TOPO.loads[S.car], TOPO.opt, TOPO.custom, S.car);
 const topoProblem = () => TOPO.core.makeProblem(TOPO.loads[S.car], TOPO.opt, TOPO.custom, TOPO.cad, S.car);
@@ -51,13 +51,13 @@ async function topoRun() {
   TOPO.prob = P; TOPO.res = null; TOPO.live = { history: [] };
   TOPO.msg = `${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm, ${P.meta.cases.length} load case(s)…`;
   let last = 0;
-  const run = (TOPO.run = new C.TopoRun(P.spec, { maxit: +TOPO.opt.maxit, tol: 0.01, goal: C.goalOf(TOPO.opt, P.mat) }, (r) => {
+  const run = (TOPO.run = new C.TopoRun(P.spec, { maxit: +TOPO.opt.maxit || 200, tol: 0.01, goal: C.goalOf(TOPO.opt, P.mat) }, (r) => {
     TOPO.live = { it: r.it, xPhys: Float32Array.from(r.xPhys), history: [...TOPO.live.history, { it: r.it, c: r.compliance, ch: r.change, v: r.volume }] };
-    TOPO.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}, ${r.seconds.toFixed(1)} s`;
+    TOPO.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.grey != null ? `, grey ${(100 * r.grey).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
     topoMsg();
     if (performance.now() - last > 1500) { last = performance.now(); topoDrawShape(); topoDrawConv(); }
   }));
-  setStatus(`Topology: optimising the ${P.part.name} on ${run.nw} worker(s)…`, "busy");
+  setStatus(`Topology: optimizing the ${P.part.name} on ${run.nw} worker(s)…`, "busy");
   render();
   try {
     const out = await run.start();
@@ -101,7 +101,7 @@ const topoSel = (opts, v, on) => el("select", { onchange: (e) => on(e.target.val
 const topoTable = (...kids) => el("div", { class: "tablewrap" }, el("table", {}, ...kids));
 const topoNum = (v, on, a = {}) => el("input", Object.assign({ type: "number", value: v, style: "width:80px", onchange: (e) => on(+e.target.value) }, a));
 
-V("topology", "topo_run", "Optimise a part", "Pick the part and its design space, then optimise. The loads come from acceleration, skidpad and autocross; the design runs in your browser on several cores at once.", (b) => withTopo(b, () => {
+V("topology", "topo_run", "Optimize a part", "Pick the part and its design space, then optimize. The loads come from acceleration, skidpad and autocross; the design runs in your browser on several cores at once.", (b) => withTopo(b, () => {
   const C = TOPO.core, o = TOPO.opt, car = S.car, part = topoPart(), mats = TOPO.loads[car].materials || C.DEFAULT_MATS, busy = !!TOPO.run;
   const fileIn = el("input", { type: "file", accept: ".stl,.obj", hidden: true, onchange: () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) topoImport(f); } });
   const space = (() => { try { const P = topoProblem(); return P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; } catch (e) { return null; } })();
@@ -114,6 +114,7 @@ V("topology", "topo_run", "Optimise a part", "Pick the part and its design space
     topoRow(o.goal === "light" ? "Start from" : "Material kept", topoNum(o.volfrac, (v) => topoSet("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }),
       `Volume fraction: the share of the design space the part fills${space ? ` (the space is ${fmt(space, 3)} g, so ${fmt(o.volfrac * space, 3)} g)` : ""}`),
     topoRow("Mesh", topoSel(C.RES, o.res, (v) => topoSet("res", +v))),
+    topoRow("Made by", topoSel(C.MAKE, o.extrude ? "plate" : "free", (v) => topoSet("extrude", v === "plate")), C.MAKE_NOTE),
     topoRow("Smallest member", topoNum(o.rmin, (v) => topoSet("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "Density filter radius in elements: larger gives fewer, thicker members"),
     topoRow("Iterations at most", topoNum(o.maxit, (v) => topoSet("maxit", Math.max(5, Math.round(v))), { min: 5, max: 300, step: 5 }))));
   // design space
@@ -135,15 +136,15 @@ V("topology", "topo_run", "Optimise a part", "Pick the part and its design space
     el("button", { class: "btn small", disabled: busy, title: "Run the events with the inputs as they stand and take the part loads from that lap", onclick: (e) => topoLoadsFromInputs(e.target) }, "Loads from my inputs"),
     TOPO.loadsFrom[car] === "inputs" ? el("button", { class: "btn small", onclick: () => { delete TOPO.loads[car]; render(); } }, "Back to the baseline") : null));
   b.append(el("div", { class: "ctl", style: "margin-top:4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
-    busy ? el("button", { class: "btn", onclick: () => TOPO.run?.stop() }, "Stop") : el("button", { class: "btn navy", disabled: !part, onclick: topoRun }, "Optimise"),
+    busy ? el("button", { class: "btn", onclick: () => TOPO.run?.stop() }, "Stop") : el("button", { class: "btn navy", disabled: !part, onclick: topoRun }, "Optimize"),
     el("span", { class: "muted topo-msg" }, TOPO.msg),
     el("span", { style: "flex:1" }),
     el("a", { href: "workspace.html#topology", target: "_top", class: "muted", style: "font-size:12.5px" }, "Open in the Workspace (3-D view, STEP / IGES)")));
   const r = TOPO.res;
-  if (!r) { if (!busy) b.append(el("p", { class: "muted" }, part ? `No design yet: press Optimise. ${part.name}, ${part.cases.length} load case(s); ${part.notes?.[0] || ""}` : "No loads for this part on this axle.")); return; }
+  if (!r) { if (!busy) b.append(el("p", { class: "muted" }, part ? `No design yet: press Optimize. ${part.name}, ${part.cases.length} load case(s); ${part.notes?.[0] || ""}` : "No loads for this part on this axle.")); return; }
   const kpi = (label, value, note) => el("div", { class: "kpi" }, el("div", { class: "k" }, label), el("div", { class: "v" }, value), note ? el("div", { class: "d" }, note) : null);
   b.append(el("div", { class: "kpis", style: "margin-top:8px" },
-    kpi("Optimised part", `${fmt(r.mass_g, 4)} g`, `design space ${fmt(r.space_g, 4)} g` + (r.cad_g ? `, CAD body ${fmt(r.cad_g, 4)} g` : "")),
+    kpi("Optimized part", `${fmt(r.mass_g, 4)} g`, `design space ${fmt(r.space_g, 4)} g` + (r.cad_g ? `, CAD body ${fmt(r.cad_g, 4)} g` : "")),
     kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
     kpi("Mesh", `${r.meta.elements.toLocaleString()} elements`, `${fmt(r.meta.grid.h_mm, 3)} mm, ${r.out.history.length} iterations${r.out.converged ? "" : r.out.stopped ? " (stopped)" : " (limit)"}`),
     kpi("Material", r.mat.name, `${r.part.count || 2} on the car`)));
@@ -256,12 +257,12 @@ function topoDrawConv() {
     { xaxis: { title: "iteration" }, yaxis: { title: "compliance [J]", type: "log" }, yaxis2: { title: "change", overlaying: "y", side: "right", rangemode: "tozero" } });
 }
 V("topology", "topo_conv", "Convergence", "Summed compliance of the load cases (lower is stiffer) and the largest density change, at each iteration.", (b) => withTopo(b, () => {
-  if (!TOPO.res && !TOPO.run) throw new Error("no design yet: press Optimise");
+  if (!TOPO.res && !TOPO.run) throw new Error("no design yet: press Optimize");
   TOPO.conv = plotDiv(); b.append(TOPO.conv); topoDrawConv();
 }));
 
 V("topology", "topo_lap", "Into the lap", "The car with the new part: type the current part's mass, put the change into the car, and run the simulation for what it does to the events.", (b) => withTopo(b, () => {
-  const r = TOPO.res; if (!r) throw new Error("no design yet: press Optimise");
+  const r = TOPO.res; if (!r) throw new Error("no design yet: press Optimize");
   if (r.part.name === "custom part") throw new Error("a custom part is not one of the car's parts: add its mass change under Chassis & Frame");
   const key = "vehicle:mass.mass_no_driver", inp = S.data[S.car].schema.inputs.find((i) => i.key === key), n = r.part.count || 2;
   const old = el("input", { type: "number", min: 0, step: 1, value: r.cad_g ? Math.round(r.cad_g) : "", placeholder: "g each", style: "width:90px" });
@@ -283,8 +284,8 @@ V("topology", "topo_about", "What the model is", "", (b) => withTopo(b, () => {
 <ul>
 <li><b>Loads</b>: the lap solver gives every wheel's vertical load along every lap; lateral and longitudinal forces are split from m·a<sub>y</sub> and m·a<sub>x</sub> (yaw balance, brake bias, rear-wheel drive, wheel load within an axle). The load cases are the envelope (peak wheel load, hardest cornering, braking, combined) plus a bump case. Each is carried through the corner's six links at ride height to the part's pickups as 3-D forces and moments.</li>
 <li><b>Design space</b>: your CAD body voxelised (the part as it is, or the room it may fill), or a box along the part's own axes around its pickups. Every pickup's boss is kept solid; held pickups are fixed.</li>
-<li><b>Optimiser</b>: SIMP (penalty 3) on 8-node hexahedra, a density filter (the smallest member), optimality-criteria updates, conjugate-gradient solves in parallel Web Workers. "Stiffest" minimises the summed compliance for the material kept; "lightest" settles the shape, checks the 99th-percentile von Mises stress against the safety factor and removes material until the next step would fail it.</li>
-<li><b>Limits</b>: linear, static, isotropic; no fatigue, buckling or machining constraints. Use the STL as the start for the CAD part and check that in FEA before machining. The same optimiser is the Workspace's Topology tab, with a 3-D view and STEP / IGES import.</li>
+<li><b>Optimizer</b>: SIMP (penalty 3) on 8-node hexahedra, a density filter (the smallest member), optimality-criteria updates, conjugate-gradient solves in parallel Web Workers. "Stiffest" minimises the summed compliance for the material kept; "lightest" settles the shape, checks the 99th-percentile von Mises stress against the safety factor and removes material until the next step would fail it.</li>
+<li><b>Limits</b>: linear, static, isotropic; no fatigue, buckling or machining constraints. Use the STL as the start for the CAD part and check that in FEA before machining. The same optimizer is the Workspace's Topology tab, with a 3-D view and STEP / IGES import.</li>
 </ul>` }));
   if (part?.notes?.length) b.append(el("ul", { class: "prose muted", style: "font-size:12.5px" }, part.notes.map((n) => el("li", {}, n))));
 }), { wide: true, off: true });

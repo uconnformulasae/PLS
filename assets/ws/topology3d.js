@@ -1,4 +1,4 @@
-/* Topology workspace: 3-D topology optimisation of any part of the car.
+/* Topology workspace: 3-D topology optimization of any part of the car.
 
    Start from a design space - a CAD body (STEP, IGES, STL, OBJ, GLB: the part as it is, or a block of the room it may
    fill) or a box around the pickups - load it with the forces the lap puts on the part, and let SIMP take away the
@@ -20,7 +20,7 @@ import { prefs, setInput } from "./core/store.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
-import { PARTS, RES, ROLES, defaultOpt, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, defaultOpt, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -49,18 +49,18 @@ const cadTris = () => cadOf(T.cad, T.opt);
 const problem = (app) => makeProblem(T.loads[app.store.s.car], T.opt, T.custom, T.cad, app.store.s.car);
 
 // ------------------------------------------------------------------ running
-async function optimise(app) {
+async function optimize(app) {
   if (T.run) return;
   let P;
   try { P = problem(app); } catch (e) { T.msg = e.message; app.log("Topology: " + e.message, "err"); changed("status"); return; }
   T.prob = P; T.res = null; T.live = { history: [] }; T.msg = `${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm, ${P.meta.cases.length} load case(s)…`;
   const goal = goalOf(T.opt, P.mat);
-  const run = (T.run = new TopoRun(P.spec, { maxit: +T.opt.maxit, tol: 0.01, goal }, (r) => {
+  const run = (T.run = new TopoRun(P.spec, { maxit: +T.opt.maxit || 200, tol: 0.01, goal }, (r) => {
     T.live = { it: r.it, xPhys: Float32Array.from(r.xPhys), compliance: r.compliance, volume: r.volume, change: r.change, seconds: r.seconds, history: [...T.live.history, { it: r.it, c: r.compliance, ch: r.change, v: r.volume }] };
-    T.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}, ${r.seconds.toFixed(1)} s`;
+    T.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.grey != null ? `, grey ${(100 * r.grey).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
     changed("live");
   }));
-  app.status(`Topology: optimising the ${P.part.name} on ${run.nw} worker(s)…`, "busy");
+  app.status(`Topology: optimizing the ${P.part.name} on ${run.nw} worker(s)…`, "busy");
   app.log(`Topology: ${P.part.name}, ${P.meta.elements} elements (${fmt(P.meta.grid.h_mm, 3)} mm), ${P.meta.cases.length} load cases on ${run.nw} parallel worker(s)`);
   changed("status");
   try {
@@ -115,8 +115,8 @@ function mountSetup(host, app) {
             el("div", { class: "prop-ctl" }, el("button", { class: "btn small", title: "Move the model so its centre is at the pickups' centre", onclick: () => centreCad(app) }, "Centre on the pickups"),
               el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.mirror || null, onchange: (e) => set("mirror", e.target.checked) }), " mirror (a right-side part)")))) : null) : null,
       o.space === "box" ? row("Room around the pickups", num(o.pad, (v) => set("pad", v), { min: 0, max: 80, step: 1 }), "mm", "The box is laid along the part's own axes; a flat part (a rocker) gets the thickness of its largest boss.") : null);
-    // ---- optimisation
-    const optSec = sec("Optimisation", true,
+    // ---- optimization
+    const optSec = sec("Optimization", true,
       row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name} (${m.yield_MPa} MPa, ${m.rho} kg/m³)`])), o.material, (v) => set("material", v))),
       row("Goal", sel({ stiff: "Stiffest part for the material kept", light: "Lightest part that keeps a safety factor" }, o.goal, (v) => set("goal", v)), null,
         o.goal === "light" ? "Starts from the material below, settles the shape, checks the stress, and takes material away again until the next step would fall under the safety factor." : "Minimum compliance (the most stiffness) for the share of the design space kept."),
@@ -124,6 +124,7 @@ function mountSetup(host, app) {
       row(o.goal === "light" ? "Material to start from" : "Material to keep", num(o.volfrac, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), "of the space",
         (() => { try { const P = problem(app); const g = P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; return `The volume fraction. The design space is ${fmt(g, 3)} g of ${P.mat.name}: ${fmt(o.volfrac * 100, 3)} % is about ${fmt(o.volfrac * g, 3)} g.`; } catch { return "The volume fraction: the share of the design space the new part fills."; } })()),
       row("Mesh", sel(RES, o.res, (v) => set("res", +v))),
+      row("Made by", sel(MAKE, o.extrude ? "plate" : "free", (v) => set("extrude", v === "plate")), null, o.extrude ? MAKE_NOTE : null),
       row("Smallest member", num(o.rmin, (v) => set("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements", "The density filter's radius: larger gives fewer, thicker members (easier to machine)."),
       row("Iterations at most", num(o.maxit, (v) => set("maxit", Math.max(5, Math.round(v))), { min: 5, max: 300, step: 5 })));
     // ---- load cases
@@ -163,7 +164,7 @@ function mountSetup(host, app) {
         el("div", { class: "prop-note" }, "Car axes (x forward, y left, z up), mm. Hold at least one pickup and load at least one; forces in N, moments in N·m."));
     }
     const go = el("div", { class: "tp-go" },
-      busy ? el("button", { class: "btn", onclick: () => T.run?.stop() }, "Stop") : el("button", { class: "btn primary", disabled: !part || null, onclick: () => optimise(app) }, "Optimise"),
+      busy ? el("button", { class: "btn", onclick: () => T.run?.stop() }, "Stop") : el("button", { class: "btn primary", disabled: !part || null, onclick: () => optimize(app) }, "Optimize"),
       el("span", { class: "small muted" }, T.msg || ""));
     root.replaceChildren(go, partSec, spaceSec, optSec, casesSec, pickSec);
   };
@@ -318,7 +319,7 @@ function mountResults(host, app) {
     if (r) {
       const less = r.cad_g ? 100 * (1 - r.mass_g / r.cad_g) : null;
       kids.push(el("div", { class: "tp-kpis" },
-        kpi("Optimised part", `${fmt(r.mass_g, 4)} g`, r.cad_g ? `CAD body ${fmt(r.cad_g, 4)} g · ${less.toFixed(0)} % lighter` : `design space ${fmt(r.space_g, 4)} g`),
+        kpi("Optimized part", `${fmt(r.mass_g, 4)} g`, r.cad_g ? `CAD body ${fmt(r.cad_g, 4)} g · ${less.toFixed(0)} % lighter` : `design space ${fmt(r.space_g, 4)} g`),
         kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
         kpi("Mesh", `${r.meta.elements.toLocaleString()} elements`, `${fmt(r.meta.grid.h_mm, 3)} mm, ${r.out.history.length} iterations${r.out.converged ? "" : r.out.stopped ? " (stopped)" : " (limit)"}`)),
         el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "compliance [J]"), el("th", {}, "von Mises p99 [MPa]"))),
@@ -332,7 +333,7 @@ function mountResults(host, app) {
           el("div", { class: "prop-note" }, "Car axes, mm: it drops into the assembly where the design space was. Use it as the start for the CAD part, then check it in FEA before machining.")),
         intoCar(app, r));
     }
-    if (!T.run && !r) kids.push(el("div", { class: "empty" }, "Pick a part and a design space, then Optimise. The new shape grows in the view as the optimiser works."));
+    if (!T.run && !r) kids.push(el("div", { class: "empty" }, "Pick a part and a design space, then Optimize. The new shape grows in the view as the optimizer works."));
     kids.push(conv);
     if (r?.part?.notes?.length) kids.push(el("details", { class: "gx-sec" }, el("summary", {}, "About this part's loads"), el("ul", { class: "small" }, r.part.notes.map((n) => el("li", {}, n)))));
     root.replaceChildren(...kids);
@@ -387,18 +388,18 @@ panels.register(
 export function registerTopology(app) {
   const icon = '<svg viewBox="0 0 20 20"><path d="M3 15l4-9 3 5 2-3 5 7z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="6" r="1.6" fill="currentColor"/></svg>';
   commands.register(
-    { id: "topo.run", label: "Topology: optimise the part", short: "Optimise", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M6 4l10 6-10 6z" fill="currentColor"/></svg>', run: () => optimise(app), enabled: () => !T.run },
+    { id: "topo.run", label: "Topology: optimize the part", short: "Optimize", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M6 4l10 6-10 6z" fill="currentColor"/></svg>', run: () => optimize(app), enabled: () => !T.run },
     { id: "topo.stop", label: "Topology: stop", short: "Stop", group: "Topology", icon: '<svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" fill="currentColor"/></svg>', run: () => T.run?.stop(), enabled: () => !!T.run },
     { id: "topo.import", label: "Topology: import a CAD model as the design space (STEP, IGES, STL, OBJ, GLB)", short: "CAD space", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
       run: () => { const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.stl,.obj,.glb,.gltf" }); i.onchange = () => i.files[0] && importCad(app, i.files[0]); i.click(); } },
-    { id: "topo.stl", label: "Topology: export the optimised part as STL", short: "STL", group: "Topology", icon, run: () => exportStl(app), enabled: () => !!T.res },
+    { id: "topo.stl", label: "Topology: export the optimized part as STL", short: "STL", group: "Topology", icon, run: () => exportStl(app), enabled: () => !!T.res },
     ...Object.entries(PARTS).map(([k, l]) => ({ id: "topo.part." + k, label: `Topology part: ${l}`, short: l.split(" (")[0], group: "Topology", icon, run: () => { T.opt.part = k; save(); changed("setup"); }, active: () => T.opt.part === k })),
   );
 }
 workspaces.register({
   id: "topology", label: "Topology",
   ribbon: [{ tab: "Topology", groups: [{ label: "Part", commands: Object.keys(PARTS).map((k) => "topo.part." + k) }, { label: "Design space", commands: ["topo.import"] },
-    { label: "Optimise", commands: ["topo.run", "topo.stop", "topo.stl"] }, { label: "Car", commands: ["sim.run", "edit.undo", "edit.redo"] }] }],
+    { label: "Optimize", commands: ["topo.run", "topo.stop", "topo.stl"] }, { label: "Car", commands: ["sim.run", "edit.undo", "edit.redo"] }] }],
   regions: { left: ["topo-setup"], center: ["topo-view"], right: ["topo-results"], bottom: ["messages"] },
   sizes: { left: 330, right: 330, bottom: 120 },
 });

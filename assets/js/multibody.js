@@ -110,7 +110,7 @@ V("multibody", "mb_checks", "How far to trust it", "The grade and the checks beh
       "finer-mesh time [s]": x.mesh_time != null ? fmt(x.mesh_time, 6) : null, "logged": x.log_what }));
 }), { car: "ic" });
 
-V("multibody", "mb_line", "Optimal racing line", "Coloured by speed. Grey: track edges the optimiser had to stay inside, and the centre line the quasi-steady lap drives.", (b) => withMB(b, () => {
+V("multibody", "mb_line", "Optimal racing line", "Coloured by speed. Grey: track edges the optimizer had to stay inside, and the centre line the quasi-steady lap drives.", (b) => withMB(b, () => {
   const x = needOpt(), E = x.edges, p = plotDiv("tall"); b.append(p);
   const edge = (o, name, extra = {}) => Object.assign({ x: o.x, y: o.y, mode: "lines", name, hoverinfo: "skip", line: { color: "#c9ced8", width: 1 } }, extra);
   const v = kmh(x.channels.v), sx = x.channels.s;
@@ -130,7 +130,7 @@ V("multibody", "mb_speed", "Speed", "Multibody optimum, quasi-steady lap and the
   b.append(p); plot(p, t, { xaxis: { title: "distance [m]" }, yaxis: { title: "speed [km/h]" } });
 }), { wide: true, car: "ic" });
 
-V("multibody", "mb_inputs", "Driver inputs", "Steer at the road wheels, and the drive and brake force the optimiser chose.", (b) => withMB(b, () => {
+V("multibody", "mb_inputs", "Driver inputs", "Steer at the road wheels, and the drive and brake force the optimizer chose.", (b) => withMB(b, () => {
   const x = needOpt(), c = x.channels, s = c.s, p = plotDiv(); b.append(p);
   mbStack(p, [{ title: "steer [deg]", series: [{ name: "steer", x: s, y: c.delta_deg, color: NAVY }] },
     { title: "lateral offset [m]", series: [{ name: "offset from centre line", x: s, y: c.n, color: PAL[2] }] },
@@ -188,7 +188,7 @@ const MB_STUDIOS = [
   ["Differential studio", "Powertrain", (k) => k.startsWith("pt:differential."), "the Drexler's type, preload and ramps: how the drive splits between the rear wheels"],
   ["Suspension studio", "Suspension", (k) => /^vehicle:(front|rear)\.(spring_rate|arb_blade_length|static_camber_deg|damping_ratio_)/.test(k) || /^vehicle:adjust\.(camber_shim|tie_rod|pull_rod)_/.test(k), "springs, anti-roll bars, camber, toe, ride height and dampers"],
   ["Wing designer, wing and aero studios", "Aero", (k) => k.startsWith("vehicle:aero.") || /^vehicle:(front|rear)\.ride_height$/.test(k), "downforce, drag and mass of each wing, the balance, ride height and front wing clearance"],
-  ["Topology", "Structures", (k) => k === "vehicle:mass.mass_no_driver", "the car's mass after the optimised parts"],
+  ["Topology", "Structures", (k) => k === "vehicle:mass.mass_no_driver", "the car's mass after the optimized parts"],
   ["Gearbox studio", "Powertrain", (k) => /^pt:(final_drive|gearbox)\./.test(k), "sprockets, upshift time, lowest gear and shift rpm"],
   ["Cooling and fuel studio", "Energy", (k) => /^pt:(cooling\.|fuel\.start_fill)/.test(k), "radiator, duct, fan, pump and the fuel fill"],
   ["Tire studio", "Tires", (k) => /^vehicle:tires?\./.test(k), "pressures, rim and tire file, grip scale"],
@@ -268,7 +268,7 @@ V("multibody", "tr_aero", "Transient aero", "Downforce and front-wing ground cle
 
 V("multibody", "mb_about", "What the two models are", "", (b) => b.append(el("div", { class: "prose", html: `
 <ul>
-<li><b>Minimum-lap-time solve</b> (<code>fsae_vd.mb_study</code>, <code>ocp</code>, <code>chassis_sym</code>): a 15-state lumped-axle chassis in path coordinates, with the engine and gearbox drive limit, tire relaxation, heave, pitch and roll. The racing line, speed, steering, drive and brake come out of one optimisation (Radau collocation, IPOPT). It is graded A to F by its constraint violation, IPOPT's optimality, a time-domain replay of its inputs, the quasi-steady lap and the logged runs.</li>
+<li><b>Minimum-lap-time solve</b> (<code>fsae_vd.mb_study</code>, <code>ocp</code>, <code>chassis_sym</code>): a 15-state lumped-axle chassis in path coordinates, with the engine and gearbox drive limit, tire relaxation, heave, pitch and roll. The racing line, speed, steering, drive and brake come out of one optimization (Radau collocation, IPOPT). It is graded A to F by its constraint violation, IPOPT's optimality, a time-domain replay of its inputs, the quasi-steady lap and the logged runs.</li>
 <li><b>Transient check</b> (<code>fsae_vd.multibody</code>): the same car as the lap simulation driven in the time domain by a path-following driver model on the quasi-steady speed profile. Each rear wheel spins on its own and the drive reaches them through the differential model (the Drexler&rsquo;s preload and ramps), so the engine, differential, wing and mass inputs from the studios all act here. It shows whether the quasi-steady lap is drivable and how far the attitude lags it.</li>
 <li>The optimal-control solve needs IPOPT, which is not in the browser build of CasADi, so it is computed natively (<code>python web/export_mb.py</code>) for the baseline car. The transient check is plain NumPy and runs here.</li>
 </ul>` })), { wide: true, off: true });

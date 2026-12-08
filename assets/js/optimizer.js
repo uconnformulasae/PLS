@@ -1,4 +1,4 @@
-/* Whole-car optimisation (Phase 6). Pick cars (the inputs on screen and any Garage car: older cars once they are in the
+/* Whole-car optimization (Phase 6). Pick cars (the inputs on screen and any Garage car: older cars once they are in the
    catalog), the goal and track, and the design choices to vary (every one by default). Each car is then:
      1. screened: every chosen input at the bottom and top of its range, alone (lapsim_web.optimise_screen);
      2. searched: differential evolution over the inputs that moved the goal most (lapsim_web.optimise_search);
@@ -92,7 +92,7 @@
       box.replaceChildren(
         el("div", { class: "optstep" }, el("h4", {}, "1 · Cars"), carList, el("div", { class: "sub" }, "Older cars (CT-14, CT-15, CT-16…) appear here once they are added in the Garage with the numbers that differ from the CT-17 model.")),
         el("div", { class: "optstep" }, el("h4", {}, "2 · Goal and track"), el("div", { class: "ctl" }, goal), el("div", { class: "ctl" }, trackSel("autocross"), trackSel("endurance"))),
-        el("div", { class: "optstep" }, el("h4", {}, "3 · Design choices to vary"), el("div", { class: "ctl" }, selAll, selNone, el("span", { class: "muted" }, "Measured properties (tire grip, engine VE, drag coefficients, mass) are not varied: an optimiser only learns that more is better.")), grpBox,
+        el("div", { class: "optstep" }, el("h4", {}, "3 · Design choices to vary"), el("div", { class: "ctl" }, selAll, selNone, el("span", { class: "muted" }, "Measured properties (tire grip, engine VE, drag coefficients, mass) are not varied: an optimizer only learns that more is better.")), grpBox,
           O.cars.some((c) => O.pick.has(c.k) && c.base !== S.car) ? el("div", { class: "sub" }, `Cars of the other class use the same kinds of choices from their own model.`) : null),
         el("div", { class: "optstep" }, el("h4", {}, "4 · Run"), el("div", { class: "ctl" }, eff, go, stop, estBox)),
         results());
@@ -116,17 +116,17 @@
         const sp = await space(c.base);
         const want = sp.filter((i) => O.sel.base === c.base ? O.sel.keys.has(i.key) : true);   // the other class: all its choices
         const ov = c.overrides(); if (Object.keys(O.tracks).length) ov["geom:tracks"] = Object.assign({}, ov["geom:tracks"] || {}, O.tracks);
-        setStatus(`Optimising ${c.name}: screening ${want.length} inputs…`, "busy");
+        setStatus(`Optimizing ${c.name}: screening ${want.length} inputs…`, "busy");
         run.screen = await call("optimise_screen", [c.base, want, ov, g.events, g.objective]); O.redraw();
         if (O.stop) { run.status = "stopped"; break; }
         const ranked = run.screen.rows.filter((r) => r.best_gain != null && r.best_gain > 1e-6).sort((a, b) => b.best_gain - a.best_gain).slice(0, ef.top);
         const items = ranked.map((r) => want.find((i) => i.key === r.key));
         if (!items.length) { run.status = "done"; run.note = "No single input improved the goal inside its range: this car is at a local best for these choices."; O.redraw(); continue; }
         run.status = "searching"; O.redraw();
-        setStatus(`Optimising ${c.name}: searching ${items.length} inputs together…`, "busy");
+        setStatus(`Optimizing ${c.name}: searching ${items.length} inputs together…`, "busy");
         run.search = await call("optimise_search", [c.base, items, ov, g.events, g.objective, ef.maxiter, ef.popsize, 1]); O.redraw();
         run.status = "checking"; O.redraw();
-        setStatus(`Optimising ${c.name}: checking at Michigan…`, "busy");
+        setStatus(`Optimizing ${c.name}: checking at Michigan…`, "busy");
         run.before = await call("run", [c.base, ov, null, false]);
         run.after = await call("run", [c.base, Object.assign({}, ov, run.search.best_overrides), null, false]);
         run.overrides = Object.assign({}, ov, run.search.best_overrides);
@@ -134,7 +134,7 @@
       } catch (err) { run.status = "failed"; run.error = String(err.message || err); }
       run.s = (Date.now() - run.started) / 1000; O.redraw();
     }
-    O.busy = false; setStatus(O.stop ? "Optimisation stopped." : "Optimisation finished.", "ok"); O.redraw();
+    O.busy = false; setStatus(O.stop ? "Optimization stopped." : "Optimization finished.", "ok"); O.redraw();
   }
 
   // ---- results
@@ -187,7 +187,7 @@
       if (typeof CATALOG !== "undefined" && CATALOG.addCar) acts.append(el("button", { class: "btn ghost", onclick: async () => {
         const team = c.team ? c.team.id : "uconn", base = c.car || { id: `ct17-${c.base}`, name: c.base === "ev" ? "CT-17 EV" : "CT-17 IC", year: 2026, base: c.base };
         const id = `${base.id}-opt-${Date.now().toString(36)}`;
-        await CATALOG.addCar(team, { id, name: `${base.name} optimized`, year: base.year || 2026, base: c.base, status: "concept", notes: `Whole-car optimisation for ${GOALS[O.goal].label.toLowerCase()} (${EFFORT[O.effort].label.toLowerCase()} effort). ${total(r.before).toFixed(1)} → ${total(r.after).toFixed(1)} Michigan points.`, overrides: r.overrides, events: Object.fromEntries(Object.entries(r.after.events).map(([e, d]) => [e, { time_s: d.time_s, points: d.points }])) });
+        await CATALOG.addCar(team, { id, name: `${base.name} optimized`, year: base.year || 2026, base: c.base, status: "concept", notes: `Whole-car optimization for ${GOALS[O.goal].label.toLowerCase()} (${EFFORT[O.effort].label.toLowerCase()} effort). ${total(r.before).toFixed(1)} → ${total(r.after).toFixed(1)} Michigan points.`, overrides: r.overrides, events: Object.fromEntries(Object.entries(r.after.events).map(([e, d]) => [e, { time_s: d.time_s, points: d.points }])) });
         setStatus(`Saved to the Garage as ${base.name} optimized.`, "ok"); } }, "Save to the Garage"));
       body.append(acts);
     }

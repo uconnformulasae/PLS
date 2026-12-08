@@ -1,21 +1,30 @@
-/* 3-D topology optimisation on a voxel design space (SIMP), plain JavaScript so it runs in a Web Worker.
+/* 3-D topology optimization on a voxel design space (SIMP), plain JavaScript so it runs in a Web Worker.
 
    Grid: nx x ny x nz cubic elements of side h [m] along the part's local frame. mask[e] = 1 where the design space is
    (a CAD body or a box around the pickups); only those elements exist in the finite-element model.
-   Elements: 8-node hexahedra, linear elastic, isotropic. Element e = i + nx (j + ny k); node (i, j, k) =
-   i + (nx+1) (j + (ny+1) k); dofs 3 n, 3 n + 1, 3 n + 2.
-   Optimiser: minimum summed compliance of every load case at a volume fraction of the design space; modified SIMP
-   (E = Emin + x^p (E0 - Emin)), density filter of radius rmin elements, optimality-criteria update.
-   Solver: preconditioned conjugate gradients, matrix-free (element by element), Jacobi preconditioner, warm started
-   from the previous design's displacements.
+   Elements: 8-node hexahedra, linear elastic, isotropic. Element e = i + nx (j + ny k); grid node (i, j, k) =
+   i + (nx+1) (j + (ny+1) k). Only the nodes of the design space get degrees of freedom (3 per node, compact numbering).
+   Optimizer: minimum summed compliance of every load case at a volume fraction of the design space; modified SIMP
+   (E = Emin + x^p (E0 - Emin)), density filter of radius rmin elements, Heaviside projection with continuation (beta
+   doubles from 1 to betaMax as the design settles, so the result comes out solid / void instead of grey),
+   optimality-criteria update. Optional extrusion (2.5-D, a part machined from plate): every column of elements along
+   one grid axis shares one design variable, so the profile is the same through the thickness.
+   Solver: conjugate gradients preconditioned by a geometric multigrid V-cycle (Galerkin coarse operators P^T K P,
+   trilinear prolongation, damped-Jacobi smoothing, banded Cholesky on the coarsest grid), warm started from the
+   previous design's displacements. The stiffness is stored as 3 x 3 blocks of a 27-node stencil per node.
 
-   setup(spec) -> model     spec = {nx, ny, nz, h, mask, passive, fixed (Uint8Array per dof), loads ([Float64Array ndof]),
-                                     E, nu, rho, yield, volfrac, penal, rmin, move}
-   step(model) -> {compliance, cases, volume, change}   one design iteration
-   stress(model) -> per load case von Mises at element centres [Pa] (solid elements) */
+   setup(spec) -> model     spec = {nx, ny, nz, h, mask, passive, fixed (Uint8Array per grid dof), loads ([Float64Array per
+                                     grid dof]), E, nu, volfrac, penal, rmin, move, extrude (null | 0 | 1 | 2), betaMax}
+   solveCases(model, ks)   FE half of an iteration (the workers): per case the unit-E strain energy of every element
+   design(model, ces)      design half: compliance, sensitivities, OC update, projection continuation
+   settled(model, history) the run has converged (final beta reached and the design stopped changing)
+   step(model)             both halves in one thread
+   stress(model)           per load case von Mises at element centres [Pa] for the current displacements
+   evaluate(model, xs)     a given (usually 0/1) design: compliance per case and stresses, tightly solved */
 
 // ---------------------------------------------------------------- element matrices
 const XI = [-1, 1, 1, -1, -1, 1, 1, -1], ETA = [-1, -1, 1, 1, -1, -1, 1, 1], ZETA = [-1, -1, -1, -1, 1, 1, 1, 1];
+const OFF = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
 
 function Dmat(nu) {               // isotropic, E = 1; strains [xx, yy, zz, xy, yz, zx] (engineering shear)
   const c = 1 / ((1 + nu) * (1 - 2 * nu)), a = c * (1 - nu), b = c * nu, g = 0.5 / (1 + nu);
@@ -25,7 +34,6 @@ function Dmat(nu) {               // isotropic, E = 1; strains [xx, yy, zz, xy, 
 function Bmat(x, y, z) {
   const B = Array.from({ length: 6 }, () => new Float64Array(24));
   for (let n = 0; n < 8; n++) {
-    // dN/dxi * dxi/dX, with X = (xi + 1) / 2 on a unit cube -> factor 2
     const dx = 2 * 0.125 * XI[n] * (1 + ETA[n] * y) * (1 + ZETA[n] * z);
     const dy = 2 * 0.125 * ETA[n] * (1 + XI[n] * x) * (1 + ZETA[n] * z);
     const dz = 2 * 0.125 * ZETA[n] * (1 + XI[n] * x) * (1 + ETA[n] * y);
@@ -46,135 +54,373 @@ export function hexKE(nu) {
   }
   return KE;
 }
+// stencil slot of node q seen from node p of the same element (27 = 3 x 3 x 3 neighbour offsets, 13 = itself)
+const PQ = new Int8Array(64);
+for (let p = 0; p < 8; p++) for (let q = 0; q < 8; q++) PQ[8 * p + q] = (OFF[q][0] - OFF[p][0] + 1) + 3 * (OFF[q][1] - OFF[p][1] + 1) + 9 * (OFF[q][2] - OFF[p][2] + 1);
 
 // ---------------------------------------------------------------- model
 export function setup(spec) {
   const { nx, ny, nz, h, mask } = spec;
-  const nnx = nx + 1, nny = ny + 1, nn = nnx * nny * (nz + 1), ndof = 3 * nn;
+  const nnx = nx + 1, nny = ny + 1, nnz = nz + 1, nn = nnx * nny * nnz;
   const act = [];
   for (let e = 0; e < nx * ny * nz; e++) if (mask[e]) act.push(e);
   const nact = act.length;
   if (!nact) throw new Error("the design space is empty");
-  const edof = new Int32Array(24 * nact), used = new Uint8Array(ndof);
-  const OFF = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  // compact node numbering: only nodes of the design space
+  const nodeOf = new Int32Array(nn).fill(-1), nodes = [];
+  for (const e of act) {
+    const i = e % nx, j = Math.floor(e / nx) % ny, k = Math.floor(e / (nx * ny));
+    for (let c = 0; c < 8; c++) { const g = (i + OFF[c][0]) + nnx * ((j + OFF[c][1]) + nny * (k + OFF[c][2])); if (nodeOf[g] < 0) nodeOf[g] = -2; }
+  }
+  for (let g = 0; g < nn; g++) if (nodeOf[g] === -2) { nodeOf[g] = nodes.length; nodes.push(g); }
+  const nN = nodes.length, ndof = 3 * nN;
+  const enode = new Int32Array(8 * nact), edof = new Int32Array(24 * nact);
   for (let a = 0; a < nact; a++) {
     const e = act[a], i = e % nx, j = Math.floor(e / nx) % ny, k = Math.floor(e / (nx * ny));
-    for (let n = 0; n < 8; n++) {
-      const node = (i + OFF[n][0]) + nnx * ((j + OFF[n][1]) + nny * (k + OFF[n][2]));
-      for (let d = 0; d < 3; d++) { edof[24 * a + 3 * n + d] = 3 * node + d; used[3 * node + d] = 1; }
+    for (let c = 0; c < 8; c++) {
+      const n = nodeOf[(i + OFF[c][0]) + nnx * ((j + OFF[c][1]) + nny * (k + OFF[c][2]))];
+      enode[8 * a + c] = n; for (let d = 0; d < 3; d++) edof[24 * a + 3 * c + d] = 3 * n + d;
     }
   }
-  // density filter (CSR over active elements): weight rmin - distance
-  const rmin = spec.rmin || 1.5, R = Math.ceil(rmin) - 1 + (rmin % 1 ? 1 : 0), slot = new Int32Array(nx * ny * nz).fill(-1);
-  for (let a = 0; a < nact; a++) slot[act[a]] = a;
-  const offs = [];
-  for (let dk = -R; dk <= R; dk++) for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) { const d = Math.hypot(di, dj, dk); if (d < rmin) offs.push([di, dj, dk, rmin - d]); }
-  const fptr = new Int32Array(nact + 1), fidx = [], fw = [];
+  const coords = new Int32Array(3 * nN);
+  nodes.forEach((g, n) => { coords[3 * n] = g % nnx; coords[3 * n + 1] = Math.floor(g / nnx) % nny; coords[3 * n + 2] = Math.floor(g / (nnx * nny)); });
+  const fixedG = spec.fixed || new Uint8Array(3 * nn), fixed = new Uint8Array(ndof);
+  for (let n = 0; n < nN; n++) for (let d = 0; d < 3; d++) fixed[3 * n + d] = fixedG[3 * nodes[n] + d];
+  const loads = (spec.loads || []).map((fg) => { const f = new Float64Array(ndof); for (let n = 0; n < nN; n++) for (let d = 0; d < 3; d++) f[3 * n + d] = fixed[3 * n + d] ? 0 : fg[3 * nodes[n] + d]; return f; });
+
+  // design variables: one per element, or one per column along the extrusion axis
+  const ext = spec.extrude === 0 || spec.extrude === 1 || spec.extrude === 2 ? spec.extrude : null;
+  const ijk = (e) => [e % nx, Math.floor(e / nx) % ny, Math.floor(e / (nx * ny))];
+  const dims = [nx, ny, nz], vdims = ext === null ? dims : dims.map((n, d) => (d === ext ? 1 : n));
+  const vslot = new Int32Array(vdims[0] * vdims[1] * vdims[2]).fill(-1), vof = new Int32Array(nact), vpos = [];
   for (let a = 0; a < nact; a++) {
-    const e = act[a], i = e % nx, j = Math.floor(e / nx) % ny, k = Math.floor(e / (nx * ny));
+    const c = ijk(act[a]); if (ext !== null) c[ext] = 0;
+    const s = c[0] + vdims[0] * (c[1] + vdims[1] * c[2]);
+    if (vslot[s] < 0) { vslot[s] = vpos.length / 3; vpos.push(c[0], c[1], c[2]); }
+    vof[a] = vslot[s];
+  }
+  const nvar = vpos.length / 3;
+  // density filter over the variables (CSR): weight rmin - distance
+  const rmin = spec.rmin || 1.5, R = Math.ceil(rmin), offs = [];
+  for (let dk = -R; dk <= R; dk++) for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+    const o = [di, dj, dk]; if (ext !== null && o[ext]) continue;
+    const d = Math.hypot(di, dj, dk); if (d < rmin) offs.push([di, dj, dk, rmin - d]);
+  }
+  const fptr = new Int32Array(nvar + 1), fidx = [], fw = [];
+  for (let v = 0; v < nvar; v++) {
+    const i = vpos[3 * v], j = vpos[3 * v + 1], k = vpos[3 * v + 2];
     for (const [di, dj, dk, w] of offs) {
       const ii = i + di, jj = j + dj, kk = k + dk;
-      if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue;
-      const b = slot[ii + nx * (jj + ny * kk)]; if (b < 0) continue;
+      if (ii < 0 || jj < 0 || kk < 0 || ii >= vdims[0] || jj >= vdims[1] || kk >= vdims[2]) continue;
+      const b = vslot[ii + vdims[0] * (jj + vdims[1] * kk)]; if (b < 0) continue;
       fidx.push(b); fw.push(w);
     }
-    fptr[a + 1] = fidx.length;
+    fptr[v + 1] = fidx.length;
   }
-  const Hs = new Float64Array(nact);
-  for (let a = 0; a < nact; a++) for (let q = fptr[a]; q < fptr[a + 1]; q++) Hs[a] += fw[q];
+  const Hs = new Float64Array(nvar);
+  for (let v = 0; v < nvar; v++) for (let q = fptr[v]; q < fptr[v + 1]; q++) Hs[v] += fw[q];
   const passive = new Int8Array(nact);
   if (spec.passive) for (let a = 0; a < nact; a++) passive[a] = spec.passive[act[a]];
+  // a variable whose every element is passive is not designed
+  const vfree = new Uint8Array(nvar); for (let a = 0; a < nact; a++) if (!passive[a]) vfree[vof[a]] = 1;
   const nfree = passive.reduce((n, p) => n + (p === 0 ? 1 : 0), 0), nsolid = passive.reduce((n, p) => n + (p === 1 ? 1 : 0), 0);
-  // the free elements make up what the volume fraction leaves after the passive solids
   const vf = Math.min(0.95, Math.max(0.02, (spec.volfrac * nact - nsolid) / Math.max(1, nfree)));
-  const x = new Float64Array(nact), xPhys = new Float64Array(nact);
-  for (let a = 0; a < nact; a++) x[a] = passive[a] === 1 ? 1 : passive[a] === -1 ? 0 : vf;
-  const fixed = spec.fixed || new Uint8Array(ndof);
+  const x = new Float64Array(nvar).fill(vf), xT = new Float64Array(nvar), xPhys = new Float64Array(nact);
   const m = {
-    nx, ny, nz, h, nact, act, edof, ndof, used, fixed, KE: hexKE(spec.nu), fptr, fidx: Int32Array.from(fidx), fw: Float64Array.from(fw), Hs, passive,
-    E0: spec.E, Emin: spec.E * 1e-6, live: new Uint8Array(nact), on: new Uint8Array(ndof), nu: spec.nu, penal: spec.penal || 3, move: spec.move || 0.2, volfrac: spec.volfrac, x, xPhys,
-    loads: spec.loads, U: spec.loads.map(() => new Float64Array(ndof)), it: 0, cgIters: 0,
-    // work arrays
-    r: new Float64Array(ndof), z: new Float64Array(ndof), p: new Float64Array(ndof), q: new Float64Array(ndof), diag: new Float64Array(ndof), Ee: new Float64Array(nact),
-    ce: new Float64Array(nact), dc: new Float64Array(nact), dv: new Float64Array(nact),
+    nx, ny, nz, h, nact, act, nodes, nN, ndof, coords, enode, edof, fixed, KE: hexKE(spec.nu), nvar, vof, fptr, fidx: Int32Array.from(fidx), fw: Float64Array.from(fw), Hs, passive, vfree,
+    E0: spec.E, Emin: spec.E * 1e-6, nu: spec.nu, penal: spec.penal || 3, move: spec.move || 0.2, volfrac: spec.volfrac, x, xT, xPhys, extrude: ext,
+    beta: spec.project === false ? 0 : 1, betaMax: spec.project === false ? 0 : (spec.betaMax || 16), eta: 0.5, stage: 0, tol: spec.tol || 0.01,
+    loads, U: loads.map(() => new Float64Array(ndof)), it: 0, cgIters: 0, cgLast: 0, mg: null,
   };
-  filter(m, x, xPhys);
+  physical(m, x, xT, xPhys);
   return m;
 }
 
-function filter(m, x, out) {
-  const { nact, fptr, fidx, fw, Hs, passive } = m;
-  for (let a = 0; a < nact; a++) {
-    if (passive[a]) { out[a] = passive[a] === 1 ? 1 : 0; continue; }
-    let s = 0; for (let q = fptr[a]; q < fptr[a + 1]; q++) s += fw[q] * x[fidx[q]];
-    out[a] = s / Hs[a];
-  }
+// ---------------------------------------------------------------- filter and projection
+function filterV(m, x, out) {
+  const { nvar, fptr, fidx, fw, Hs } = m;
+  for (let v = 0; v < nvar; v++) { let s = 0; for (let q = fptr[v]; q < fptr[v + 1]; q++) s += fw[q] * x[fidx[q]]; out[v] = s / Hs[v]; }
 }
-/* Chain rule of the density filter on a sensitivity: d/dx = H^T (d/dxPhys / Hs). */
+/* d/dx = H^T (g / Hs). */
 function filterT(m, g, out) {
-  const { nact, fptr, fidx, fw, Hs } = m;
+  const { nvar, fptr, fidx, fw, Hs } = m;
   out.fill(0);
-  for (let a = 0; a < nact; a++) { const v = g[a] / Hs[a]; for (let q = fptr[a]; q < fptr[a + 1]; q++) out[fidx[q]] += fw[q] * v; }
+  for (let v = 0; v < nvar; v++) { const w = g[v] / Hs[v]; for (let q = fptr[v]; q < fptr[v + 1]; q++) out[fidx[q]] += fw[q] * w; }
+}
+const proj = (m, t) => { if (!m.beta) return t; const b = m.beta, e = m.eta; return (Math.tanh(b * e) + Math.tanh(b * (t - e))) / (Math.tanh(b * e) + Math.tanh(b * (1 - e))); };
+const dproj = (m, t) => { if (!m.beta) return 1; const b = m.beta, e = m.eta, th = Math.tanh(b * (t - e)); return b * (1 - th * th) / (Math.tanh(b * e) + Math.tanh(b * (1 - e))); };
+/* x (variables) -> xT (filtered) -> xPhys (projected, per element; passive elements forced). */
+function physical(m, x, xT, xPhys) {
+  filterV(m, x, xT);
+  const { nact, vof, passive } = m;
+  for (let a = 0; a < nact; a++) xPhys[a] = passive[a] === 1 ? 1 : passive[a] === -1 ? 0 : proj(m, xT[vof[a]]);
 }
 
-// ---------------------------------------------------------------- finite elements
-function matvec(m, xv, yv) {
-  const { nact, edof, KE, Ee, fixed, ndof, live, on } = m, ue = new Float64Array(24);
-  yv.fill(0);
-  for (let a = 0; a < nact; a++) {
-    if (!live[a]) continue;
-    const s = Ee[a]; const o = 24 * a;
-    for (let q = 0; q < 24; q++) ue[q] = xv[edof[o + q]];
-    for (let r = 0; r < 24; r++) {
-      let acc = 0; const kr = 24 * r;
-      for (let q = 0; q < 24; q++) acc += KE[kr + q] * ue[q];
-      yv[edof[o + r]] += s * acc;
+// ---------------------------------------------------------------- stiffness, multigrid
+/* A level: nN nodes with integer grid coordinates, the 27-neighbour table and 3 x 3 blocks (nN x 27 x 9). */
+function neighbours(nN, coords) {
+  let mx = [0, 0, 0]; for (let n = 0; n < nN; n++) for (let d = 0; d < 3; d++) mx[d] = Math.max(mx[d], coords[3 * n + d]);
+  const sx = mx[0] + 1, sy = mx[1] + 1, sz = mx[2] + 1, at = new Int32Array(sx * sy * sz).fill(-1);
+  for (let n = 0; n < nN; n++) at[coords[3 * n] + sx * (coords[3 * n + 1] + sy * coords[3 * n + 2])] = n;
+  const nb = new Int32Array(27 * nN).fill(-1);
+  for (let n = 0; n < nN; n++) {
+    const i = coords[3 * n], j = coords[3 * n + 1], k = coords[3 * n + 2];
+    for (let o = 0; o < 27; o++) {
+      const ii = i + (o % 3) - 1, jj = j + (Math.floor(o / 3) % 3) - 1, kk = k + Math.floor(o / 9) - 1;
+      if (ii < 0 || jj < 0 || kk < 0 || ii >= sx || jj >= sy || kk >= sz) continue;
+      nb[27 * n + o] = at[ii + sx * (jj + sy * kk)];
     }
   }
-  for (let d = 0; d < ndof; d++) if (fixed[d] || !on[d]) yv[d] = xv[d];
+  return { nb, size: [sx, sy, sz] };
 }
-function solve(m, f, u, tol = 1e-4, maxit = 4000) {
-  const { ndof, r, z, p, q, diag, fixed, on: used } = m;
-  matvec(m, u, q);
-  let bn = 0;
-  for (let d = 0; d < ndof; d++) { const fd = fixed[d] || !used[d] ? 0 : f[d]; r[d] = fd - (fixed[d] ? u[d] : q[d]); if (fixed[d] || !used[d]) { r[d] = 0; u[d] = 0; } bn += fd * fd; }
+function matvecL(L, x, y) {
+  const { nN, nb, A } = L;
+  for (let n = 0; n < nN; n++) {
+    let y0 = 0, y1 = 0, y2 = 0; const o0 = 27 * n;
+    for (let o = 0; o < 27; o++) {
+      const j = nb[o0 + o]; if (j < 0) continue;
+      const b = 9 * (o0 + o), x0 = x[3 * j], x1 = x[3 * j + 1], x2 = x[3 * j + 2];
+      y0 += A[b] * x0 + A[b + 1] * x1 + A[b + 2] * x2;
+      y1 += A[b + 3] * x0 + A[b + 4] * x1 + A[b + 5] * x2;
+      y2 += A[b + 6] * x0 + A[b + 7] * x1 + A[b + 8] * x2;
+    }
+    y[3 * n] = y0; y[3 * n + 1] = y1; y[3 * n + 2] = y2;
+  }
+}
+/* The finest level: K of the current design. Void elements (density under 1e-3) leave the solve, and so do the nodes
+   only they touch: those are held at zero, like the fixed dofs (identity rows / columns). Late in the run most of the
+   design space is void, and without them the matrix is about as easy for the multigrid as a solid part. */
+function assembleFine(m) {
+  if (!m.mg) buildHierarchy(m);
+  const L = m.mg[0], { A, free } = L, { nact, enode, KE, xPhys, E0, Emin, penal, h, fixed, nN, passive } = m;
+  const on = m.on || (m.on = new Uint8Array(nN));
+  on.fill(0);
+  for (let a = 0; a < nact; a++) if (xPhys[a] > 1e-3 || passive[a] === 1) for (let p = 0; p < 8; p++) on[enode[8 * a + p]] = 1;
+  for (let n = 0; n < nN; n++) for (let r = 0; r < 3; r++) free[3 * n + r] = on[n] && !fixed[3 * n + r] ? 1 : 0;
+  A.fill(0);
+  for (let a = 0; a < nact; a++) {
+    if (!(xPhys[a] > 1e-3 || passive[a] === 1)) continue;
+    const s = h * (Emin + Math.pow(xPhys[a], penal) * (E0 - Emin)), en = 8 * a;
+    for (let p = 0; p < 8; p++) {
+      const base = 27 * enode[en + p];
+      for (let q = 0; q < 8; q++) {
+        const b = 9 * (base + PQ[8 * p + q]), kr = 24 * 3 * p + 3 * q;
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) A[b + 3 * r + c] += s * KE[kr + 24 * r + c];
+      }
+    }
+  }
+  for (let n = 0; n < nN; n++) for (let o = 0; o < 27; o++) {
+    const j = L.nb[27 * n + o]; if (j < 0) continue;
+    const b = 9 * (27 * n + o);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) if (!free[3 * n + r] || !free[3 * j + c]) A[b + 3 * r + c] = o === 13 && r === c && !free[3 * n + r] ? 1 : 0;
+  }
+}
+function buildHierarchy(m) {
+  const levels = [];
+  let coords = m.coords, nN = m.nN, free = new Float64Array(m.ndof);
+  for (let d = 0; d < m.ndof; d++) free[d] = m.fixed[d] ? 0 : 1;
+  for (;;) {
+    const { nb, size } = neighbours(nN, coords);
+    const L = { nN, ndof: 3 * nN, coords, nb, size, A: new Float64Array(243 * nN), free, invD: new Float64Array(3 * nN),
+      r: new Float64Array(3 * nN), x: new Float64Array(3 * nN), t: new Float64Array(3 * nN) };
+    levels.push(L);
+    if (nN <= 400 || Math.min(...size) <= 2 || levels.length >= 8) break;
+    // coarse nodes: the even grid nodes that some fine node interpolates from (trilinear)
+    const cmap = new Map(), ccoords = [], par = new Int32Array(8 * nN).fill(-1), pw = new Float64Array(8 * nN);
+    for (let n = 0; n < nN; n++) {
+      const c = [coords[3 * n], coords[3 * n + 1], coords[3 * n + 2]];
+      const opts = c.map((v) => (v % 2 ? [[(v - 1) / 2, 0.5], [(v + 1) / 2, 0.5]] : [[v / 2, 1]]));
+      let q = 0;
+      for (const [a, wa] of opts[0]) for (const [b, wb] of opts[1]) for (const [cc, wc] of opts[2]) {
+        const key = a + 65536 * (b + 65536 * cc);
+        let id = cmap.get(key); if (id === undefined) { id = ccoords.length / 3; cmap.set(key, id); ccoords.push(a, b, cc); }
+        par[8 * n + q] = id; pw[8 * n + q] = wa * wb * wc; q++;
+      }
+    }
+    L.par = par; L.pw = pw;
+    nN = ccoords.length / 3; coords = Int32Array.from(ccoords); free = new Float64Array(3 * nN).fill(1);
+  }
+  // coarsest level: banded Cholesky of its matrix (factored after every assembly)
+  const C = levels[levels.length - 1];
+  let bw = 0;
+  for (let n = 0; n < C.nN; n++) for (let o = 0; o < 27; o++) { const j = C.nb[27 * n + o]; if (j >= 0) bw = Math.max(bw, Math.abs(j - n)); }
+  C.bw = 3 * bw + 2; C.band = new Float64Array(C.ndof * (C.bw + 1));
+  m.mg = levels;
+}
+/* Coarse operators P^T A P down the hierarchy, then the coarsest factorisation. */
+function galerkin(m) {
+  const lv = m.mg;
+  for (let l = 0; l + 1 < lv.length; l++) {
+    const F = lv[l], Cn = lv[l + 1], { par, pw, nb, A, free, coords } = F, AC = Cn.A, cc = Cn.coords;
+    AC.fill(0);
+    const AP = new Float64Array(27 * 9), slotId = new Int32Array(27);
+    for (let i = 0; i < F.nN; i++) {
+      AP.fill(0); slotId.fill(-1);
+      const bx = Math.floor((coords[3 * i] - 1) / 2), by = Math.floor((coords[3 * i + 1] - 1) / 2), bz = Math.floor((coords[3 * i + 2] - 1) / 2);
+      for (let o = 0; o < 27; o++) {
+        const j = nb[27 * i + o]; if (j < 0) continue;
+        const b = 9 * (27 * i + o), fj0 = free[3 * j], fj1 = free[3 * j + 1], fj2 = free[3 * j + 2];
+        if (A[b] === 0 && A[b + 4] === 0 && A[b + 8] === 0 && A[b + 1] === 0 && A[b + 2] === 0 && A[b + 3] === 0) continue;
+        for (let q = 0; q < 8; q++) {
+          const c2 = par[8 * j + q]; if (c2 < 0) break;
+          const w = pw[8 * j + q], s = (cc[3 * c2] - bx) + 3 * ((cc[3 * c2 + 1] - by) + 3 * (cc[3 * c2 + 2] - bz));
+          slotId[s] = c2;
+          const t = 9 * s, w0 = w * fj0, w1 = w * fj1, w2 = w * fj2;
+          AP[t] += A[b] * w0; AP[t + 1] += A[b + 1] * w1; AP[t + 2] += A[b + 2] * w2;
+          AP[t + 3] += A[b + 3] * w0; AP[t + 4] += A[b + 4] * w1; AP[t + 5] += A[b + 5] * w2;
+          AP[t + 6] += A[b + 6] * w0; AP[t + 7] += A[b + 7] * w1; AP[t + 8] += A[b + 8] * w2;
+        }
+      }
+      const fi0 = free[3 * i], fi1 = free[3 * i + 1], fi2 = free[3 * i + 2];
+      for (let q = 0; q < 8; q++) {
+        const c1 = par[8 * i + q]; if (c1 < 0) break;
+        const w = pw[8 * i + q], x1 = cc[3 * c1], y1 = cc[3 * c1 + 1], z1 = cc[3 * c1 + 2], r0 = w * fi0, r1 = w * fi1, r2 = w * fi2;
+        for (let s = 0; s < 27; s++) {
+          const c2 = slotId[s]; if (c2 < 0) continue;
+          const o = (cc[3 * c2] - x1 + 1) + 3 * ((cc[3 * c2 + 1] - y1 + 1) + 3 * (cc[3 * c2 + 2] - z1 + 1));
+          const b = 9 * (27 * c1 + o), t = 9 * s;
+          AC[b] += r0 * AP[t]; AC[b + 1] += r0 * AP[t + 1]; AC[b + 2] += r0 * AP[t + 2];
+          AC[b + 3] += r1 * AP[t + 3]; AC[b + 4] += r1 * AP[t + 4]; AC[b + 5] += r1 * AP[t + 5];
+          AC[b + 6] += r2 * AP[t + 6]; AC[b + 7] += r2 * AP[t + 7]; AC[b + 8] += r2 * AP[t + 8];
+        }
+      }
+    }
+    // a coarse dof every fine dof of which is held: identity
+    for (let n = 0; n < Cn.nN; n++) for (let r = 0; r < 3; r++) { const b = 9 * (27 * n + 13) + 4 * r; if (!(AC[b] > 0)) AC[b] = 1; }
+  }
+  for (const L of lv) {
+    for (let n = 0; n < L.nN; n++) for (let r = 0; r < 3; r++) { const d = L.A[9 * (27 * n + 13) + 4 * r]; L.invD[3 * n + r] = d > 0 ? 1 / d : 1; }
+    L.rho = spectral(L); L.omega = OMEGA / L.rho;
+  }
+  factorCoarse(lv[lv.length - 1]);
+}
+/* Largest eigenvalue of D^-1 A (power iteration, a little over-estimated): the Jacobi smoother's damping is set from
+   it, as a fixed damping diverges on the stiff edge nodes of a voxelised CAD body. */
+function spectral(L, its = 12) {
+  const n = L.ndof, v = new Float64Array(n), w = L.t;
+  let s = 12345; for (let d = 0; d < n; d++) { s = (s * 16807) % 2147483647; v[d] = s / 2147483647 - 0.5; }
+  let lam = 1;
+  for (let k = 0; k < its; k++) {
+    let nv = 0; for (let d = 0; d < n; d++) nv += v[d] * v[d]; nv = Math.sqrt(nv) || 1;
+    for (let d = 0; d < n; d++) v[d] /= nv;
+    matvecL(L, v, w);
+    let num = 0; for (let d = 0; d < n; d++) { w[d] *= L.invD[d]; num += w[d] * v[d]; }
+    lam = num; v.set(w);
+  }
+  return 1.1 * Math.max(lam, 1);
+}
+/* Banded Cholesky (lower band, column j holds rows j..j+bw) of the coarsest matrix. */
+function factorCoarse(C) {
+  const n = C.ndof, bw = C.bw, B = C.band, W = bw + 1;
+  B.fill(0);
+  let dmax = 0;
+  for (let i = 0; i < C.nN; i++) for (let o = 0; o < 27; o++) {
+    const j = C.nb[27 * i + o]; if (j < 0) continue;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      const R = 3 * i + r, Cc = 3 * j + c; if (R < Cc) continue;
+      const v = C.A[9 * (27 * i + o) + 3 * r + c]; B[Cc * W + (R - Cc)] = v; if (R === Cc) dmax = Math.max(dmax, v);
+    }
+  }
+  const eps = 1e-12 * dmax;
+  for (let j = 0; j < n; j++) {
+    let d = B[j * W] ; if (!(d > eps)) d = Math.max(eps, 1e-300);
+    d = Math.sqrt(d); B[j * W] = d;
+    const imax = Math.min(n - 1, j + bw);
+    for (let i = j + 1; i <= imax; i++) B[j * W + (i - j)] /= d;
+    for (let k = j + 1; k <= imax; k++) {
+      const lkj = B[j * W + (k - j)]; if (lkj === 0) continue;
+      for (let i = k; i <= imax; i++) B[k * W + (i - k)] -= B[j * W + (i - j)] * lkj;
+    }
+  }
+}
+function solveCoarse(C, b, x) {
+  const n = C.ndof, bw = C.bw, B = C.band, W = bw + 1;
+  for (let i = 0; i < n; i++) x[i] = b[i];
+  for (let j = 0; j < n; j++) { x[j] /= B[j * W]; const v = x[j], imax = Math.min(n - 1, j + bw); for (let i = j + 1; i <= imax; i++) x[i] -= B[j * W + (i - j)] * v; }
+  for (let j = n - 1; j >= 0; j--) { let s = x[j]; const imax = Math.min(n - 1, j + bw); for (let i = j + 1; i <= imax; i++) s -= B[j * W + (i - j)] * x[i]; x[j] = s / B[j * W]; }
+}
+/* Multigrid settings, tuned on voxelised CAD rockers (thin clevis plates): a Chebyshev smoother of degree 3 over
+   [rho / 30, rho] of D^-1 A, and a W-cycle (two coarse corrections per level). Damped Jacobi needs 3-10x more CG
+   iterations there; a fixed Jacobi damping diverges on the stiff edge nodes. */
+let NU = 2, OMEGA = 4 / 3, SMOOTH = "cheb", CHEB = 3, CHEB_LO = 30, GAMMA = 2;
+export function _tune(o) { if (o.nu) NU = o.nu; if (o.smooth) SMOOTH = o.smooth; if (o.deg) CHEB = o.deg; if (o.lo) CHEB_LO = o.lo; if (o.gamma) GAMMA = o.gamma; }   // benchmarks
+/* Smoother on level L: x += S (b - A x). Chebyshev polynomial in D^-1 A over [rho / CHEB_LO, rho] (or damped Jacobi). */
+function smooth(L, b, x, zero) {
+  const { invD, t, ndof } = L;
+  if (SMOOTH === "jacobi") {
+    for (let s = 0; s < NU; s++) { if (!(zero && s === 0)) matvecL(L, x, t); for (let d = 0; d < ndof; d++) x[d] += L.omega * invD[d] * (b[d] - (zero && s === 0 ? 0 : t[d])); }
+    return;
+  }
+  const hi = L.rho, lo = hi / CHEB_LO, th = 0.5 * (hi + lo), de = 0.5 * (hi - lo), sg = th / de;
+  const dlt = L.dlt || (L.dlt = new Float64Array(ndof));
+  let rho = 1 / sg;
+  if (!zero) matvecL(L, x, t);
+  for (let d = 0; d < ndof; d++) { dlt[d] = invD[d] * (b[d] - (zero ? 0 : t[d])) / th; x[d] = (zero ? 0 : x[d]) + dlt[d]; }
+  for (let k = 1; k < CHEB; k++) {
+    matvecL(L, x, t);
+    const rn = 1 / (2 * sg - rho);
+    for (let d = 0; d < ndof; d++) { dlt[d] = rn * rho * dlt[d] + 2 * rn / de * invD[d] * (b[d] - t[d]); x[d] += dlt[d]; }
+    rho = rn;
+  }
+}
+/* One V-cycle: x ~ A^-1 b on level l (x overwritten). Symmetric (the same smoother before and after). */
+function vcycle(m, l, b, x) {
+  const lv = m.mg, L = lv[l];
+  if (l === lv.length - 1) { solveCoarse(L, b, x); return; }
+  const { t } = L;
+  smooth(L, b, x, true);
+  matvecL(L, x, t);
+  const C = lv[l + 1], rc = C.r, xc = C.x, { par, pw, free } = L;
+  rc.fill(0);
+  for (let i = 0; i < L.nN; i++) {
+    const r0 = (b[3 * i] - t[3 * i]) * free[3 * i], r1 = (b[3 * i + 1] - t[3 * i + 1]) * free[3 * i + 1], r2 = (b[3 * i + 2] - t[3 * i + 2]) * free[3 * i + 2];
+    for (let q = 0; q < 8; q++) { const c = par[8 * i + q]; if (c < 0) break; const w = pw[8 * i + q]; rc[3 * c] += w * r0; rc[3 * c + 1] += w * r1; rc[3 * c + 2] += w * r2; }
+  }
+  vcycle(m, l + 1, rc, xc);
+  if (GAMMA > 1 && l + 2 < lv.length) {          // W-cycle: a second coarse correction
+    const tc = C.t, ec = C.e || (C.e = new Float64Array(C.ndof)), bc = C.b || (C.b = new Float64Array(C.ndof));
+    bc.set(rc); matvecL(C, xc, tc); for (let d = 0; d < C.ndof; d++) rc[d] = bc[d] - tc[d];
+    const keep = Float64Array.from(xc); vcycle(m, l + 1, rc, ec); for (let d = 0; d < C.ndof; d++) xc[d] = keep[d] + ec[d];
+    rc.set(bc);
+  }
+  for (let i = 0; i < L.nN; i++) {
+    let a0 = 0, a1 = 0, a2 = 0;
+    for (let q = 0; q < 8; q++) { const c = par[8 * i + q]; if (c < 0) break; const w = pw[8 * i + q]; a0 += w * xc[3 * c]; a1 += w * xc[3 * c + 1]; a2 += w * xc[3 * c + 2]; }
+    x[3 * i] += a0 * free[3 * i]; x[3 * i + 1] += a1 * free[3 * i + 1]; x[3 * i + 2] += a2 * free[3 * i + 2];
+  }
+  smooth(L, b, x, false);
+}
+/* Multigrid-preconditioned CG on the finest level, warm started from u. */
+function solve(m, f, u, tol = 1e-5, maxit = 400) {
+  const L = m.mg[0], n = m.ndof;
+  if (!m.work) m.work = { r: new Float64Array(n), z: new Float64Array(n), p: new Float64Array(n), q: new Float64Array(n) };
+  const { r, z, p, q } = m.work, free = L.free;
+  for (let d = 0; d < n; d++) if (!free[d]) u[d] = 0;
+  matvecL(L, u, q);
+  let bn = 0, rn = 0;
+  for (let d = 0; d < n; d++) { const fd = free[d] ? f[d] : 0; r[d] = fd - q[d]; bn += fd * fd; rn += r[d] * r[d]; }
   bn = Math.sqrt(bn) || 1;
-  let rz = 0;
-  for (let d = 0; d < ndof; d++) { z[d] = r[d] / diag[d]; p[d] = z[d]; rz += r[d] * z[d]; }
+  if (Math.sqrt(rn) <= tol * bn) { m.cgLast = 0; return 0; }
+  vcycle(m, 0, r, z); p.set(z);
+  let rz = 0; for (let d = 0; d < n; d++) rz += r[d] * z[d];
   let it = 0;
   for (; it < maxit; it++) {
-    let rn = 0; for (let d = 0; d < ndof; d++) rn += r[d] * r[d];
-    if (Math.sqrt(rn) <= tol * bn) break;
-    matvec(m, p, q);
-    let pq = 0; for (let d = 0; d < ndof; d++) pq += p[d] * q[d];
+    matvecL(L, p, q);
+    let pq = 0; for (let d = 0; d < n; d++) pq += p[d] * q[d];
     if (!(pq > 0)) break;
     const al = rz / pq;
-    let rz2 = 0;
-    for (let d = 0; d < ndof; d++) { u[d] += al * p[d]; r[d] -= al * q[d]; z[d] = r[d] / diag[d]; rz2 += r[d] * z[d]; }
+    rn = 0;
+    for (let d = 0; d < n; d++) { u[d] += al * p[d]; r[d] -= al * q[d]; rn += r[d] * r[d]; }
+    if (Math.sqrt(rn) <= tol * bn) { it++; break; }
+    vcycle(m, 0, r, z);
+    let rz2 = 0; for (let d = 0; d < n; d++) rz2 += r[d] * z[d];
     const be = rz2 / rz; rz = rz2;
-    for (let d = 0; d < ndof; d++) p[d] = z[d] + be * p[d];
+    for (let d = 0; d < n; d++) p[d] = z[d] + be * p[d];
   }
-  m.cgIters += it;
+  m.cgIters += it; m.cgLast = it;
   return it;
 }
-function assembleDiag(m) {
-  const { nact, edof, KE, Ee, diag, fixed, on: used, ndof, live } = m;
-  diag.fill(0);
-  for (let a = 0; a < nact; a++) if (live[a]) for (let r = 0; r < 24; r++) diag[edof[24 * a + r]] += Ee[a] * KE[25 * r];
-  for (let d = 0; d < ndof; d++) if (fixed[d] || !used[d] || !(diag[d] > 0)) diag[d] = 1;
-}
-function stiffness(m) {
-  /* Elements that are void (density under 1e-3) leave the solve, and so do the nodes only they touch: those are held
-     at zero. Most of the design space is void late in the run, so this is most of the speed. */
-  const { nact, xPhys, Ee, E0, Emin, penal, h, live, on, edof } = m;
-  on.fill(0);
-  for (let a = 0; a < nact; a++) {
-    Ee[a] = h * (Emin + Math.pow(xPhys[a], penal) * (E0 - Emin));
-    live[a] = xPhys[a] > 1e-3 || m.passive[a] === 1 ? 1 : 0;
-    if (live[a]) for (let r = 0; r < 24; r++) on[edof[24 * a + r]] = 1;
-  }
-  assembleDiag(m);
-}
+function assemble(m) { assembleFine(m); galerkin(m); }
 /* u_e^T KE u_e for every active element (unit-E, size-h stiffness) for displacement u. */
 function strainEnergy(m, u, out) {
   const { nact, edof, KE, h } = m, ue = new Float64Array(24);
@@ -187,66 +433,115 @@ function strainEnergy(m, u, out) {
 }
 
 // ---------------------------------------------------------------- one design iteration
+/* Tolerance of the solves: looser while the design moves a lot, tight near the end. */
+export const cgTol = (m) => (m.it < 5 ? 1e-3 : m.beta && m.beta < m.betaMax ? 3e-4 : 1e-4);
 /* The finite-element half of an iteration, for some of the load cases (a worker of the pool runs its own share):
    per case the compliance and every element's unit-E strain energy. Call after m.xPhys is set. */
-export function solveCases(m, ks) {
-  stiffness(m);
-  return ks.map((k) => { solve(m, m.loads[k], m.U[k]); const ce = new Float64Array(m.nact); strainEnergy(m, m.U[k], ce); return { k, ce, cg: m.cgIters }; });
+export function solveCases(m, ks, tol = cgTol(m)) {
+  assemble(m);
+  return ks.map((k) => { solve(m, m.loads[k], m.U[k], tol); const ce = new Float64Array(m.nact); strainEnergy(m, m.U[k], ce); return { k, ce, cg: m.cgIters }; });
 }
-/* The design half: summed compliance and its sensitivity from the cases' strain energies, then the OC update. */
+/* The design half: summed compliance and its sensitivity from the cases' strain energies, the OC update, and the
+   projection's continuation. */
 export function design(m, ces) {
-  const { nact, x, xPhys, passive, dc, dv, E0, Emin, penal, move } = m;
-  const dcp = new Float64Array(nact), cases = [];
+  const { nact, nvar, x, xT, xPhys, passive, vof, vfree, E0, Emin, penal, move } = m;
+  const dce = new Float64Array(nact), cases = [];
   let c = 0;
   for (const ce of ces) {
     let ck = 0;
     for (let a = 0; a < nact; a++) {
       ck += (Emin + Math.pow(xPhys[a], penal) * (E0 - Emin)) * ce[a];
-      dcp[a] += -penal * Math.pow(xPhys[a], penal - 1) * (E0 - Emin) * ce[a];
+      if (!passive[a]) dce[a] += -penal * Math.pow(xPhys[a], penal - 1) * (E0 - Emin) * ce[a];
     }
     cases.push(ck); c += ck;
   }
-  filterT(m, dcp, dc);
-  const ones = new Float64Array(nact).fill(1);
-  filterT(m, ones, dv);
-  // optimality criteria: bisection on the volume multiplier
-  const target = m.volfrac * nact;
+  // element sensitivities -> per variable (through the projection) -> through the filter
+  const gc = new Float64Array(nvar), gv = new Float64Array(nvar), dc = new Float64Array(nvar), dv = new Float64Array(nvar);
+  for (let a = 0; a < nact; a++) { if (passive[a]) continue; const v = vof[a], dp = dproj(m, xT[v]); gc[v] += dce[a] * dp; gv[v] += dp; }
+  filterT(m, gc, dc); filterT(m, gv, dv);
+  /* optimality criteria: bisection on the volume multiplier (volume of the projected design). Every variable has its
+     own move limit: it shrinks when the variable turns back (an oscillation) and grows back while it keeps going. */
+  if (!m.mv) { m.mv = new Float64Array(nvar).fill(move); m.dx = new Float64Array(nvar); m.ch = []; }
+  const mv = m.mv, target = m.volfrac * nact;
   let l1 = 0, l2 = 1e9;
-  const xnew = new Float64Array(nact), xp = new Float64Array(nact);
-  while ((l2 - l1) / (l1 + l2) > 1e-4) {
+  const xnew = new Float64Array(nvar), xtn = new Float64Array(nvar), xp = new Float64Array(nact);
+  for (let v = 0; v < nvar; v++) if (dc[v] > 0) dc[v] = 0;
+  let vol = 0;
+  while ((l2 - l1) / (l1 + l2) > 1e-6) {
     const lm = 0.5 * (l1 + l2);
-    for (let a = 0; a < nact; a++) {
-      if (passive[a]) { xnew[a] = x[a]; continue; }
-      const be = Math.sqrt(Math.max(1e-30, -dc[a] / (lm * dv[a])));
-      xnew[a] = Math.max(0, Math.max(x[a] - move, Math.min(1, Math.min(x[a] + move, x[a] * be))));
+    for (let v = 0; v < nvar; v++) {
+      if (!vfree[v]) { xnew[v] = x[v]; continue; }
+      const be = Math.sqrt(Math.max(1e-30, -dc[v] / (lm * Math.max(1e-30, dv[v]))));
+      xnew[v] = Math.max(0, Math.max(x[v] - mv[v], Math.min(1, Math.min(x[v] + mv[v], x[v] * be))));
     }
-    filter(m, xnew, xp);
-    let vol = 0; for (let a = 0; a < nact; a++) vol += xp[a];
+    physical(m, xnew, xtn, xp);
+    vol = 0; for (let a = 0; a < nact; a++) vol += xp[a];
     if (vol > target) l1 = lm; else l2 = lm;
   }
-  let change = 0, vol = 0;
-  for (let a = 0; a < nact; a++) { change = Math.max(change, Math.abs(xnew[a] - x[a])); x[a] = xnew[a]; xPhys[a] = xp[a]; vol += xp[a]; }
-  m.it++;
-  return { it: m.it, compliance: c, cases, volume: vol / nact, change };
+  let change = 0;
+  for (let v = 0; v < nvar; v++) {
+    const d = xnew[v] - x[v];
+    change = Math.max(change, Math.abs(d));
+    if (d * m.dx[v] < 0) mv[v] = Math.max(0.01, 0.7 * mv[v]); else if (Math.abs(d) > 0.5 * mv[v]) mv[v] = Math.min(move, 1.15 * mv[v]);
+    m.dx[v] = d; x[v] = xnew[v];
+  }
+  // the reported change is that of the physical (projected) densities: the variables can still swing where the
+  // projection has saturated without changing the part
+  let dphys = 0; for (let a = 0; a < nact; a++) dphys = Math.max(dphys, Math.abs(xp[a] - xPhys[a]));
+  if (m.beta) change = dphys;
+  xT.set(xtn); xPhys.set(xp);
+  m.it++; m.stage++; m.ch.push(c);
+  const flat = () => { const n = m.ch.length; return m.stage >= 6 && n >= 6 && Math.abs(m.ch[n - 6] - c) / Math.abs(c) < 2e-3; };
+  // continuation: sharpen the projection once the design has settled at this beta (or after 25 iterations)
+  let note = "";
+  if (m.beta && m.beta < m.betaMax && m.stage >= 6 && (change < 2 * m.tol || flat() || m.stage >= 25)) {
+    m.beta = Math.min(m.betaMax, 2 * m.beta); m.stage = 0; mv.fill(move);
+    physical(m, x, xT, xPhys);
+    note = `sharpening the design (projection beta ${m.beta})`;
+  }
+  let grey = 0; for (let a = 0; a < nact; a++) grey += 4 * xPhys[a] * (1 - xPhys[a]);
+  return { it: m.it, compliance: c, cases, volume: vol / nact, change, beta: m.beta, grey: grey / nact, note };
 }
-/* Both halves in one thread (tests). */
+/* Converged: the projection is at its final sharpness and the design stopped changing (or the compliance is flat). */
+export function settled(m, history) {
+  if (m.beta && m.beta < m.betaMax) return false;
+  if (m.stage < 6) return false;
+  const n = history.length, r = history[n - 1];
+  if (r.change < m.tol) return true;
+  if (n < 6) return false;
+  const a = history[n - 6].compliance, b = r.compliance;
+  return Math.abs(a - b) / Math.abs(b) < 1e-3;
+}
+/* Both halves in one thread (tests, Node). */
 export function step(m) {
   const r = solveCases(m, m.loads.map((_, k) => k));
   return Object.assign(design(m, r.map((x) => x.ce)), { cg: m.cgIters });
 }
 
-/* von Mises at the element centres [Pa] of the design (solid material, E0) for each load case. */
-export function stress(m) {
-  const D = Dmat(m.nu), B = Bmat(0, 0, 0), ue = new Float64Array(24), eps = new Float64Array(6);
-  return m.U.map((u) => {
+/* von Mises at the element centres [Pa] of the design (solid material, E0) for each displacement field (default: the
+   load cases' current ones). */
+export function stress(m, Us = m.U) {
+  const D = Dmat(m.nu), B = Bmat(0, 0, 0), ue = new Float64Array(24), eps = new Float64Array(6), sg = new Float64Array(6);
+  return Us.map((u) => {
     const out = new Float32Array(m.nact);
     for (let a = 0; a < m.nact; a++) {
       const o = 24 * a; for (let q = 0; q < 24; q++) ue[q] = u[m.edof[o + q]];
       for (let k = 0; k < 6; k++) { let s = 0; for (let q = 0; q < 24; q++) s += B[k][q] * ue[q]; eps[k] = s / m.h; }
-      const sg = D.map((row) => m.E0 * row.reduce((t, v, k) => t + v * eps[k], 0));
+      for (let r = 0; r < 6; r++) { let s = 0; for (let k = 0; k < 6; k++) s += D[r][k] * eps[k]; sg[r] = m.E0 * s; }
       const [sx, sy, sz, txy, tyz, tzx] = sg;
       out[a] = Math.sqrt(0.5 * ((sx - sy) ** 2 + (sy - sz) ** 2 + (sz - sx) ** 2) + 3 * (txy * txy + tyz * tyz + tzx * tzx));
     }
     return out;
   });
+}
+/* A given design xs (per active element; usually the 0/1 design x > 0.5 that would be machined): its compliance per load
+   case [J] and stresses, solved tightly. The model's own design and displacements are left as they were. */
+export function evaluate(m, xs, ks = m.loads.map((_, k) => k)) {
+  const keep = Float64Array.from(m.xPhys);
+  m.xPhys.set(xs); assemble(m);
+  const Us = ks.map((k) => { const u = Float64Array.from(m.U[k]); solve(m, m.loads[k], u, 1e-7, 1000); return u; });
+  const compliance = ks.map((k, i) => { let c = 0; const f = m.loads[k], u = Us[i]; for (let d = 0; d < m.ndof; d++) c += f[d] * u[d]; return c; });
+  const s = stress(m, Us);
+  m.xPhys.set(keep); assemble(m);
+  return { compliance, stress: s };
 }

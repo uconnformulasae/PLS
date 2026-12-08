@@ -6,7 +6,7 @@
    (G-G and any X-Y), Histogram, Frequency (FFT), Report (lap table, sectors, theoretical best), Processing (math
    channels, filters, derivative / integral, scale, channel roles, lap splitting, export), Sim vs real (the lap sim on
    the logged course, or against a competition event; where the time goes; the model calibrated to the car), and
-   Optimise the car (the lap sim's sensitivity and optimiser on the calibrated car, on the logged course or for
+   Optimize the car (the lap sim's sensitivity and optimizer on the calibrated car, on the logged course or for
    points). The heavy parts run the lap sim's Python in this page (assets/js/worker.js, Pyodide). */
 import { Engine } from "../ws/core/engine.js";
 import { loadCar, getJSON } from "../ws/core/data.js";
@@ -106,7 +106,7 @@ function addToPane(key, fresh) {
 }
 
 // ------------------------------------------------------------------ tabs
-const TABS = [["graphs", "Graphs"], ["map", "Track map"], ["scatter", "Scatter"], ["hist", "Histogram"], ["freq", "Frequency"], ["report", "Report"], ["proc", "Processing"], ["sim", "Sim vs real"], ["opt", "Optimise the car"]];
+const TABS = [["graphs", "Graphs"], ["map", "Track map"], ["scatter", "Scatter"], ["hist", "Histogram"], ["freq", "Frequency"], ["report", "Report"], ["proc", "Processing"], ["sim", "Sim vs real"], ["opt", "Optimize the car"]];
 function setTab(t) { D.tab = t; pref.put("tab", t); drawTabs(); draw(); }
 function drawTabs() { $("#da-tabs").replaceChildren(...TABS.map(([id, l]) => el("button", { role: "tab", class: "da-tab" + (D.tab === id ? " on" : ""), "aria-selected": D.tab === id, onclick: () => setTab(id) }, l))); }
 const VIEWS = {};
@@ -117,7 +117,7 @@ function draw() {
     v.replaceChildren(el("div", { class: "da-empty" }, el("h2", {}, "Bring in a logged run"),
       el("p", {}, "RaceStudio 3: open the run, File → Export → CSV, all channels, one time base (20 Hz or more). MoTeC i2: File → Export → CSV. Any CSV with a Time column also works; GPS speed, latitude / longitude and the accelerometers are found by name."),
       el("div", {}, el("button", { class: "btn primary", onclick: importFiles }, "Import runs…"), el("button", { class: "btn", onclick: loadSample }, "Open the sample run")),
-      el("p", { class: "muted small" }, "Then: overlay laps, add math channels and filters, read the track map, sectors and the theoretical best, set the real car against the lap simulation, and optimise the real car with the simulation's own tools.")));
+      el("p", { class: "muted small" }, "Then: overlay laps, add math channels and filters, read the track map, sectors and the theoretical best, set the real car against the lap simulation, and optimize the real car with the simulation's own tools.")));
     return;
   }
   const fail = (e) => { console.error(e); v.replaceChildren(el("div", { class: "da-empty err" }, "This view failed: " + e.message)); };
@@ -333,7 +333,7 @@ function carChanges(title = "The real car (what the logs say)") {
     keys.length ? el("table", { class: "da-t" }, el("thead", {}, el("tr", {}, el("th", {}, "input"), el("th", {}, "baseline"), el("th", {}, "the real car"), el("th", {}, ""))),
       el("tbody", {}, keys.map((k) => el("tr", {}, el("td", { class: "mono small" }, k.split(":")[1]), el("td", { class: "num" }, fmt(inp(k)?.value, 5)), el("td", { class: "num" }, el("b", {}, fmt(ov[k], 5))),
         el("td", {}, el("button", { class: "mini", onclick: () => { delete ov[k]; saveOv(); draw(); } }, "Undo"))))))
-      : el("p", { class: "muted small" }, "Nothing yet: this is the baseline car. Calibrate it to a logged run (Sim vs real) and put the optimiser's values in (Optimise the car)."),
+      : el("p", { class: "muted small" }, "Nothing yet: this is the baseline car. Calibrate it to a logged run (Sim vs real) and put the optimizer's values in (Optimize the car)."),
     keys.length ? el("div", { class: "da-row" },
       el("button", { class: "btn small primary", title: "Open the full-car simulation with these inputs", onclick: () => { localStorage.setItem("lapsim.handoff", JSON.stringify({ car: D.car, overrides: ov, from: "data analysis" })); location.href = `index.html#${D.car}/overview`; } }, "Run it in the full-car simulation"),
       el("button", { class: "btn small", onclick: () => { D.car_ov[D.car] = {}; saveOv(); draw(); } }, "Back to the baseline")) : null);
@@ -385,7 +385,7 @@ VIEWS.sim = async (v) => {
   if (cal.coastdown?.CdA != null) sug.push(["vehicle:aero.calib_CdA", cal.coastdown.CdA, `drag area ${fmt(cal.coastdown.CdA, 4)} m² ± ${fmt(cal.coastdown.CdA_sd, 2)} (coast-down, ${cal.coastdown.n} samples)`], ["vehicle:tires.rolling_resistance", cal.coastdown.Crr, `rolling resistance ${fmt(cal.coastdown.Crr, 3)} (coast-down)`]);
   body.append(el("section", { class: "da-card" }, el("h3", {}, "Calibrate the model to the car"),
     sug.length ? el("table", { class: "da-t" }, el("tbody", {}, sug.map(([k, val, why]) => el("tr", {}, el("td", {}, why), el("td", {}, k ? el("button", { class: "btn small", onclick: () => { carOv()[k] = +(+val).toPrecision(6); saveOv(); status(`${k.split(":")[1]} = ${fmt(val, 5)} is in the real car. Simulate again to see the model with it.`, "ok"); draw(); } }, carOv()[k] === +(+val).toPrecision(6) ? "In the car ✓" : "Use in the real car") : ""))))) : el("p", { class: "muted" }, "This run gives nothing to calibrate."),
-    el("p", { class: "muted small" }, "These go into the real car below, which Optimise the car starts from.")), carChanges());
+    el("p", { class: "muted small" }, "These go into the real car below, which Optimize the car starts from.")), carChanges());
   if (res.qc) body.append(el("details", { class: "da-card" }, el("summary", {}, `What the lap sim's cleaning did to each channel (${res.channels.length} channels read)`), table(res.qc.columns, res.qc.rows)));
 };
 const kpi = (k, v, d) => el("div", { class: "tp-kpi" }, el("span", {}, k), el("b", {}, v), d ? el("small", {}, d) : null);
@@ -412,7 +412,7 @@ async function simEvent(body, S) {
   body.append(carChanges());
 }
 
-// ------------------------------------------------------------------ optimise the real car
+// ------------------------------------------------------------------ optimize the real car
 const OPT_DEFAULT = ["vehicle:front.spring_rate", "vehicle:rear.spring_rate", "vehicle:brakes.front_bias", "vehicle:front.static_camber_deg", "vehicle:rear.static_camber_deg", "vehicle:aero.calib_ClA"];
 VIEWS.opt = async (v) => {
   const S = D.ref?.S, b = (await bundle(D.car)).bundle, O = (D.opt[D.car] = D.opt[D.car] || { picks: OPT_DEFAULT.filter((k) => b.schema.inputs.some((i) => i.key === k)), objective: "course", calibrate: true, span: 15, effort: "3,3" });
@@ -427,11 +427,11 @@ VIEWS.opt = async (v) => {
   const go = el("button", { class: "btn primary", onclick: async () => { try { need(); } catch (e) { return status(e.message, "err"); }
     const [it, pop] = O.effort.split(",").map(Number), n = pop * O.picks.length * (it + 1) + 10;
     if (!confirm(`About ${n} lap simulations in your browser${O.objective === "events" ? " (all three events each: slow)" : " on the logged course"}. Several minutes; the page stays usable. Start?`)) return;
-    go.disabled = true; status("Optimising the real car…", "busy"); const t0 = performance.now();
-    try { O.res = await engine.call("log_optimise", [D.car, S?.text || "", O.picks, carOv(), O.calibrate, O.objective, ["acceleration", "skidpad", "autocross"], O.span / 100, it, pop, false]); status(`Optimisation finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); }
-    catch (e) { status("Optimisation failed: " + e.message, "err"); } go.disabled = false; draw(); } }, "Search for a better set-up");
+    go.disabled = true; status("Optimizing the real car…", "busy"); const t0 = performance.now();
+    try { O.res = await engine.call("log_optimise", [D.car, S?.text || "", O.picks, carOv(), O.calibrate, O.objective, ["acceleration", "skidpad", "autocross"], O.span / 100, it, pop, false]); status(`Optimization finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); }
+    catch (e) { status("Optimization failed: " + e.message, "err"); } go.disabled = false; draw(); } }, "Search for a better set-up");
   v.replaceChildren(el("div", { class: "da-scroll" },
-    el("p", {}, "The lap sim's own optimiser, on the real car: the model is first calibrated to the logged run (grip from its cornering, drag and rolling resistance from its coasting), and then searched for the set-up that is fastest ", el("b", {}, "on the course the car was actually driven"), ", or that scores the most points at the competition."),
+    el("p", {}, "The lap sim's own optimizer, on the real car: the model is first calibrated to the logged run (grip from its cornering, drag and rolling resistance from its coasting), and then searched for the set-up that is fastest ", el("b", {}, "on the course the car was actually driven"), ", or that scores the most points at the competition."),
     el("section", { class: "da-card" }, el("h3", {}, "Inputs to change (up to 8)"), filt, chips,
       el("div", { class: "da-row" },
         el("label", {}, "Objective ", el("select", { onchange: (e) => { O.objective = e.target.value; } }, el("option", { value: "course", selected: O.objective === "course" || null }, "Fastest lap on the logged course"), el("option", { value: "events", selected: O.objective === "events" || null }, "Most points: acceleration, skidpad, autocross"))),
@@ -450,7 +450,7 @@ VIEWS.opt = async (v) => {
   if (O.res) {
     const r = O.res, p = plotEl("200px");
     out.append(el("section", { class: "da-card" }, el("h3", {}, "Better set-up"),
-      r.course ? el("div", { class: "da-kpis" }, kpi("The car (measured)", `${fmt(r.course.measured_time_s, 5)} s`, "best lap of the run"), kpi("Model, calibrated", `${fmt(r.course.model_time_s, 5)} s`, "on the logged course"), kpi("Model, optimised", `${fmt(r.course.best_time_s, 5)} s`, `${fmt(r.course.gain_s, 3)} s faster`)) : null,
+      r.course ? el("div", { class: "da-kpis" }, kpi("The car (measured)", `${fmt(r.course.measured_time_s, 5)} s`, "best lap of the run"), kpi("Model, calibrated", `${fmt(r.course.model_time_s, 5)} s`, "on the logged course"), kpi("Model, optimized", `${fmt(r.course.best_time_s, 5)} s`, `${fmt(r.course.gain_s, 3)} s faster`)) : null,
       ...r.verdict.map((x) => el("div", { class: "note" + (/DO NOT/.test(x) ? " warn" : "") }, x)),
       el("div", { class: "da-grid2" }, el("div", {}, el("h4", {}, "Recommended values (SI)"), table(r.parameters.columns, r.parameters.rows)), el("div", {}, el("h4", {}, r.course ? "Course" : "Events"), (r.events.columns.includes("event") ? table(r.events.columns, r.events.rows) : table(["event", ...r.events.columns], r.events.rows.map((x, i) => [r.events.index?.[i] ?? "", ...x]))))),
       el("h4", {}, "Best score found, by simulation"), p,

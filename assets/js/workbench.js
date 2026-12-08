@@ -1,10 +1,10 @@
 /* Working on the whole car together: what was changed and what it did (Full car simulation), publishing decisions to
-   the team (Team), files in and out (Import & export), and comparing with the built car and optimising (Optimization).
+   the team (Team), files in and out (Import & export), and comparing with the built car and optimizing (Optimization).
    Loaded last; uses the helpers in app.js / editors.js / wings.js. */
 "use strict";
 
 PAGES.splice(PAGES.findIndex((p) => p.id === "studies") + 1, 0,
-  { id: "optimise", label: "Optimization", intro: "Set the prediction against what the car did on track, find which inputs matter, and let the optimiser search for a better set-up. These use the lap simulation's own tools and run in your browser." },
+  { id: "optimise", label: "Optimization", intro: "Set the prediction against what the car did on track, find which inputs matter, and let the optimizer search for a better set-up. These use the lap simulation's own tools and run in your browser." },
   { id: "data", label: "Import & Export", intro: "Take the changed car out to CAD and the config files, and bring CAD geometry and analysis results in." },
   { id: "team", label: "Team", intro: "Design decisions the whole team shares: car designs, the driver list and corner assemblies. Publishing here changes what everyone sees; running a simulation never does." });
 
@@ -367,7 +367,7 @@ V("optimise", "opt_sens", "Which inputs matter", "A 5 % step up and down in each
     try { setStatus("Working out the sensitivities…", "busy"); OPT.sens = Object.assign(await call("sensitivity", [S.car, picks, OV(), evs]), { car: S.car }); setStatus("Sensitivities done.", "ok"); show(); } catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("Sensitivity failed: " + (e.message || e), "err"); } go.disabled = false; } }, "Run the sensitivity");
   b.append(optPicker(picks), el("div", { class: "ctl" }, el("span", { class: "muted" }, "Events:"), optEvents(evs), go), out); show();
 }, { wide: true });
-V("optimise", "opt_search", "Search for a better set-up", "The lap simulation's optimiser (differential evolution) moves the chosen inputs inside a range to score more points, then checks the result still wins when grip, air density and driver mass are off.", (b) => {
+V("optimise", "opt_search", "Search for a better set-up", "The lap simulation's optimizer (differential evolution) moves the chosen inputs inside a range to score more points, then checks the result still wins when grip, air density and driver mass are off.", (b) => {
   const picks = (OPT.optPicks = OPT.optPicks || ["vehicle:front.spring_rate", "vehicle:rear.spring_rate", "vehicle:brakes.front_bias"].filter((k) => inputOf(k))), evs = (OPT.optEvents = OPT.optEvents || ["acceleration", "skidpad", "autocross"]), out = el("div");
   const span = el("input", { type: "number", value: 15, min: 2, max: 40, style: "width:66px", "aria-label": "range percent" }), effort = el("select", { "aria-label": "Effort" }, el("option", { value: "3,3" }, "Quick look"), el("option", { value: "5,4" }, "Normal"), el("option", { value: "9,5" }, "Thorough (slow)"));
   const show = () => { const r = OPT.opt; if (!r || r.car !== S.car) return; const p = plotDiv("short");
@@ -381,8 +381,8 @@ V("optimise", "opt_search", "Search for a better set-up", "The lap simulation's 
   const go = el("button", { class: "btn navy", onclick: async () => { if (!picks.length || !evs.length) return alert("Pick at least one input and one event."); const [it, pop] = effort.value.split(",").map(Number), n = pop * picks.length * (it + 1) + 2 * picks.length + 10;
     if (!confirm(`This runs roughly ${n} lap simulations in your browser and can take several minutes${evs.includes("endurance") ? " (endurance makes each one much slower)" : ""}. The page stays usable. Start?`)) return;
     go.disabled = true; out.replaceChildren(el("div", { class: "muted" }, "Searching… progress shows in the status bar.")); const t0 = performance.now();
-    try { setStatus("Optimising…", "busy"); OPT.opt = Object.assign(await call("optimise", [S.car, picks, OV(), evs, +span.value / 100, it, pop, true]), { car: S.car }); setStatus(`Optimisation finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); show(); }
-    catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("Optimisation failed: " + (e.message || e), "err"); } go.disabled = false; } }, "Start the search");
+    try { setStatus("Optimizing…", "busy"); OPT.opt = Object.assign(await call("optimise", [S.car, picks, OV(), evs, +span.value / 100, it, pop, true]), { car: S.car }); setStatus(`Optimization finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); show(); }
+    catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("Optimization failed: " + (e.message || e), "err"); } go.disabled = false; } }, "Start the search");
   b.append(optPicker(picks, 5), el("div", { class: "ctl" }, el("label", {}, "Range each side of the current value [%] ", span), effort, el("span", { class: "muted" }, "Events:"), optEvents(evs), go), out); show();
 }, { wide: true });
 V("optimise", "opt_track", "Trackside adjustment", "With only what can be changed at the track (the spring rates, anti-roll bar blades and camber shims listed in the car's adjustability inputs), the best setting for each event.", (b) => {

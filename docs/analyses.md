@@ -18,9 +18,9 @@ the menu only for that car.
 | `IC/notebooks/cfd_*.ipynb` | CFD cases and their effect on the lap | Aero → 3-D flow replay (results exported by `web/export_cfd.py`); Fluent itself does not run in a browser |
 | `IC/notebooks/frame.ipynb` | spaceframe beam model, torsional stiffness | Chassis & frame (editor, 3-D, tubes, sizes, materials) |
 | `IC/notebooks/multibody/` | time-domain car, minimum-lap-time solve | Multibody (transient check runs live; the CasADi/IPOPT optimum is pre-computed by `web/export_mb.py`) |
-| topology (`fsae_frame` topology) | rocker / upright topology optimisation | Topology |
+| topology (`fsae_frame` topology) | rocker / upright topology optimization | Topology |
 | `fsae_vd` brakes | balance, rotor temperature, repeated stops | Brakes |
-| sensitivity, optimiser, trackside adjust | which inputs matter, set-up search | Optimize |
+| sensitivity, optimizer, trackside adjust | which inputs matter, set-up search | Optimize |
 | log import (RaceStudio CSV) | predicted vs measured | Optimize → Predicted against measured: a logged run |
 | `ev/notebooks/ev_lapsim.ipynb` | EV motor, accumulator, energy | EV car: Powertrain; Accumulator; Studies (power limit, reduction ratio) |
 
@@ -33,7 +33,7 @@ It sets each event beside what the CT-17 did there, and ranks the total in the r
 actual 2026 scores. For the EV, **Endurance strategy** (`lapsim_web.endurance_strategy`) sweeps the endurance power
 limit and picks the one that scores the most endurance + efficiency points while finishing.
 
-## Whole-car optimisation
+## Whole-car optimization
 
 **Optimize → Optimize the whole car for its track** works on one or more cars: the inputs on screen, and any car in
 the Garage, so older cars count once they are added there. For each car it runs three steps:
@@ -46,7 +46,7 @@ the Garage, so older cars count once they are added there. For each car it runs 
 The goal is Michigan points (three short events, or all four plus efficiency), or the fastest autocross or endurance
 on a chosen track. The design choices and their ranges are in `DESIGN_SPACE` in `web/bridge/lapsim_web.py`. They
 cover set-up, layout, aero placement and powertrain. Measured properties (tire grip, engine VE, drag coefficients,
-mass) are left out, because an optimiser only learns "more is better" from them. A result can be opened in the car
+mass) are left out, because an optimizer only learns "more is better" from them. A result can be opened in the car
 or saved to the Garage.
 
 ## Wing studio

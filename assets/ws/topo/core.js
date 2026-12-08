@@ -1,4 +1,4 @@
-/* The topology optimiser's core, shared by the workspace's Topology tab (assets/ws/topology3d.js) and the site's
+/* The topology optimizer's core, shared by the workspace's Topology tab (assets/ws/topology3d.js) and the site's
    Topology Optimization page (assets/js/topology.js): the parts and their load cases (assets/data/topology3d_<car>.json,
    or the bridge's topology_loads() with the inputs as they stand), the design space (a box around the pickups or a
    CAD body), the problem, the run, and its summary. No UI, no state of its own: every function takes the options. */
@@ -10,10 +10,12 @@ export { world, local } from "./problem.js";
 
 export const PARTS = { rocker: "Rocker (bell crank)", upright: "Upright", lower_wishbone: "Lower wishbone", upper_wishbone: "Upper wishbone", custom: "Custom part (any bracket or mount)" };
 export const RES = { 3000: "Quick (about 3,000 elements)", 8000: "Standard (about 8,000)", 16000: "Fine (about 16,000)", 30000: "Very fine (about 30,000, slow)" };
+export const MAKE = { free: "Any 3-D shape (cast, printed)", plate: "Machined from plate: one profile through the thickness" };
+export const MAKE_NOTE = "Machined from plate: every column of elements along the part's third axis (the rocker's pivot axis) is solid or empty together, so the result is a 2.5-D profile you can mill or water-jet. It is less stiff than a free 3-D shape of the same mass, and needs a few elements through each plate (a finer mesh).";
 export const ROLES = { support: "held", load: "loaded", boss: "kept solid", off: "ignored" };
 export const UNITS = { mm: 1, m: 1000, in: 25.4 };
 export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 } };
-export const defaultOpt = () => ({ part: "rocker", axle: "front", space: "box", pad: 8, material: "al7075-t6", volfrac: 0.12, res: 8000, rmin: 1.5, maxit: 120, goal: "stiff", sf: 2,
+export const defaultOpt = () => ({ part: "rocker", axle: "front", space: "box", pad: 8, material: "al7075-t6", volfrac: 0.12, res: 8000, rmin: 1.5, maxit: 200, goal: "stiff", sf: 2, extrude: false,
   off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
 export const defaultCustom = () => ({ pickups: [{ name: "mount A", p_mm: [0, 0, 0], boss_mm: 8, role: "support" }, { name: "load point", p_mm: [60, 0, 0], boss_mm: 8, role: "load", F: [0, 0, -1000], M: [0, 0, 0] }] });
 
@@ -56,7 +58,7 @@ export function makeProblem(loads, o, custom, cad, car) {
   const mats = loads?.materials || DEFAULT_MATS, mat = mats[o.material] || Object.values(mats)[0];
   if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
   return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad }, caseIdx: caseList(part, o),
-    targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin }) };
+    targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin, extrude: !!o.extrude }) };
 }
 export const goalOf = (o, mat) => (o.goal === "light" ? { sf: Math.max(1, +o.sf || 2), yield_MPa: mat.yield_MPa } : null);
 /* The density of every grid element (0 outside the design space) from the active elements' densities. */
@@ -76,7 +78,7 @@ export function summarise(P, out) {
     p99_MPa: p99.map((s) => s / 1e6), worst, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6 })),
     part: P.part, mat };
 }
-/* The car's mass change when `count` parts of g0 grams each become the optimised part. */
+/* The car's mass change when `count` parts of g0 grams each become the optimized part. */
 export const massChange_kg = (r, g0) => (r.mass_g - g0) / 1e3 * (r.part.count || 2);
 /* Triangles (flat Float32Array, file units) of a mesh list from any reader ({positions, index}). */
 export function trianglesOf(meshes) {

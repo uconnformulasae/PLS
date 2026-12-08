@@ -95,7 +95,7 @@ h1, h2, h3, .page-head h1 { font-family: var(--head); letter-spacing: -.005em; }
 .card .gmsg.warn { background: #fdeeec; border-color: #f0b3aa; color: #7a2418; }
 .mi-src { margin-top: 10px; }
 @media (max-width: 900px) { .mi-grid { grid-template-columns: 1fr; } }
-/* Whole-car optimiser (Phase 6) */
+/* Whole-car optimizer (Phase 6) */
 .optstep { padding: 12px 0; border-top: 1px solid #e6eaf2; } .optstep:first-child { border-top: 0; padding-top: 0; }
 .optstep h4 { margin: 0 0 8px; font: 500 11px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--orange); }
 .optcars { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }

@@ -21,7 +21,7 @@ python .github/build.py --lapsim ../PLS-main --serve         # build, then open 
 
 | piece | what it does |
 |---|---|
-| `index.html`, `assets/css/`, `assets/js/`, `assets/img/` | The page: `app.js` (pages, visuals, running), `editors.js`, `cfd3d.js` (3-D flow replay), `wings.js`, `wingstudio.js`, `enginestudio.js`, `diffstudio.js`, `suspstudio.js`, `workbench.js` (team publishing, import / export, optimisation), `multibody.js`, `topology.js`, and `worker.js` (Pyodide). |
+| `index.html`, `assets/css/`, `assets/js/`, `assets/img/` | The page: `app.js` (pages, visuals, running), `editors.js`, `cfd3d.js` (3-D flow replay), `wings.js`, `wingstudio.js`, `enginestudio.js`, `diffstudio.js`, `suspstudio.js`, `workbench.js` (team publishing, import / export, optimization), `multibody.js`, `topology.js`, and `worker.js` (Pyodide). |
 | `assets/py/lapsim_web.py` | The bridge: calls `lapsim` and returns JSON (inputs, event results, every lap channel, subsystem data, sweeps). |
 | `.github/build.py` | Zips `lapsim/`, `cars/` and `tracks/` from a checkout of `main`, with the bridge, into `assets/py/lapsim.zip`, then runs both cars **from that zip** to write the baseline `assets/data/*.json`. |
 | `assets/data/` | What the page reads: baseline results, drivers, pre-computed multibody and CFD runs, the team's published designs (`team/`). |
@@ -132,7 +132,7 @@ subsystem data in the browser (`preview()` in the bridge, no lap); lap times cha
   (`lapsim/validation/logs.py`) and the car is simulated on the logged course (`log_import()`); grip and coast-down fits
   are offered as inputs. Sensitivity, the differential-evolution search with its robustness check, and the
   trackside-adjustment search are `lapsim.studies.optimize` and `lapsim.studies.adjust`, run with the full powertrain
-  model (`sensitivity()`, `optimise()`, `trackside()`).
+  model (`sensitivity()`, `optimize()`, `trackside()`).
 * **Wing designer** (`assets/js/wings.js`): every element to scale where it sits on the car; section, chord, angle,
   position, slot and skin can be changed, and the endplates' size and material. It feeds the wing studio directly and
   the lap simulation only through "Use this wing in the full car simulation".
@@ -142,7 +142,7 @@ subsystem data in the browser (`preview()` in the bridge, no lap); lap times cha
 The **Multibody** page (`assets/js/multibody.js`) shows the car as a multibody system, in two parts:
 
 * **Minimum-lap-time solve** (lumped-axle chassis, optimal control, CasADi + IPOPT): the racing line, speed, steering,
-  drive and brake from one optimisation, graded A to F with the checks behind the grade, next to the quasi-steady lap
+  drive and brake from one optimization, graded A to F with the checks behind the grade, next to the quasi-steady lap
   and the logged runs. IPOPT is not in the browser build of CasADi, so these are pre-computed for the baseline IC car
   (`assets/data/mb/ic.json`, see "Pre-computed data"). The EV car has no minimum-lap-time run yet.
 * **Transient check** (`lapsim/solvers/transient.py` on `main`: pitch, roll, heave, yaw and tire lag, RK4 at 2 ms, plain NumPy):
@@ -153,13 +153,17 @@ The **Multibody** page (`assets/js/multibody.js`) shows the car as a multibody s
 ## Topology
 
 The **Topology Optimization** page (`assets/js/topology.js`) and the workspace's **Topology** tab
-(`assets/ws/topology3d.js`) run the same 3-D optimiser, `assets/ws/topo/core.js`: a part (rocker, upright, lower or
+(`assets/ws/topology3d.js`) run the same 3-D optimizer, `assets/ws/topo/core.js`: a part (rocker, upright, lower or
 upper wishbone, or a custom bracket from your own pickups) in a design space (your CAD body, or a box around its
 pickups), its load cases from acceleration, skidpad and autocross plus a bump case, carried through the corner's links
 to the pickups (`assets/data/topology3d_<car>.json` from `.github/build.py`, or `topology_loads()` in the bridge with
 the inputs as they stand). SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
-part's mass goes into the car. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
+part's mass goes into the car. Each solve is conjugate gradients with a geometric multigrid preconditioner (Galerkin
+coarse grids, Chebyshev smoothing, W-cycle); a Heaviside projection sharpened in steps makes the part solid / void, and
+its reported stress and stiffness are those of that 0/1 part. On a CAD body each pickup's boss is the body's own
+material around the pin, so bores and clevis gaps stay empty. "Machined from plate" keeps one profile through the
+part's thickness (its third axis: the rocker's pivot axis), for a part you mill or water-jet. The page reads STL and OBJ; the workspace also reads STEP, IGES and glTF and has a
 three.js view. The settings are shared between the two.
 
 ## Pre-computed data
@@ -189,7 +193,7 @@ Every field of the car's config files is an input on the site, but the lap model
 
 | effect | meaning | on the site |
 |---|---|---|
-| `unused` | changes nothing: lap times, results, page data or the transient check | hidden from Inputs, Quick adjust, sweeps and the optimiser; "Show … not used" brings them back |
+| `unused` | changes nothing: lap times, results, page data or the transient check | hidden from Inputs, Quick adjust, sweeps and the optimizer; "Show … not used" brings them back |
 | `estimator` | a BMS state-estimator setting (`pack:filter`, `sensors`, `clean`, ...), used on logged data only | hidden, as above |
 | `display` | no change to event times; changes other results or the page's plots (brake temperatures, tables, points) | shown, tagged "no lap-time effect" |
 | `transient` | changes only the transient check on the Multibody page | shown, tagged "transient check only" |
