@@ -1698,7 +1698,7 @@ def log_optimise(car, text, keys, overrides=None, calibrate=True, objective="cou
         out["course"] = {k: (_num(v, 6) if isinstance(v, float) else v) for k, v in course.items()}
         optimize.EVENT_MAX[LOG_COURSE] = 100.0
         try:
-            with _full_car_events(run, "Optimising on the logged course") as fc:
+            with _full_car_events(run, "Optimizing on the logged course") as fc:
                 opt = optimize.optimise(cfg, P, events=(LOG_COURSE,), maxiter=int(maxiter), popsize=int(popsize))
                 rob = optimize.robustness(cfg, opt["best_cfg"], events=(LOG_COURSE,)) if robust else None
                 table, ev, verdict = optimize.recommend(opt, P, rob)
@@ -1709,7 +1709,7 @@ def log_optimise(car, text, keys, overrides=None, calibrate=True, objective="cou
         out["course"].update({"model_time_s": _num(t0, 6), "best_time_s": _num(t1, 6), "gain_s": _num(t0 - t1, 4),
                               "measured_time_s": _num(course["time_s"], 6)})
     else:
-        with _full_car_events(runner, "Optimising the calibrated car") as fc:
+        with _full_car_events(runner, "Optimizing the calibrated car") as fc:
             opt = optimize.optimise(cfg, P, events=tuple(events), maxiter=int(maxiter), popsize=int(popsize))
             rob = optimize.robustness(cfg, opt["best_cfg"], events=tuple(events)) if robust else None
             table, ev, verdict = optimize.recommend(opt, P, rob)
@@ -1812,7 +1812,7 @@ def optimise(car, keys, overrides=None, events=("acceleration", "skidpad", "auto
     objs, veh, runner = _car_and_runner(car, overrides)
     cfg = objs["vehicle"]
     P = _params(cfg, keys, float(span))
-    with _full_car_events(runner, "Optimising") as fc:
+    with _full_car_events(runner, "Optimizing") as fc:
         opt = optimize.optimise(cfg, P, events=tuple(events), maxiter=int(maxiter), popsize=int(popsize))
         rob = optimize.robustness(cfg, opt["best_cfg"], events=tuple(events)) if robust else None
         table, ev, verdict = optimize.recommend(opt, P, rob)
@@ -2263,7 +2263,7 @@ def optimise_screen(car, items, overrides=None, events=("acceleration", "skidpad
     base, bsum = _objective(car, overrides, {}, events, objective)
     rows = []
     for n, it in enumerate(items):
-        _progress(f"Optimisation: screening {it['label']} ({n + 1} of {len(items)})…")
+        _progress(f"Optimization: screening {it['label']} ({n + 1} of {len(items)})…")
         r = {"key": it["key"], "label": it["label"], "group": it.get("group"), "value": it["value"]}
         for side in ("lo", "hi"):
             x = _snap(it, it[side])
@@ -2302,7 +2302,7 @@ def optimise_search(car, items, overrides=None, events=("acceleration", "skidpad
         if k not in cache:
             n[0] += 1
             if n[0] % 3 == 0:
-                _progress(f"Optimisation: {n[0]} simulations, best so far {max([base] + hist):.2f}…")
+                _progress(f"Optimization: {n[0]} simulations, best so far {max([base] + hist):.2f}…")
             try:
                 v, summ = _objective(car, overrides, c, events, objective)
                 cache[k] = _stable(v, summ, lim)
