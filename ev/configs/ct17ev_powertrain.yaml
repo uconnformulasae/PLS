@@ -19,7 +19,7 @@
 name: CT17EV_powertrain
 
 confirmed: [
-  motor.name
+  motor.name,
   motor.peak_torque, 
   motor.continuous_torque, 
   motor.peak_power, 
