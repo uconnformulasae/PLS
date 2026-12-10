@@ -162,6 +162,33 @@ def stamp_assets():
     if f.exists() and all(p.exists() for p in dw):
         h = hashlib.sha1(b"".join(p.read_bytes() for p in dw)).hexdigest()[:10]
         f.write_text(re.sub(r'(assets/(?:ws/workspace\.css|dw/dw\.css|dw/main\.js))(\?v=\w+)?"', r'\1?v=%s"' % h, f.read_text()))
+    stamp_modules()
+
+
+def stamp_modules():
+    """The entry modules above are stamped, but the modules they import (drawing.js, holes.js, ...) are asked for by
+    plain URL, so a browser could pair a new main.js with an old cached drawing.js ("DR.logoData is not a function").
+    Each page's import map gets one entry per module, mapping its URL to URL?v=<hash of that file>: the browser fetches
+    a module again exactly when it changed."""
+    mods = sorted(p for d in ("ws", "dw", "da") for p in (ASSETS / d).rglob("*.js"))
+    stamped = {"./" + p.relative_to(SITE).as_posix(): "./%s?v=%s" % (p.relative_to(SITE).as_posix(), hashlib.sha1(p.read_bytes()).hexdigest()[:10]) for p in mods}
+    rx = re.compile(r'(<script type="importmap">)(.*?)(</script>)', re.S)
+    for page in ("workspace.html", "data.html", "drawings.html"):
+        f = SITE / page
+        if not f.exists():
+            continue
+        html = f.read_text()
+        m = rx.search(html)
+        if not m:   # no import map yet: add an empty one before the first module script (an import map must come first)
+            at = html.find('<script type="module"')
+            if at < 0:
+                continue
+            html = html[:at] + '<script type="importmap">\n{}\n</script>\n' + html[at:]
+            m = rx.search(html)
+        imap = json.loads(m.group(2))
+        imports = {k: v for k, v in imap.get("imports", {}).items() if not k.startswith("./assets/")}
+        imap["imports"] = {**imports, **stamped}
+        f.write_text(html[:m.start(2)] + "\n" + json.dumps(imap, indent=2) + "\n" + html[m.end(2):])
 
 
 def git_commit(repo: Path):
