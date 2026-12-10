@@ -165,8 +165,8 @@ space, 3 Optimize (live shape and convergence), 4 Machine-ready part (the machin
 the page goes there when the run ends), 5 Into the car; the load-case table and the model notes are cards below it.
 SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
-part's mass goes into the car. **Drawing** (`assets/ws/topo/drawing.js`, also on the workspace's Topology tab and on
-each imported part in Build) makes the machinist's drawing in the team's SolidWorks layout: A4 sheets with the zone
+part's mass goes into the car. **Drawing ↗** (also on the workspace's Topology tab and on each imported part in Build)
+sends the part to the **Drawings** page (`drawings.html`, see *Drawings* below); `assets/ws/topo/drawing.js` makes the machinist's drawing in the team's SolidWorks layout: A4 sheets with the zone
 border and UConn title block (part, number, parent assembly, drawn by, material, rev, sheet), front / top / right views
 with hidden lines removed, a shaded isometric, hole callouts (⌀, fit tolerance, THRU, 2X), hole positions from datum
 hole A, boss radii, plate thickness with flatness / parallelism to datum A, section A-A, a hole or pickup table and
@@ -263,3 +263,30 @@ return it from `run()` in `assets/py/lapsim_web.py`.
   (see "Pre-computed data").
 * `.xrk` logs: export the session to .csv from RaceStudio. Fitting tires from TTC data is not on the site.
 * First run downloads about 40 MB (cached after). Needs a browser with WebAssembly: current Safari, Chrome, Firefox.
+
+## Drawings (`drawings.html`)
+
+Its own area next to the Workspace and Data (title-bar links on every page). Machining drawings of the parts designed in
+the lap sim or imported from CAD, kept in the browser (IndexedDB `lapsim-drawings`, `assets/dw/library.js`).
+
+- **Where parts come from.** Topology's *Drawing ↗* (site page and workspace tab) and Build's *Drawing ↗* save the part
+  and open it here (`openDrawing` in `drawing.js`). The page also lists the Build workspace's imported parts (IndexedDB
+  `lapsim-builder`). *Import part…* (or a file dropped on the page) reads STEP / IGES, SolidWorks .SLDPRT / .SLDASM,
+  STL, OBJ, GLB / glTF (`assets/ws/meshio.js`, shared with Build and Topology), guesses the units (changeable), finds
+  the round bores (`topo/holes.js`) and puts the largest face toward the viewer.
+- **Editing.** Every element is drawn from its defaults plus the drawing's edits (`edits.info / orient / holes / items /
+  annos`), so nothing is baked in. Click to select (the drawing tree lists everything, with hide / show), drag to
+  move, arrow keys nudge, Delete hides or removes, Ctrl/⌘ Z / Y. Views move with their dimensions; a hole dragged or
+  typed moves the hole (its dimensions, callout, table row and the DXF profile follow); a hole-position dimension's
+  value drives the hole. Dimensions: shown value (a typed value is underlined, not to scale), decimals, prefix /
+  suffix, tolerance (none, symmetric, deviation, limits, basic, reference), line offset, text slide. Hole callouts:
+  diameter, thread spec, depth, tolerance for the whole group. GD&T frames (14 characteristics, drawn, so they print in
+  any font), datums, section line position, notes, general tolerance block, hole table heading, title block (part,
+  number, parent, drawn / checked by, material, finish, rev, car, team line). Drawing settings: units, decimals,
+  scale, paper, hole positions (baseline, ordinate, table only), default hole tolerance, front face, turn, levelling,
+  datum (auto, corner or any hole). Add: notes, leaders, linear dimensions (ends snap to holes), angle dimensions,
+  GD&T frames, datums, balloons, surface finish, centre lines, holes.
+- **Export.** PDF (vector, written by `toPDF` in `drawing.js`, every sheet, A4 / A3 / A2 / Letter / Tabloid / ANSI C),
+  Print, DXF per sheet (layered R12), DXF profile (CAM / water-jet), SVG, PNG (300 dpi), STL of the part, and the
+  drawing file (`.drawing.json`: part + edits; Import re-opens it).
+

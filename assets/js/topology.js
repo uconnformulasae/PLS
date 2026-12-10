@@ -102,7 +102,7 @@ function topoStl() {
   setStatus(`${name} written (${(mesh.index.length / 3).toLocaleString()} triangles, mm, car axes)`, "ok");
 }
 
-/* The machined part as an engineering drawing (assets/ws/topo/drawing.js): views, dimensions, title block, PDF / DXF. */
+/* The machined part as an engineering drawing, on the Drawings page (drawings.html; drawing.js saves it there and opens it). */
 async function topoDrawing() {
   const r = TOPO.res; if (!r) return;
   try {
@@ -305,7 +305,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
       stuKv("Material", r.mat.name), r.meta.slab ? stuKv("Plate", `${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm`) : null, stuKv("On the car", `${r.part.count || 2}`),
       el("h4", {}, "Show"), el("div", { class: "stu-subs" }, el("button", { class: o.colour !== "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "density"; TOPO.save(); topoDrawShape(); render(); } }, "The part"), el("button", { class: o.colour === "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "stress"; TOPO.save(); render(); } }, "Stress")),
       !(r.meta.slab && r.meta.extrude) ? el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.smooth, onchange: (e) => { TOPO.opt.smooth = e.target.checked; TOPO.save(); topoDrawShape(); } }), "Smooth the surface") : null,
-      el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoDrawing, title: "The machined part as a dimensioned drawing: print / save as PDF, SVG, DXF profile" }, "Drawing"),
+      el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoDrawing, title: "Open the machined part on the Drawings page: every dimension, tolerance and note editable; PDF, DXF, SVG, PNG" }, "Drawing ↗"),
         el("button", { class: "btn small ghost-light", onclick: topoStl, title: "Binary STL, mm, car axes" }, "Export STL")),
       el("p", { class: "stu-note" }, "Linear, static, isotropic: no fatigue or buckling. Check the CAD part in FEA before it is cut."));
   } else if (step === 4 && r) {

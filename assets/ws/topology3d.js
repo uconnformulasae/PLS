@@ -400,7 +400,7 @@ function intoCar(app, r) {
 }
 function drawing(app) {
   const r = T.res; if (!r) return;
-  openDrawing(fromTopology(r, partMesh(r, T.opt)), topologyMeta(r, app.store.s.car, T.opt, PARTS)).then(() => app.log(`Topology: drawing of the ${r.part.name} opened`, "ok"), (e) => app.log("Drawing failed: " + (e.message || e), "err"));
+  openDrawing(fromTopology(r, partMesh(r, T.opt)), topologyMeta(r, app.store.s.car, T.opt, PARTS)).then(() => app.log(`Topology: the ${r.part.name} sent to the Drawings page`, "ok"), (e) => app.log("Drawing failed: " + (e.message || e), "err"));
 }
 function exportStl(app) {
   const r = T.res; if (!r) return;
@@ -424,7 +424,7 @@ export function registerTopology(app) {
     { id: "topo.stop", label: "Topology: stop", short: "Stop", group: "Topology", icon: '<svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" fill="currentColor"/></svg>', run: () => T.run?.stop(), enabled: () => !!T.run },
     { id: "topo.import", label: "Topology: import a CAD model as the design space (STEP, IGES, SolidWorks, STL, OBJ, GLB)", short: "CAD space", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
       run: () => { const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf" }); i.onchange = () => i.files[0] && importCad(app, i.files[0]); i.click(); } },
-    { id: "topo.drawing", label: "Topology: the optimized part as a machining drawing (PDF, SVG, DXF)", short: "Drawing", group: "Topology", icon, run: () => drawing(app), enabled: () => !!T.res },
+    { id: "topo.drawing", label: "Topology: the optimized part as a machining drawing on the Drawings page (PDF, DXF, SVG, PNG)", short: "Drawing", group: "Topology", icon, run: () => drawing(app), enabled: () => !!T.res },
     { id: "topo.stl", label: "Topology: export the optimized part as STL", short: "STL", group: "Topology", icon, run: () => exportStl(app), enabled: () => !!T.res },
     ...Object.entries(PARTS).map(([k, l]) => ({ id: "topo.part." + k, label: `Topology part: ${l}`, short: l.split(" (")[0], group: "Topology", icon, run: () => { T.opt.part = k; save(); changed("setup"); }, active: () => T.opt.part === k })),
   );

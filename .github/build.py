@@ -156,6 +156,12 @@ def stamp_assets():
     if f.exists() and all(p.exists() for p in da):
         h = hashlib.sha1(b"".join(p.read_bytes() for p in da)).hexdigest()[:10]
         f.write_text(re.sub(r'(assets/(?:ws/workspace\.css|da/da\.css|da/main\.js))(\?v=\w+)?"', r'\1?v=%s"' % h, f.read_text()))
+    # the drawings page: its own modules plus the workspace modules it uses (drawing.js, holes, the CAD readers)
+    dw = sorted((ASSETS / "dw").glob("*")) + ws
+    f = SITE / "drawings.html"
+    if f.exists() and all(p.exists() for p in dw):
+        h = hashlib.sha1(b"".join(p.read_bytes() for p in dw)).hexdigest()[:10]
+        f.write_text(re.sub(r'(assets/(?:ws/workspace\.css|dw/dw\.css|dw/main\.js))(\?v=\w+)?"', r'\1?v=%s"' % h, f.read_text()))
 
 
 def git_commit(repo: Path):

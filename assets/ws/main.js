@@ -194,7 +194,8 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // title bar: workspaces, car, palette
   $(".ws-switch").append(...workspaces.all().filter((w) => w.id !== "data").map((w) => el("button", { "data-ws": w.id, onclick: () => app.workspace(w.id) }, w.label)),
-    el("a", { class: "ws-area", href: "data.html", title: "Data analysis: logged runs, laps, math channels, and the real car against the lap sim (its own page)" }, "Data ↗"));
+    el("a", { class: "ws-area", href: "data.html", title: "Data analysis: logged runs, laps, math channels, and the real car against the lap sim (its own page)" }, "Data ↗"),
+    el("a", { class: "ws-area", href: "drawings.html", title: "Machining drawings of the parts you design here or import: every dimension and tolerance editable; PDF, DXF, SVG, PNG (its own page)" }, "Drawings ↗"));
   $("#ws-car").addEventListener("change", (e) => app.setCar(e.target.value));
   $("#ws-search").addEventListener("click", () => commands.run("app.palette"));
 

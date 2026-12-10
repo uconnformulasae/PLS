@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000E2F">
+<meta name="description" content="UConn Formula SAE drawings: machining drawings of the parts designed in the lap sim or imported from CAD, every dimension, tolerance and note editable, exported as PDF, DXF, SVG and PNG.">
+<title>UConn FSAE · Drawings</title>
+<link rel="icon" href="assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="assets/ws/workspace.css">
+<link rel="stylesheet" href="assets/dw/dw.css">
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="assets/dw/main.js"></script>
+</head>
+<body>
+<div class="dw">
+  <header class="ws-title dw-top">
+    <a class="ws-brand" href="index.html" title="Back to the lap-sim site"><img src="assets/img/logo.png" alt="UConn Formula SAE" height="22"></a>
+    <span class="ws-product">Drawings</span>
+    <nav class="ws-switch dw-links" aria-label="Areas">
+      <a href="index.html">Lap Sim</a><a href="workspace.html">Workspace</a><a href="data.html">Data</a><a class="on" href="drawings.html" aria-current="page">Drawings</a>
+    </nav>
+    <span class="spacer"></span>
+    <button id="dw-import" class="btn small primary" title="Import a part: STEP, IGES, SolidWorks (.SLDPRT / .SLDASM), STL, OBJ, GLB / glTF, or a saved drawing (.json)">Import part…</button>
+    <input id="dw-file" type="file" hidden accept=".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf,.json">
+    <div class="dw-menu" id="dw-export"><button class="btn small" disabled>Export ▾</button><div class="dw-pop"></div></div>
+  </header>
+  <div class="dw-body">
+    <aside class="dw-left">
+      <section class="dw-sec"><h4>Drawings <small class="muted">this browser</small></h4><div id="dw-lib"></div></section>
+      <section class="dw-sec"><h4>From the lap sim</h4><div id="dw-sim"></div></section>
+      <section class="dw-sec dw-treesec"><h4>Drawing tree</h4><div id="dw-tree"></div></section>
+    </aside>
+    <main class="dw-main">
+      <div class="dw-tools" id="dw-tools"></div>
+      <div class="dw-canvas" id="dw-canvas"><div class="dw-paper" id="dw-paper"></div></div>
+    </main>
+    <aside class="dw-right" id="dw-props"></aside>
+  </div>
+  <footer class="ws-status">
+    <span id="ws-dot" class="dot"></span><span id="ws-status">Loading…</span>
+    <span class="spacer"></span>
+    <span class="muted">Runs in your browser. Nothing you import leaves this device.</span>
+  </footer>
+</div>
+</body>
+</html>

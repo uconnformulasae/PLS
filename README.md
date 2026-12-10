@@ -10,6 +10,8 @@ index.html             the page
 workspace.html         the engineering workspace (Design / Simulate / Build / Topology; see assets/ws/README.md)
 data.html              data analysis: logged runs (RaceStudio / MoTeC CSV), laps, math channels and filters, the real
                        car against the lap sim, and the lap sim's optimizer on the calibrated real car (assets/da/)
+drawings.html          machining drawings of the parts designed in the lap sim (Topology, Build) or imported from CAD:
+                       every view, dimension, tolerance, hole and note editable; PDF, DXF, SVG, PNG (assets/dw/)
 _config.yml            GitHub Pages settings
 docs/website.md        how the site works: build, publishing, every page, pre-computed data
 assets/
@@ -17,6 +19,7 @@ assets/
   py/                  the bridge (lapsim_web.py, copied from main's web/bridge), wing sections, the bundle (lapsim.zip)
   ws/                  the workspace's modules and style sheet (ws/topo/: the 3-D topology solver, its workers and mesher)
   da/                  the data-analysis page: log.js (parsing, laps, sectors, math, filters), main.js (views), da.css
+  dw/                  the drawings page: main.js (the editor), library.js (drawings kept in the browser), dw.css
   data/                baseline results, drivers, pre-computed multibody and CFD runs, team designs (team/),
                        the Garage catalog (catalog/: one team pack per file, see docs/catalog.md)
 .github/

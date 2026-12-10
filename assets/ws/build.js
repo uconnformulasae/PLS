@@ -24,7 +24,7 @@ import { el, fmt, pretty } from "./ui/dom.js";
 import { wingEl, wingDesign, plane3D, registerPlanes, mountGraphics } from "./planes.js";
 import "./geompanel.js";
 import { openDrawing, fromMeshes } from "./topo/drawing.js";
-import { readSolidWorks } from "./sldprt.js";
+import { readMeshes } from "./meshio.js";
 
 const STEPS = [
   { id: "frame", label: "Frame", groups: ["chassis"], geom: ["geom:frame"], focus: ["frame"], files: ".csv,.txt,.step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf",
@@ -64,41 +64,8 @@ async function loadParts() {
 const savePart = (p) => idb("readwrite", (s) => s.put(p, p.id)).catch(() => {});
 const dropPart = (id) => idb("readwrite", (s) => s.delete(id)).catch(() => {});
 
-let occt = null;
-function loadOcct() {
-  if (occt) return occt;
-  occt = new Promise((res, rej) => {
-    const base = "https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/";
-    const s = document.createElement("script"); s.src = base + "occt-import-js.js";
-    s.onload = () => window.occtimportjs({ locateFile: (f) => base + f }).then(res, rej);
-    s.onerror = () => { occt = null; rej(new Error("the STEP reader could not be loaded (offline?)")); };
-    document.head.append(s);
-  });
-  return occt;
-}
-/* File -> list of {positions: Float32Array, index: Uint32Array|null, color} in the file's own units. */
-export async function readMeshes(name, buf) {
-  const ext = name.toLowerCase().split(".").pop();
-  if (["step", "stp", "iges", "igs"].includes(ext)) {
-    const o = await loadOcct(), r = (ext.startsWith("ig") ? o.ReadIgesFile : o.ReadStepFile)(new Uint8Array(buf), null);
-    if (!r.success) throw new Error("the file could not be read as " + ext.toUpperCase());
-    return r.meshes.map((m) => ({ positions: new Float32Array(m.attributes.position.array), index: m.index ? new Uint32Array(m.index.array) : null, color: m.color, name: m.name }));
-  }
-  if (ext === "stl") { const { STLLoader } = await import("three/addons/loaders/STLLoader.js"); const g = new STLLoader().parse(buf); return [{ positions: g.attributes.position.array, index: null }]; }
-  if (ext === "obj") { const { OBJLoader } = await import("three/addons/loaders/OBJLoader.js"); return meshesOf(new OBJLoader().parse(new TextDecoder().decode(buf))); }
-  if (ext === "glb" || ext === "gltf") { const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"); const g = await new Promise((res, rej) => new GLTFLoader().parse(buf, "", res, rej)); return meshesOf(g.scene); }
-  if (ext === "sldprt" || ext === "sldasm") {   // the display mesh SolidWorks saves in the file (sldprt.js), metres
-    const r = await readSolidWorks(buf, name), out = r.meshes.map((m) => ({ ...m, color: null }));
-    out.material = r.material; out.dimensions = r.dimensions; return out;
-  }
-  if (["prt", "ipt", "catpart", "x_t", "f3d"].includes(ext)) throw new Error(`.${ext} is a native CAD file a browser cannot open: export STEP AP214 (.step) from the CAD program and import that`);
-  throw new Error(`.${ext} is not a 3-D format this page reads (STEP, IGES, SolidWorks, STL, OBJ, GLB, glTF)`);
-}
-function meshesOf(root) {
-  const out = []; root.updateMatrixWorld(true);
-  root.traverse((o) => { if (!o.isMesh) return; const g = o.geometry.clone().applyMatrix4(o.matrixWorld); out.push({ positions: new Float32Array(g.attributes.position.array), index: g.index ? new Uint32Array(g.index.array) : null }); });
-  return out;
-}
+export { readMeshes };   // the CAD readers live in meshio.js (the Drawings page uses them too)
+
 /* Volume and centroid of closed triangle meshes (divergence theorem), in metres. */
 function massProps(meshes, scale) {
   let V = 0; const c = [0, 0, 0];
@@ -425,10 +392,10 @@ function partEditor(app, p) {
     p.useMass ? el("div", { class: "prop" }, el("label", {}, "Mass of the part it replaces (in the config's mass)"), el("div", { class: "prop-ctl" }, num(p.replaces || 0, (v) => { save({ replaces: v }, false); applyPartMass(app); }), el("span", { class: "unit" }, "kg"))) : null,
     el("div", { class: "bpm-acts" },
       el("button", { class: "btn small", onclick: () => { const v = app.viewport; if (v) { const g = v.groups.parts.children.find((x) => x.userData.partId === p.id); if (g) { const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()); v.controls.target.copy(c); v.view("fit"); } } } }, "Zoom to part"),
-      el("button", { class: "btn small", title: "The part as a machining drawing in its CAD axes: views, sizes, section, title block (PDF, SVG)", onclick: async () => {
+      el("button", { class: "btn small", title: "Open the part on the Drawings page: views, dimensions, holes, tolerances, title block, all editable (PDF, DXF, SVG, PNG)", onclick: async () => {
         try { let m = parts.cache.get(p.id); if (!m) { m = await readMeshes(p.file, p.buf); parts.cache.set(p.id, m); }
           await openDrawing(fromMeshes(m, UNIT[p.units] * 1000, { mass_g: p.volume * p.density * 1e3 }), { part: p.name, parent: `${BASE_NAME[app.store.s.car]} ${STEP[p.step]?.label || ""}`.trim(), material: p.material || (dens === "Custom" ? "" : dens.replace(/\s*\(\d+\)$/, "")), carRev: app.store.s.car === "ev" ? "CT-17EV" : "CT-17IC", source: "Build workspace" });
-        } catch (e) { app.log(`${p.name}: drawing failed: ${e.message || e}`, "err"); } } }, "Drawing"),
+        } catch (e) { app.log(`${p.name}: drawing failed: ${e.message || e}`, "err"); } } }, "Drawing ↗"),
       el("button", { class: "btn small", onclick: async () => { if (!confirm(`Remove ${p.name} from the build?`)) return; parts.list = parts.list.filter((q) => q.id !== p.id); await dropPart(p.id); if (p.useMass) applyPartMass(app); app.store.set({ parts: Date.now(), selection: null }); } }, "Remove")));
 }
 

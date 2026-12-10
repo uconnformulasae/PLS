@@ -91,7 +91,8 @@ function drawNav() {
     top.insertBefore(nav, $(".top-controls"));
     top.insertBefore(el("button", { class: "btn ghost-light small navtoggle", "aria-label": "Menu", onclick: () => top.classList.toggle("navopen") }, "Menu"), nav);
     $(".top-controls").prepend(el("a", { class: "wslink", href: "workspace.html", title: "The engineering workspace (model tree, 3-D, topology)" }, "Workspace"),
-      el("a", { class: "wslink", href: "data.html", title: "Data analysis: logged runs against the lap sim" }, "Data"));
+      el("a", { class: "wslink", href: "data.html", title: "Data analysis: logged runs against the lap sim" }, "Data"),
+      el("a", { class: "wslink", href: "drawings.html", title: "Machining drawings of the parts you design or import" }, "Drawings"));
     document.addEventListener("click", (e) => { if (!e.target.closest(".mainnav .dd")) closeMenus(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
     /* The menus fold into the Menu button whenever they do not fit beside the logo and the controls, whatever the
