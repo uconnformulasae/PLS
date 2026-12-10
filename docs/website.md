@@ -167,10 +167,13 @@ SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for th
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
 part's mass goes into the car. **Drawing ↗** (also on the workspace's Topology tab and on each imported part in Build)
 sends the part to the **Drawings** page (`drawings.html`, see *Drawings* below); `assets/ws/topo/drawing.js` makes the machinist's drawing in the team's SolidWorks layout: A4 sheets with the zone
-border and UConn title block (part, number, parent assembly, drawn by, material, rev, sheet), front / top / right views
-with hidden lines removed, a shaded isometric, hole callouts (⌀, fit tolerance, THRU, 2X), hole positions from datum
-hole A, boss radii, plate thickness with flatness / parallelism to datum A, section A-A, a hole or pickup table and
-notes (material, edges, the optimizer's mass and safety factor). Print / Save as PDF, SVG per sheet, **DXF (edit in
+border and UConn title block (part, number, parent assembly, drawn by, material, rev, sheet), three sheets laid out
+like the team's CT-17 upright drawing. Sheet 1: the front view and the views around it (left / right / bottom for a CAD
+part, top / right for a plate) with hidden lines removed, a shaded isometric, hole callouts (⌀, fit tolerance, THRU,
+X2), hole positions from datum hole A, face depths, boss radii, plate thickness with flatness / parallelism to datum A.
+Sheet 2: section A-A, hatched, with a stepped bore's diameters and shoulder widths. Sheet 3: a line isometric with
+"concentric holes" notes, the hole or pickup table and notes (material, edges, the optimizer's mass and safety
+factor). Print / Save as PDF, SVG per sheet, **DXF (edit in
 CAD)**: one editable R12 DXF per sheet, in sheet mm, with real lines, circles, polylines and text on layers VISIBLE,
 CENTER, DIM, HATCH, ANNOTATION, TEXT, TITLE and BORDER, so a change can be made in SolidWorks (File > Open, type DXF,
 *Import to a new drawing*), AutoCAD or DraftSight; and for plates the profile as DXF (mm, holes as circles) for CAM or
@@ -280,11 +283,15 @@ the lap sim or imported from CAD, kept in the browser (IndexedDB `lapsim-drawing
   typed moves the hole (its dimensions, callout, table row and the DXF profile follow); a hole-position dimension's
   value drives the hole. Dimensions: shown value (a typed value is underlined, not to scale), decimals, prefix /
   suffix, tolerance (none, symmetric, deviation, limits, basic, reference), line offset, text slide. Hole callouts:
-  diameter, thread spec, depth, tolerance for the whole group. GD&T frames (14 characteristics, drawn, so they print in
+  diameter, thread spec, depth, tolerance for the whole group. A typed press-fit size (⌀2.8333 ±0.0005 on a bore
+  measured at ⌀2.8346) can drop its not-to-scale underline. The section line: vertical or horizontal, position, which
+  half to look at. GD&T frames (14 characteristics, drawn, so they print in
   any font), datums, section line position, notes, general tolerance block, hole table heading, title block (part,
   number, parent, drawn / checked by, material, finish, rev, car, team line). Drawing settings: units, decimals,
-  scale, paper, hole positions (baseline, ordinate, table only), default hole tolerance, front face, turn, levelling,
-  datum (auto, corner or any hole). Add: notes, leaders, linear dimensions (ends snap to holes), angle dimensions,
+  scale, paper, which views, hole positions (baseline, ordinate, table only), hole count style (THRU X2 or 2X), default
+  hole tolerance, front face, turn, levelling, squaring to the bores (a CAD part modelled slightly off its axes), datum
+  (auto, corner or any hole). Add: notes, leaders, linear dimensions (ends snap to holes and to view corners),
+  angle dimensions,
   GD&T frames, datums, balloons, surface finish, centre lines, holes.
 - **Export.** PDF (vector, written by `toPDF` in `drawing.js`, every sheet, A4 / A3 / A2 / Letter / Tabloid / ANSI C),
   Print, DXF per sheet (layered R12), DXF profile (CAM / water-jet), SVG, PNG (300 dpi), STL of the part, and the

@@ -3,8 +3,8 @@
    findHoles(tris)        the round bores of a triangle mesh (9 numbers per triangle, any units): every patch of
                           triangles that bends smoothly round one axis, faces it from outside (a hole, not a boss)
                           and goes most of the way round; coaxial bores of one size (a clevis's two ears) are one
-                          hole, its centre between them. -> [{c, a, d, len, n}] (centre, unit axis, diameter, length,
-                          triangles), largest first.
+                          hole, its centre between them. -> [{c, a, d, len, n, parts}] (centre, unit axis, diameter,
+                          length, triangles, the centres of the bores it is made of), largest first.
    fitHoles(pickups, holes, w)
                           the rotation R (3x3 rows, may be a mirror) and offset t that put the holes on the pickups:
                           every way three (or two) pickups' spacing matches three (two) holes' is tried, the one that
@@ -82,7 +82,8 @@ export function findHoles(tris) {
   const holes = [];
   for (const h of out.sort((a, b) => b.d - a.d)) {
     const m = holes.find((g) => Math.abs(dot(g.a, h.a)) > 0.98 && Math.abs(g.d - h.d) < 0.06 * g.d + 1e-9 && len(cross(sub(h.c, g.c), g.a)) < 0.1 * g.d);
-    if (!m) { holes.push(h); continue; }
+    if (!m) { h.parts = [h.c.slice()]; holes.push(h); continue; }
+    m.parts.push(h.c.slice());
     const s = dot(sub(h.c, m.c), m.a), lo = Math.min(-m.len / 2, s - h.len / 2), hi = Math.max(m.len / 2, s + h.len / 2);
     m.c = add(m.c, mul(m.a, (lo + hi) / 2)); m.len = hi - lo; m.n += h.n;
   }
@@ -114,8 +115,35 @@ function cylinder(patch, N, A, C, V, T) {
   let inward = 0, tot = 0;
   for (const t of patch) { const x = dot(C[t], u) - cx, y = dot(C[t], v) - cy, rv = add(mul(u, x), mul(v, y)); tot += A[t]; if (dot(N[t], rv) < 0) inward += A[t]; }
   if (inward < 0.8 * tot) return null;
-  const lo = Math.min(...ax), hi = Math.max(...ax);
-  return { c: add(add(mul(u, cx), mul(v, cy)), mul(a, (lo + hi) / 2)), a, d: 2 * r, len: hi - lo, n: patch.length };
+  // the exact cylinder: a CAD tessellation's vertices lie on the true surface, so a least-squares fit of the axis
+  // (point and tilt) and radius to them recovers the model's bore (an upright's 1.5 degree bearing axis, a press-fit
+  // size), where the normals' axis is off by a degree or two on a coarse mesh
+  const f = refine(vs.map((p) => [dot(p, u), dot(p, v), dot(p, a)]), [cx, cy, 0, 0, r]);
+  let ax3 = a, O = add(mul(u, cx), mul(v, cy)), R = r;
+  if (f) { const l = Math.hypot(f[2], f[3], 1); ax3 = unit(add(add(mul(u, f[2] / l), mul(v, f[3] / l)), mul(a, 1 / l))); O = add(mul(u, f[0]), mul(v, f[1])); R = f[4]; }
+  const ts = vs.map((p) => dot(sub(p, O), ax3)), lo = Math.min(...ts), hi = Math.max(...ts);
+  return { c: add(O, mul(ax3, (lo + hi) / 2)), a: ax3, d: 2 * R, len: hi - lo, n: patch.length };
+}
+/* Gauss-Newton on [x0, y0, tx, ty, r]: the axis through (x0, y0, 0) along (tx, ty, 1), radius r, to points q (local
+   frame); the worst points (a fillet's, a chamfer's) are dropped and the fit repeated. null if it does not settle. */
+function refine(q, P0) {
+  const res = (P, p) => { const l = Math.hypot(P[2], P[3], 1), d = [P[2] / l, P[3] / l, 1 / l], w = [p[0] - P[0], p[1] - P[1], p[2]], t = w[0] * d[0] + w[1] * d[1] + w[2] * d[2]; return Math.hypot(w[0] - t * d[0], w[1] - t * d[1], w[2] - t * d[2]) - P[4]; };
+  let P = P0.slice(), pts = q;
+  for (let pass = 0; pass < 3; pass++) {
+    if (pts.length < 8) return null;
+    for (let it = 0; it < 15; it++) {
+      const A = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0, 0]);
+      for (const p of pts) { const r0 = res(P, p), J = P.map((_, k) => { const Q = P.slice(); Q[k] += 1e-6; return (res(Q, p) - r0) / 1e-6; }); for (let i = 0; i < 5; i++) { A[i][5] -= J[i] * r0; for (let j = 0; j < 5; j++) A[i][j] += J[i] * J[j]; } }
+      for (let c = 0; c < 5; c++) { let pv = c; for (let k = c + 1; k < 5; k++) if (Math.abs(A[k][c]) > Math.abs(A[pv][c])) pv = k; [A[c], A[pv]] = [A[pv], A[c]]; if (Math.abs(A[c][c]) < 1e-14) return null; for (let k = 0; k < 5; k++) if (k !== c) { const m = A[k][c] / A[c][c]; for (let j = c; j < 6; j++) A[k][j] -= m * A[c][j]; } }
+      const dx = A.map((row, i) => row[5] / row[i]); P = P.map((v, i) => v + dx[i]);
+      if (!P.every(Number.isFinite)) return null;
+      if (Math.max(...dx.map(Math.abs)) < 1e-9) break;
+    }
+    const rs = pts.map((p) => Math.abs(res(P, p))), med = [...rs].sort((x, y) => x - y)[rs.length >> 1], keep = pts.filter((_, i) => rs[i] <= 4 * med + 2e-4 * P0[4]);
+    if (keep.length === pts.length) break; pts = keep;
+  }
+  if (Math.hypot(P[2], P[3]) > 0.2 || Math.abs(P[4] - P0[4]) > 0.05 * P0[4]) return null;
+  return P;
 }
 
 function solve3(A, b) {

@@ -3,13 +3,21 @@
    UConn title block, general tolerance block). The Drawings page (drawings.html, assets/dw/) is the editor; this
    module makes the drawing.
 
-   Sheet 1  front, top and right views (third-angle, hidden lines removed), an isometric view (shaded), the holes
-            called out (⌀ or thread, tolerance, THRU / depth, 2X…), hole positions dimensioned from a datum hole,
-            overall sizes, the plate thickness with flatness / parallelism to datum A, the section line A-A.
-   Sheet 2  section A-A (hatched), the hole / pickup table and the notes.
+   Sheet 1  the front view and the views around it (third-angle, hidden lines removed; a CAD part: left, right and
+            bottom, a plate: top and right, or any set the user ticks), a shaded isometric, the holes called out
+            (⌀ or thread, tolerance, THRU / depth, count as "THRU X2" or "2X"), the holes the side views look into,
+            hole positions from a datum hole, overall sizes, the face depths, the plate thickness with flatness /
+            parallelism to datum A. A stepped bore gets one note: "BORE: SEE SECTION A-A".
+   Sheet 2  the front view with the section line, section A-A beside it (vertical cut) or below (horizontal),
+            hatched with what lies beyond the cut, and a stepped bore's diameters and shoulder widths.
+   Sheet 3  a line isometric with "CONCENTRIC HOLES" notes on holes that line up through separate walls (a clevis),
+            the hole / pickup table and the notes.
+   A CAD part whose bores are modelled a little off its axes (the CT-17 upright: 1.5°) is squared to them first
+   (orient.square), so the views look straight down the bores; bore sizes come from the mesh vertices, which lie on
+   the true surfaces.
 
    Every element has an id (data-id on its SVG group) and is drawn from its defaults merged with the edits:
-     edits = { info: {title block, units, tolerances, scale, paper…}, orient: {face, spin, align, datum},
+     edits = { info: {title block, units, tolerances, scale, paper, views, countStyle…}, orient: {face, spin, align, square, datum},
                holes: {id: {dx, dy, d, tolUp, tolLo, spec, depth, hidden} | {added: true, x, y, d, …}},
                items: {id: {dx, dy, hidden, text, tol, up, lo, prefix, suffix, dec, off, tx, size, rot, …}},
                annos: [{id, type: note|leader|dim|angle|gdt|datum|balloon|finish, sheet, …}] }
@@ -26,8 +34,8 @@
 
 const IN = 25.4;
 export const DRAWING_DEFAULTS = { part: "", number: "", parent: "", by: "", checked: "", material: "", finish: "", rev: "A", carRev: "CT-17", units: "in", dec: "auto",
-  tolUp: "+0.003", tolLo: "0.000", gdt: true, scale: "auto", paper: "A4", company: "UCONN FORMULA SAE", footer: true, holeDims: "auto" };
-export const HOLE_DIMS = { auto: "Automatic (baseline for a few holes, ordinate for many)", baseline: "Baseline dimensions from the datum", ordinate: "Ordinate (one row each way)", table: "Hole table only (sheet 2)" };
+  tolUp: "+0.003", tolLo: "0.000", gdt: true, scale: "auto", paper: "A4", company: "UCONN FORMULA SAE", footer: true, holeDims: "auto", views: "auto", countStyle: "suffix" };
+export const HOLE_DIMS = { auto: "Automatic (baseline for a few holes, ordinate for many)", baseline: "Baseline dimensions from the datum", ordinate: "Ordinate (one row each way)", table: "Hole table only (sheet 3)" };
 export const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], Letter: [279.4, 215.9], Tabloid: [431.8, 279.4], "ANSI C": [558.8, 431.8] };
 export const FACES = { auto: "Automatic (largest face, most holes)", "+z": "Looking down −Z (part +Z toward you)", "-z": "From the back (+Z away)", "+x": "Looking along −X", "-x": "Looking along +X", "+y": "Looking along −Y", "-y": "Looking along +Y" };
 export const GDT = { flatness: "Flatness", straightness: "Straightness", circularity: "Circularity", cylindricity: "Cylindricity", profileLine: "Profile of a line",
@@ -89,7 +97,8 @@ export function prepare(src, orient = {}) {
   for (let i = 0; i < nv; i++) { const p = [P0[3 * i], P0[3 * i + 1], P0[3 * i + 2]], q = fr ? loc(fr, p) : p; L[3 * i] = q[0]; L[3 * i + 1] = q[1]; L[3 * i + 2] = q[2]; }
   const zMid = src.plate ? (src.plate.lo + src.plate.hi) / 2 : 0;
   let holes = (src.holes || []).map((h, i) => ({ id: "h" + (i + 1), name: h.name, p: [h.q[0], h.q[1], zMid], a: [0, 0, 1], d: h.d }));
-  if (!holes.length && src.holes3) holes = src.holes3.map((h, i) => ({ id: "h" + (i + 1), name: "Hole " + (i + 1), p: h.c.slice(), a: h.a.slice(), d: h.d, len: h.len }));
+  if (!holes.length && src.holes3) holes = src.holes3.map((h, i) => ({ id: "h" + (i + 1), name: "Hole " + (i + 1), p: h.c.slice(), a: h.a.slice(), d: h.d, len: h.len, parts: (h.parts || [h.c]).map((q) => q.slice()) }));
+  const isCad = src.stats?.made === "cad";
   let bosses = (src.bosses || []).map((b) => ({ ...b, p: [b.q[0], b.q[1], zMid] }));
   let pickups = (src.pickups || []).map((p) => ({ ...p, p: [p.q[0], p.q[1], p.q[2] ?? 0] }));
   // which face is the front
@@ -110,16 +119,31 @@ export function prepare(src, orient = {}) {
   const RF = FACE_R[face];
   if (face !== "+z") {
     for (let i = 0; i < nv; i++) { const q = mv(RF, [L[3 * i], L[3 * i + 1], L[3 * i + 2]]); L[3 * i] = q[0]; L[3 * i + 1] = q[1]; L[3 * i + 2] = q[2]; }
-    holes = holes.map((h) => ({ ...h, p: mv(RF, h.p), a: mv(RF, h.a) })); bosses = bosses.map((b) => ({ ...b, p: mv(RF, b.p) })); pickups = pickups.map((p) => ({ ...p, p: mv(RF, p.p) }));
+    holes = holes.map((h) => ({ ...h, p: mv(RF, h.p), a: mv(RF, h.a), parts: h.parts && h.parts.map((q) => mv(RF, q)) })); bosses = bosses.map((b) => ({ ...b, p: mv(RF, b.p) })); pickups = pickups.map((p) => ({ ...p, p: mv(RF, p.p) }));
+  }
+  // square the views to the bores: a part modelled a little off the model axes (an upright's 1.5 degree bearing axis,
+  // all its bores with it) is turned so its bores look straight at the front view, as a machinist sets it up
+  let squared = 0;
+  if (isCad && orient.square !== false && holes.length) {
+    const w = [0, 0, 0]; for (const h of holes) if (Math.abs(h.a[2]) > 0.95) { const k = Math.sign(h.a[2]) * h.d * (h.len || 1); for (let c = 0; c < 3; c++) w[c] += k * h.a[c]; }
+    const l = Math.hypot(w[0], w[1], w[2]), ang = l ? Math.acos(Math.min(1, w[2] / l)) : 0;
+    if (ang > 1e-4 && ang < (10 * Math.PI) / 180) {
+      const k = [w[1] / l, -w[0] / l, 0], kl = Math.hypot(k[0], k[1]) || 1, kx = k[0] / kl, ky = k[1] / kl, sn = Math.sin(ang), cs = Math.cos(ang);
+      const RQ = [[cs + kx * kx * (1 - cs), kx * ky * (1 - cs), ky * sn], [kx * ky * (1 - cs), cs + ky * ky * (1 - cs), -kx * sn], [-ky * sn, kx * sn, cs]];
+      for (let i = 0; i < nv; i++) { const q = mv(RQ, [L[3 * i], L[3 * i + 1], L[3 * i + 2]]); L[3 * i] = q[0]; L[3 * i + 1] = q[1]; L[3 * i + 2] = q[2]; }
+      holes = holes.map((h) => ({ ...h, p: mv(RQ, h.p), a: mv(RQ, h.a), parts: h.parts && h.parts.map((q) => mv(RQ, q)) })); bosses = bosses.map((b) => ({ ...b, p: mv(RQ, b.p) })); pickups = pickups.map((p) => ({ ...p, p: mv(RQ, p.p) }));
+      squared = (ang * 180) / Math.PI;
+    }
   }
   const plate = !!src.plate && (face === "+z" || face === "-z");
   const side = holes.filter((h) => Math.abs(h.a[2]) <= 0.9);   // bores that do not face the front view
   holes = holes.filter((h) => Math.abs(h.a[2]) > 0.9);
   if (!plate) bosses = [];
-  // the turn in the front plane: the two holes (or pickups) farthest apart horizontal, then the user's spin
+  // the turn in the front plane, then the user's spin: a CAD part keeps its model axes (it was modelled square to
+  // them); a topology plate turns the line through its two holes (or pickups) farthest apart horizontal
   const ref = holes.length >= 2 ? holes.map((h) => h.p) : pickups.length >= 2 ? pickups.map((p) => p.p) : null;
   let th = 0, a = 0, b = 1;
-  if (ref && orient.align !== false) {
+  if (ref && (orient.align === true || (orient.align !== false && !isCad))) {
     let best = -1;
     for (let i = 0; i < ref.length; i++) for (let j = i + 1; j < ref.length; j++) { const d = Math.hypot(ref[j][0] - ref[i][0], ref[j][1] - ref[i][1]); if (d > best) { best = d; a = i; b = j; } }
     if (ref[b][0] < ref[a][0]) [a, b] = [b, a];
@@ -142,12 +166,29 @@ export function prepare(src, orient = {}) {
   for (let i = 0; i < 3 * nv; i++) L[i] -= off[i % 3];
   for (let k = 0; k < 3; k++) { lo[k] -= off[k]; hi[k] -= off[k]; }
   const tr2 = (q) => { const [x, y] = rot(q[0], q[1]); return [x - off[0], y - off[1]]; };
-  for (const h of holes) { h.at = tr2(h.p); h.depth3 = h.len; }
+  const tr3 = (q) => { const [x, y] = rot(q[0], q[1]); return [x - off[0], y - off[1], q[2] - off[2]]; };
+  for (const h of holes) { h.at = tr2(h.p); h.z = h.p[2] - off[2]; h.depth3 = h.len; h.parts3 = (h.parts || [h.p]).map(tr3); }
+  const side3 = side.map((h) => { const [ax, ay] = rot(h.a[0], h.a[1]); return { ...h, P: tr3(h.p), A: [ax, ay, h.a[2]], parts3: (h.parts || [h.p]).map(tr3) }; });
   holes.sort((x, y) => Math.hypot(...x.at) - Math.hypot(...y.at));   // the datum hole is A
   for (const bo of bosses) bo.at = tr2(bo.p);
   pickups = pickups.map((p) => ({ ...p, at: [...tr2(p.p), p.p[2] - off[2]] }));
-  // welded topology: faces, normals, edges
-  const I = src.index || Uint32Array.from({ length: nv }, (_, i) => i), nf = I.length / 3;
+  const I = src.index || Uint32Array.from({ length: nv }, (_, i) => i), T = weld(L, I);
+  // a bore is THRU when there is no material just past either end of it (a blind hole has its bottom there)
+  if (isCad) for (const h of [...holes.map((q) => ({ q, c: [q.at[0], q.at[1], q.z], a: [0, 0, 1] })), ...side3.map((q) => ({ q, c: q.P, a: q.A }))]) {
+    const e = (h.q.len || 0) / 2 + Math.max(0.6, 0.1 * h.q.d);
+    h.q.thru = !insideMesh(L, T.F, [h.c[0] + e * h.a[0], h.c[1] + e * h.a[1], h.c[2] + e * h.a[2]]) && !insideMesh(L, T.F, [h.c[0] - e * h.a[0], h.c[1] - e * h.a[1], h.c[2] - e * h.a[2]]);
+  }
+  // the part's front plane <-> the drawing (hole edits are kept in the part's plane, so turning the view or picking
+  // another datum keeps a moved or added hole where it was put on the part)
+  const toDraw = (u, v) => tr2([u, v]), fromDraw = (x, y) => { const X = x + off[0], Y = y + off[1]; return [c * X + s * Y, -s * X + c * Y]; };
+  const vecToDraw = (u, v) => rot(u, v), vecToPart = (x, y) => [c * x + s * y, -s * x + c * y];
+  return { L, ...T, lo, hi, holes, side: side3, bosses, pickups, plate, face, isCad, squared, toDraw, fromDraw, vecToDraw, vecToPart, stats: src.stats || {}, feature: plate ? 0.85 : isCad ? 0.75 : 0.45 };
+}
+
+/* Welded topology of a triangle mesh (L: xyz, I: corner indices): faces, unit normals, the welded vertex of each
+   corner and the edges [a, b, f1, f2 (-1: open)]. */
+function weld(L, I) {
+  const nv = L.length / 3, nf = I.length / 3;
   const key = new Map(), wid = new Uint32Array(nv); let nw = 0;
   for (let i = 0; i < nv; i++) { const k = `${Math.round(L[3 * i] * 1e3)},${Math.round(L[3 * i + 1] * 1e3)},${Math.round(L[3 * i + 2] * 1e3)}`; let w = key.get(k); if (w == null) { w = nw++; key.set(k, w); } wid[i] = w; }
   const F = new Uint32Array(3 * nf), N = new Float32Array(3 * nf);
@@ -165,11 +206,22 @@ export function prepare(src, orient = {}) {
   }
   const edges = [];   // [a, b, f1, f2 (-1: open)]
   for (const x of E.values()) edges.push([x[0], x[1], x[2], x.length > 3 ? x[3] : -1]);
-  // the part's front plane <-> the drawing (hole edits are kept in the part's plane, so turning the view or picking
-  // another datum keeps a moved or added hole where it was put on the part)
-  const toDraw = (u, v) => tr2([u, v]), fromDraw = (x, y) => { const X = x + off[0], Y = y + off[1]; return [c * X + s * Y, -s * X + c * Y]; };
-  const vecToDraw = (u, v) => rot(u, v), vecToPart = (x, y) => [c * x + s * y, -s * x + c * y];
-  return { L, F, N, wid, nw, edges, lo, hi, holes, side, bosses, pickups, plate, face, toDraw, fromDraw, vecToDraw, vecToPart, stats: src.stats || {}, feature: plate ? 0.85 : src.stats?.made === "cad" ? 0.75 : 0.45 };
+  return { F, N, wid, nw, edges };
+}
+/* Is point p inside the closed mesh? (a ray's crossings, odd = inside; the ray is tilted off the axes so it does not
+   run along a face) */
+function insideMesh(L, F, p) {
+  const d = [0.0123, 0.0217, 0.9997]; let n = 0;
+  for (let f = 0; f < F.length; f += 3) {
+    const a = 3 * F[f], b = 3 * F[f + 1], c = 3 * F[f + 2];
+    const e1 = [L[b] - L[a], L[b + 1] - L[a + 1], L[b + 2] - L[a + 2]], e2 = [L[c] - L[a], L[c + 1] - L[a + 1], L[c + 2] - L[a + 2]];
+    const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+    if (Math.abs(det) < 1e-12) continue;
+    const t0 = [p[0] - L[a], p[1] - L[a + 1], p[2] - L[a + 2]], u = (t0[0] * h[0] + t0[1] * h[1] + t0[2] * h[2]) / det; if (u < 0 || u > 1) continue;
+    const q = [t0[1] * e1[2] - t0[2] * e1[1], t0[2] * e1[0] - t0[0] * e1[2], t0[0] * e1[1] - t0[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (v < 0 || u + v > 1) continue;
+    if ((e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det > 0) n++;
+  }
+  return n % 2 === 1;
 }
 
 // ------------------------------------------------------------------ views (hidden lines removed by a depth buffer)
@@ -177,6 +229,8 @@ const VIEWS = {
   front: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
   top: [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
   right: [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
+  bottom: [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
+  left: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],
   iso: (() => { const d = [1, 1, 1].map((v) => v / Math.sqrt(3)), x = [1 / Math.SQRT2, 0, -1 / Math.SQRT2]; const y = [d[1] * x[2] - d[2] * x[1], d[2] * x[0] - d[0] * x[2], d[0] * x[1] - d[1] * x[0]]; return [x, y, d]; })(),
   sectionA: [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
 };
@@ -212,8 +266,8 @@ function raster(M, pr, res, R, shade) {
 }
 
 /* Visible feature, open and silhouette edges of a view, as polylines in view coordinates (mm). */
-function viewLines(M, name, res = 1400) {
-  const R = VIEWS[name], pr = project(M, R), zb = raster(M, pr, res, R, false), d = R[2];
+function viewLines(M, name, res = 1400, R = VIEWS[name]) {
+  const pr = project(M, R), zb = raster(M, pr, res, R, false), d = R[2];
   const { X, Y, Z } = pr, N = M.N, eps = M.plate && name !== "front" ? Math.max(2 * zb.ps, 0.5) : 2 * zb.ps, segs = [];
   const nd = (f) => N[3 * f] * d[0] + N[3 * f + 1] * d[1] + N[3 * f + 2] * d[2];
   const vis = (x, y, z) => {
@@ -292,17 +346,130 @@ function dropHoleOutlines(lines, holes) {
   return lines.filter((ln) => !holes.some((h) => { const r = h.d / 2, tol = Math.max(0.25, 0.12 * r); return ln.every(([x, y]) => Math.abs(Math.hypot(x - h.at[0], y - h.at[1]) - r) < tol); }));
 }
 
-/* Section: the part cut by the plane Y = y (drawing axes), as closed loops in (X, Z). */
-function sectionLoops(M, y) {
+/* Section: the part cut by the plane (drawing axis k: 0 = X, 1 = Y) = y, as closed loops in the coordinates of view R. */
+function sectionLoops(M, k, y, R) {
   const L = M.L, F = M.F, nf = F.length / 3, segs = [], pt = new Map();
-  const cut = (a, b) => { const wa = M.wid[a], wb = M.wid[b], k = wa < wb ? wa * M.nw + wb : wb * M.nw + wa; let p = pt.get(k); if (p) return p; const ya = L[3 * a + 1] - y, yb = L[3 * b + 1] - y, t = ya / (ya - yb); p = [L[3 * a] + t * (L[3 * b] - L[3 * a]), L[3 * a + 2] + t * (L[3 * b + 2] - L[3 * a + 2])]; pt.set(k, p); return p; };
+  const cut = (a, b) => { const wa = M.wid[a], wb = M.wid[b], kk = wa < wb ? wa * M.nw + wb : wb * M.nw + wa; let p = pt.get(kk); if (p) return p; const ya = L[3 * a + k] - y, yb = L[3 * b + k] - y, t = ya / (ya - yb);
+    const q = [0, 1, 2].map((c) => L[3 * a + c] + t * (L[3 * b + c] - L[3 * a + c])); p = [R[0][0] * q[0] + R[0][1] * q[1] + R[0][2] * q[2], R[1][0] * q[0] + R[1][1] * q[1] + R[1][2] * q[2]]; pt.set(kk, p); return p; };
   for (let f = 0; f < nf; f++) {
-    const v = [F[3 * f], F[3 * f + 1], F[3 * f + 2]], s = v.map((i) => L[3 * i + 1] > y);
+    const v = [F[3 * f], F[3 * f + 1], F[3 * f + 2]], s = v.map((i) => L[3 * i + k] > y);
     if (s[0] === s[1] && s[1] === s[2]) continue;
     const q = []; for (let e = 0; e < 3; e++) if (s[e] !== s[(e + 1) % 3]) q.push(cut(v[e], v[(e + 1) % 3]));
     if (q.length === 2) segs.push(q);
   }
   return chain(segs);
+}
+
+/* The part beyond a cut: triangles on the kept side of the plane (coordinate k = v; keep +1: above, -1: below),
+   the ones across it clipped, welded again. A section view draws what it sees of this behind the cut face. */
+function clipMesh(M, k, v, keep) {
+  const L = M.L, F = M.F, P = [], I = [], vid = new Map(), xid = new Map();
+  const side = (i) => keep * (L[3 * i + k] - v) >= 0;
+  const V = (i) => { let n = vid.get(i); if (n == null) { n = P.length / 3; P.push(L[3 * i], L[3 * i + 1], L[3 * i + 2]); vid.set(i, n); } return n; };
+  const X = (a, b) => { const key = a < b ? a + "_" + b : b + "_" + a; let n = xid.get(key); if (n != null) return n; const t = (v - L[3 * a + k]) / (L[3 * b + k] - L[3 * a + k]);
+    n = P.length / 3; for (let c = 0; c < 3; c++) P.push(L[3 * a + c] + t * (L[3 * b + c] - L[3 * a + c])); xid.set(key, n); return n; };
+  for (let f = 0; f < F.length; f += 3) {
+    const t = [F[f], F[f + 1], F[f + 2]], s = t.map(side);
+    if (s[0] && s[1] && s[2]) { I.push(V(t[0]), V(t[1]), V(t[2])); continue; }
+    if (!s[0] && !s[1] && !s[2]) continue;
+    const poly = []; for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3]; if (s[e]) poly.push(V(a)); if (s[e] !== s[(e + 1) % 3]) poly.push(X(a, b)); }
+    for (let j = 1; j + 1 < poly.length; j++) I.push(poly[0], poly[j], poly[j + 1]);
+  }
+  const L2 = Float64Array.from(P), I2 = Uint32Array.from(I);
+  return { ...M, L: L2, ...weld(L2, I2) };
+}
+/* Lines of a section view minus what is behind the cut face (inside its loops). */
+function dropInside(lines, loops) {
+  const E = loops.flatMap((l) => l.map((p, i) => [p, l[(i + 1) % l.length]]));
+  if (!E.length) return lines;
+  const inside = (x, y) => { let c = false; for (const [a, b] of E) if ((a[1] > y) !== (b[1] > y) && x < a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])) c = !c; return c; };
+  const near = (x, y, t) => E.some(([a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-12, u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)); return Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y) < t; });
+  const out = [];
+  for (const ln of lines) {
+    let cur = [];
+    const flush = () => { if (cur.length > 1) out.push(cur); cur = []; };
+    for (let i = 0; i + 1 < ln.length; i++) {
+      const [ax, ay] = ln[i], [bx, by] = ln[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.6));
+      for (let j = 0; j < n; j++) {
+        const p = [ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n], q = [ax + ((bx - ax) * (j + 1)) / n, ay + ((by - ay) * (j + 1)) / n], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+        if (inside(mx, my) && !near(mx, my, 0.15)) { flush(); continue; }
+        if (!cur.length) cur.push(p); cur.push(q);
+      }
+    }
+    flush();
+  }
+  return out;
+}
+/* A section view: the cut face's loops and the lines seen beyond it, in the coordinates of view R. */
+function sectionView(M, k, at, R, keep) {
+  const loops = sectionLoops(M, k, at, R);
+  const C = clipMesh(M, k, at, keep), v = C.F.length ? viewLines(C, "section", 1400, R) : { lines: [], box: [0, 0, 0, 0] };
+  const lines = dropInside(v.lines, loops);
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const l of [...loops, ...lines]) for (const [x, y] of l) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); }
+  return { loops, lines, box: b };
+}
+
+/* The depths (drawing Z, from the back face) of the part's faces square to the view: where a side view's dimensions
+   go. Faces of under 0.4 % of that area are left out; the back and front always count. */
+function zLevels(M) {
+  const L = M.L, F = M.F, N = M.N, acc = []; let tot = 0;
+  for (let f = 0; f < F.length / 3; f++) {
+    if (Math.abs(N[3 * f + 2]) < 0.995) continue;
+    const a = F[3 * f], b = F[3 * f + 1], c = F[3 * f + 2], z = (L[3 * a + 2] + L[3 * b + 2] + L[3 * c + 2]) / 3;
+    const ar = 0.5 * Math.abs((L[3 * b] - L[3 * a]) * (L[3 * c + 1] - L[3 * a + 1]) - (L[3 * c] - L[3 * a]) * (L[3 * b + 1] - L[3 * a + 1]));
+    acc.push([z, ar]); tot += ar;
+  }
+  acc.sort((p, q) => p[0] - q[0]);
+  const cl = []; for (const [z, ar] of acc) { const o = cl[cl.length - 1]; if (o && z - o.z1 < 0.02) { o.a += ar; o.z1 = z; o.zs += z * ar; } else cl.push({ z1: z, a: ar, zs: z * ar, z0: z }); }
+  let lv = cl.filter((o) => o.a >= 0.004 * tot).map((o) => ({ z: o.a > 0 ? o.zs / o.a : o.z0, a: o.a }));
+  if (lv.length > 10) lv = lv.sort((p, q) => q.a - p.a).slice(0, 10);
+  for (const z of [M.lo[2], M.hi[2]]) if (!lv.some((o) => Math.abs(o.z - z) < 0.05)) lv.push({ z, a: 0 });
+  return lv.map((o) => (Math.abs(o.z) < 1e-6 ? 0 : o.z)).sort((p, q) => p - q);
+}
+/* Coaxial front holes of different sizes (a stepped bore: a bearing seat and its shoulders): dimensioned in the
+   section, not called out one by one. */
+function steppedBores(H0) {
+  const out = [];
+  for (const h of [...H0].sort((a, b) => b.d - a.d)) {
+    const g = out.find((b) => Math.hypot(b.at[0] - h.at[0], b.at[1] - h.at[1]) < Math.max(0.3, 0.01 * b.dmax));
+    if (g) g.members.push(h); else out.push({ at: h.at, dmax: h.d, members: [h] });
+  }
+  return out.filter((b) => new Set(b.members.map((q) => q.d.toFixed(2))).size >= 2);
+}
+/* A bore's diameters and shoulders in a section through its axis. ri: the view coordinate across the axis (1: the
+   axis runs along the view's x), rc: the axis there; zOf: view coordinate along the axis -> drawing Z. Diameters
+   come from pairs of cut edges either side of the axis, then from the mesh's own vertices (which are on the true
+   surface, where a cut between them is a chord), or a found hole's size. -> {ds: [{D, a0, a1, ru, rl}], steps: [a]} */
+function boreDims(loops, ri, rc, zOf, M, Xc, Yc, known) {
+  const ai = 1 - ri, ax = [], rd = [];
+  for (const l of loops) for (let i = 0; i < l.length; i++) {
+    const p = l[i], q = l[(i + 1) % l.length], dr = q[ri] - p[ri], da = q[ai] - p[ai], len = Math.hypot(dr, da);
+    if (len < 0.4) continue;
+    if (Math.abs(dr) < 0.02 * len + 0.004) ax.push({ r: (p[ri] + q[ri]) / 2 - rc, a0: Math.min(p[ai], q[ai]), a1: Math.max(p[ai], q[ai]) });
+    else if (Math.abs(da) < 0.02 * len + 0.004) rd.push({ a: (p[ai] + q[ai]) / 2, r0: Math.min(p[ri], q[ri]) - rc, r1: Math.max(p[ri], q[ri]) - rc });
+  }
+  const ds = [];
+  for (const u of ax) { if (u.r < 0.5) continue;
+    for (const w of ax) { if (w.r > -0.5 || Math.abs(u.r + w.r) > 0.08 + 0.006 * u.r) continue; const a0 = Math.max(u.a0, w.a0), a1 = Math.min(u.a1, w.a1); if (a1 - a0 < 0.3) continue;
+      const D = u.r - w.r; if (!ds.some((d) => Math.abs(d.D - D) < 0.04)) ds.push({ D, a0, a1, ru: u.r, rl: w.r }); } }
+  for (const d of ds) {
+    // a cut between the vertices is a chord, inside the true surface: the surface is the nearest ring of vertices at
+    // or just outside the cut's radius
+    const r0 = Math.min(d.ru, -d.rl), za = [zOf(d.a0), zOf(d.a1)].sort((p, q) => p - q), cand = [];
+    for (let i = 0; i < M.L.length / 3; i++) { const z = M.L[3 * i + 2]; if (z < za[0] - 0.02 || z > za[1] + 0.02) continue; const rr = Math.hypot(M.L[3 * i] - Xc, M.L[3 * i + 1] - Yc); if (rr > r0 - 0.02 && rr < r0 + Math.min(0.6, 0.02 + 0.08 * r0)) cand.push(rr); }
+    cand.sort((p, q) => p - q);
+    const cl = []; for (const rr of cand) { const c = cl[cl.length - 1]; if (c && rr - c[c.length - 1] < 0.004) c.push(rr); else cl.push([rr]); }
+    const ring = cl.find((c) => c.length >= 3);
+    if (ring) d.D = 2 * ring[ring.length >> 1];
+    const k = known.find((h) => Math.abs(h.d - d.D) < 0.01); if (k) d.D = k.d;
+  }
+  for (let i = ds.length - 1; i > 0; i--) if (ds.slice(0, i).some((q) => Math.abs(q.D - ds[i].D) < 0.005)) ds.splice(i, 1);
+  ds.sort((p, q) => p.D - q.D);
+  const Dmax = ds.length ? ds[ds.length - 1].D : 0, steps = [];
+  for (const w of rd) { if (Math.min(Math.abs(w.r0), Math.abs(w.r1)) > Dmax / 2 + 0.5 && !(w.r0 < 0 && w.r1 > 0)) continue; if (!steps.some((a) => Math.abs(a - w.a) < 0.03)) steps.push(w.a); }
+  steps.sort((p, q) => p - q);
+  return { ds: ds.slice(0, 8), steps: steps.length > 8 ? [steps[0], ...steps.slice(1, -1).slice(0, 6), steps[steps.length - 1]] : steps };
 }
 
 // ------------------------------------------------------------------ one sheet, drawn three ways
@@ -453,7 +620,7 @@ const LW = (e, size = 3) => { const t = `${e.prefix ? e.prefix + " " : ""}${e.te
 function dimProps(S, id, label0, mm, f, extra = {}) {
   const auto = f(mm), e = S.begin(id, extra.kind || "dim", label0, { text: auto, value: auto, tol: "none", up: "", lo: "", prefix: "", suffix: "", ...extra.base }, false);
   if (e.dec != null && e.dec !== "" && (S.ed.items?.[id]?.text ?? "") === "") e.text = (mm / (extra.U || 1)).toFixed(+e.dec);
-  e.nts = (S.ed.items?.[id]?.text ?? "") !== "" && S.ed.items[id].text !== auto;
+  const ov = S.ed.items?.[id] || {}; e.nts = ov.nts === false || ov.nts === "false" ? false : (ov.text ?? "") !== "" && ov.text !== auto;
   return e;
 }
 function dimH(S, id, name, xa, ya, xb, yb, yd, mm, f, extra = {}) {
@@ -610,7 +777,7 @@ function tolBlock(S, x, y, units) {
 }
 
 // ------------------------------------------------------------------ the drawing
-const SC = [[10, "10 : 1"], [5, "5 : 1"], [4, "4 : 1"], [3, "3 : 1"], [2, "2 : 1"], [1.5, "3 : 2"], [1, "1 : 1"], [0.75, "3 : 4"], [2 / 3, "2 : 3"], [0.5, "1 : 2"], [0.4, "1 : 2.5"], [0.25, "1 : 4"], [0.2, "1 : 5"], [0.1, "1 : 10"], [0.05, "1 : 20"]];
+const SC = [[10, "10 : 1"], [5, "5 : 1"], [4, "4 : 1"], [3, "3 : 1"], [2, "2 : 1"], [1.5, "3 : 2"], [1, "1 : 1"], [0.75, "3 : 4"], [2 / 3, "2 : 3"], [0.5, "1 : 2"], [0.4, "1 : 2.5"], [1 / 3, "1 : 3"], [0.25, "1 : 4"], [0.2, "1 : 5"], [0.1, "1 : 10"], [0.05, "1 : 20"]];
 export const SCALES = SC.map(([s, t]) => [String(+s.toFixed(4)), t]);
 export const ANNOS = { note: "Note (text)", leader: "Leader note", dim: "Linear dimension", angle: "Angle dimension", gdt: "Feature control frame (GD&T)", datum: "Datum", balloon: "Balloon", finish: "Surface finish", centerline: "Centre line" };
 
@@ -625,98 +792,155 @@ export function editedHoles(M, ed = {}, info = DRAWING_DEFAULTS) {
   void U; return out.sort((a, b) => Math.hypot(...a.at) - Math.hypot(...b.at));
 }
 
-/* Both sheets. M: prepare(); info: title block etc.; opt: {edits, logo, shade}. */
+/* The views shown around the front (third-angle): info.views "auto" (a CAD part: left, right and bottom, as the
+   team's sheets; a plate: top and right) or a list "top,bottom,left,right". */
+export const VIEW_SETS = { top: "Top", bottom: "Bottom", left: "Left", right: "Right" };
+export const COUNT_STYLES = { suffix: "After: ⌀.250 THRU X2 (team sheets)", prefix: "Before: 2X ⌀.250 THRU (ASME)" };
+export function viewSet(M, info) {
+  const v = String(info.views || "auto");
+  if (v === "auto") return M.plate || !M.isCad ? ["top", "right"] : ["left", "right", "bottom"];
+  return v.split(/[\s,]+/).filter((x) => VIEW_SETS[x]);
+}
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const hname = (h) => (/^hole/i.test(h.name) ? h.name : "Hole " + h.name);
+/* Place a group of rectangles (sheet mm, [x0, y0, x1, y1] at origin 0, 0) inside the frame, clear of the reserved
+   areas: centred in the free part of the sheet if it fits there. -> [dx, dy] or null. */
+function placeRects(rects, reserved, wide = [14, 283], tall = [14, 196]) {
+  const b = [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])), Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
+  const bw = b[2] - b[0], bh = b[3] - b[1];
+  const ok = (dx, dy) => rects.every((r) => r[0] + dx >= 13 && r[1] + dy >= 13 && r[2] + dx <= 284 && r[3] + dy <= 197 && reserved.every((q) => r[2] + dx <= q[0] || r[0] + dx >= q[2] || r[3] + dy <= q[1] || r[1] + dy >= q[3]));
+  const xs = [wide[0] + (wide[1] - wide[0] - bw) / 2, 14 + (269 - bw) / 2, 15, 282 - bw].map((x) => x - b[0]);
+  const ys = [tall[0] + (tall[1] - tall[0] - bh) / 2, 14 + (182 - bh) / 2, 15, 14 + (132 - bh) / 2].map((y) => y - b[1]);
+  for (const dy of ys) for (const dx of xs) if (ok(dx, dy)) return [dx, dy];
+  return null;
+}
+
+/* The sheets. M: prepare(); info: title block etc.; opt: {edits, logo, shade}.
+   Sheet 1  the front view and the views around it, the shaded isometric view: hole callouts and positions, overall
+            sizes, the depth of every face (in a side view), the holes the side views look into.
+   Sheet 2  the front view with the section line, section A-A beside it: hatched, what is seen beyond the cut, the
+            bore's diameters and shoulders.
+   Sheet 3  the isometric view in lines with its notes (concentric holes), the hole table and the notes. */
 export function sheets(M, info0, opt = {}) {
   const ed = opt.edits || {}, info = Object.assign({}, DRAWING_DEFAULTS, info0);
   if (!info.date) info.date = new Date().toLocaleDateString("en-US", { month: "numeric", day: "numeric", year: "2-digit" });
   const U = info.units === "mm" ? 1 : IN, dec = info.dec !== "auto" && info.dec !== "" && info.dec != null ? +info.dec : info.units === "mm" ? 2 : 3;
   const f = (mm) => (mm / U).toFixed(dec);
   const fd = (mm) => { const v = mm / U; if (info.units === "mm" || info.dec !== "auto") return v.toFixed(info.units === "mm" && info.dec === "auto" ? 2 : dec); const a = v.toFixed(3), b = v.toFixed(4); return Math.abs(+a - v) > 5e-5 ? b : a; };
+  const f0 = (mm) => (Math.abs(mm) < 1e-6 ? "0" : f(mm));
   const DX = { U };
   const reg = [], it = ed.items || {}, vo = (id) => it[id] || {};
-  // the views depend only on the part and its orientation: worked out once per prepare()
   const VL = (M._vl = M._vl || {}), vl = (nm, res) => VL[nm] || (VL[nm] = viewLines(M, nm, res));
-  const front = { ...vl("front") }, top = vl("top"), right = vl("right"), iso = vl("iso", 900);
+  const views = viewSet(M, info), has = (v) => views.includes(v);
+  const front = { ...vl("front") }, PV = Object.fromEntries(views.map((nm) => [nm, vl(nm)])), iso = vl("iso", 900);
   front.lines = dropHoleOutlines(front.lines, M.holes);
   const H0 = editedHoles(M, ed, info);
   const W = M.hi[0] - M.lo[0], H = M.hi[1] - M.lo[1], D = M.hi[2] - M.lo[2];
-  const datumH = H0.find((h) => Math.hypot(...h.at) < 0.5) || null;
+  const bores = steppedBores(H0), inBore = new Set(bores.flatMap((b) => b.members.map((h) => h.id)));
   const xs = [], ys = [];
   for (const h of H0) { if (Math.abs(h.at[0]) > 0.5 && !xs.some((q) => Math.abs(q.x - h.at[0]) < 0.01)) xs.push({ x: h.at[0], h }); if (Math.abs(h.at[1]) > 0.5 && !ys.some((q) => Math.abs(q.y - h.at[1]) < 0.01)) ys.push({ y: h.at[1], h }); }
   const hd = info.holeDims && HOLE_DIMS[info.holeDims] ? info.holeDims : "auto";
   const mode = !H0.length ? "table" : hd === "auto" ? (xs.length + ys.length > 7 ? "ordinate" : "baseline") : hd;
-  const dimHoles = mode === "baseline";   // from the datum hole, or the lower-left corner when there is none
+  const dimHoles = mode === "baseline";
   const nxs = dimHoles ? xs.length : mode === "ordinate" ? 2.6 : 0, nys = dimHoles ? ys.length : mode === "ordinate" ? 2.4 : 0;
-  const below = 9 + 7 * (nxs + 1), left = 10 + 7 * (nys + 1), gap = 16;
-  const fits = (s) => left + W * s + gap + D * s + 30 <= 200 && 12 + D * s + gap + H * s + below <= 152;
-  const sc = info.scale !== "auto" ? SC.find(([s]) => Math.abs(s - +info.scale) < 1e-6) || [+info.scale || 1, `1 : ${(1 / (+info.scale || 1)).toFixed(2).replace(/\.?0+$/, "")}`] : SC.find(([s]) => fits(s)) || SC[SC.length - 1];
-  const s = sc[0];
-  const spare = Math.max(0, 200 - (left + W * s + gap + D * s + 30)) / 2, sparev = Math.max(0, 152 - (12 + D * s + gap + H * s + below)) / 2;
-  const FX = 14 + left + spare + (+vo("view:front").dx || 0), FY = 14 + D * s + gap + sparev + (+vo("view:front").dy || 0);
+  const count = (n) => (n > 1 ? (info.countStyle === "prefix" ? [n + "X", ""] : ["", "X" + n]) : ["", ""]);
+  const holeEnd = (h) => (h.depth ? (/^[\d.]/.test(String(h.depth).trim()) ? `${h.depth} DEEP` : String(h.depth)) : h.thru === false ? `${f(h.len || 0)} DEEP` : "THRU");
+  const hidH = (id) => !!(ed.holes || {})[id]?.hidden;
+  // the side views' holes (bores looking along a side view) and the face depths (in one side view)
+  const sideIn = {}; for (const nm of views) sideIn[nm] = (M.side || []).filter((h) => Math.abs(dot3(VIEWS[nm][2], h.A)) > 0.9 && !hidH(h.id));
+  const lvView = M.plate ? null : ["right", "left", "top", "bottom"].find((v) => has(v)) || null;
+  const levels = lvView ? M._lv || (M._lv = zLevels(M)) : [];
+  const sb = (nm) => { const n = new Set((sideIn[nm] || []).map((h) => Math.round(h.P[0]) + "," + Math.round(h.P[1]))).size; return n ? 9 + 7 * n : 0; };
+  const lvBand = (nm) => (lvView === nm && levels.length > 1 ? (nm === "right" || nm === "left" ? 22 : 0) : 0);
+
+  // ---------- sheet 1 layout: the largest scale at which the views and their dimensions fit
+  const dimsL = 10 + 7 * (nys + 1), dimsB = 9 + 7 * (nxs + 1), gapV = 12, gapR = 16;
+  const lay1 = (s) => {
+    const o = {}, rects = [];
+    let x = 0; if (has("left")) { o.left = [x + sb("left") + (lvView === "left" ? 0 : 0), 0]; x = o.left[0] + D * s + gapV; }
+    o.front = [x + dimsL, 0];
+    let y = 0; if (has("top")) { o.top = [o.front[0], 0]; y = D * s + gapV + sb("top"); }
+    o.front[1] = y;
+    if (has("left")) o.left[1] = y;
+    if (has("right")) o.right = [o.front[0] + W * s + gapR + sb("right"), y];
+    if (has("bottom")) o.bottom = [o.front[0], y + H * s + dimsB + 6];
+    rects.push([o.front[0] - dimsL, y, o.front[0] + W * s, y + H * s + dimsB]);
+    if (o.left) rects.push([o.left[0] - sb("left"), y, o.left[0] + D * s, y + H * s + lvBand("left")]);
+    if (o.right) rects.push([o.right[0] - sb("right"), y - (lvView === "right" ? 4 : 0), o.right[0] + D * s, y + H * s + lvBand("right") + sb("right")]);
+    if (o.top) rects.push([o.top[0] - sb("top"), 0, o.top[0] + W * s, D * s + sb("top")]);
+    if (o.bottom) rects.push([o.bottom[0] - sb("bottom"), o.bottom[1], o.bottom[0] + W * s, o.bottom[1] + D * s + sb("bottom") + 4]);
+    return { o, rects };
+  };
+  const RES1 = [[145, 146, 287, 200], [14, 158, 56, 198], [201, 12, 285, 98]];
+  let sc = null, L1 = null, sh = null;
+  if (info.scale !== "auto") { sc = SC.find(([q]) => Math.abs(q - +info.scale) < 1e-6) || [+info.scale || 1, `1 : ${(1 / (+info.scale || 1)).toFixed(2).replace(/\.?0+$/, "")}`]; L1 = lay1(sc[0]); sh = placeRects(L1.rects, RES1, [14, 201]) || placeRects(L1.rects, [], [14, 201]) || [16, 16]; }
+  else for (const q of SC) { const l = lay1(q[0]), p = placeRects(l.rects, RES1, [14, 201]); if (p) { sc = q; L1 = l; sh = p; break; } }
+  if (!sc) { sc = SC[SC.length - 1]; L1 = lay1(sc[0]); sh = [16, 16]; }
+  const s = sc[0], fo = vo("view:front");
+  const at1 = (nm) => [L1.o[nm][0] + sh[0] + (+fo.dx || 0) + (nm === "front" ? 0 : +vo("view:" + nm).dx || 0), L1.o[nm][1] + sh[1] + (+fo.dy || 0) + (nm === "front" ? 0 : +vo("view:" + nm).dy || 0)];
   const map = (v, ox, oy, k = s) => (p) => [ox + (p[0] - v.box[0]) * k, oy + (v.box[3] - p[1]) * k];
-  const fm = map(front, FX, FY);
-  const tm = map(top, FX + (+vo("view:top").dx || 0), FY - gap - (top.box[3] - top.box[1]) * s + (+vo("view:top").dy || 0));
-  const rm = map(right, FX + W * s + gap + (+vo("view:right").dx || 0), FY + (+vo("view:right").dy || 0));
-  const toF = (x, y) => fm([x, y]);
+  const [FX, FY] = at1("front"), fm = map(front, FX, FY), toF = (x, y) => fm([x, y]);
+  const maps = { front: fm }, rectOf = {};
+  for (const nm of views) { const [ox, oy] = at1(nm), v = PV[nm]; maps[nm] = map(v, ox, oy); rectOf[nm] = [ox, oy, ox + (v.box[2] - v.box[0]) * s, oy + (v.box[3] - v.box[1]) * s]; }
+  const pv = (nm, p) => maps[nm]([dot3(VIEWS[nm][0], p), dot3(VIEWS[nm][1], p)]);
   const defs = `<filter id="ink"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter><pattern id="hatch" width="1.6" height="1.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="1.6" stroke="#333" stroke-width="0.16"/></pattern>`;
-  const n = 2, out = [], dxfs = [], pages = [], geo = { s, toF, fm, holes: H0, sheetOf: {} };
+  const n = 3, out = [], dxfs = [], pages = [], snaps = [], geo = { s, toF, fm, holes: H0, scaleOf: { 1: s } };
+  const NAMES = { front: "Front view", top: "Top view", bottom: "Bottom view", left: "Left view", right: "Right view" };
 
   // ---------- sheet 1
-  const S = new Sheet(1, ed, reg);
-  for (const [nm, v, m] of [["front", front, fm], ["top", top, tm], ["right", right, rm]]) {
-    S.begin("view:" + nm, "view", { front: "Front view", top: "Top view", right: "Right view" }[nm], {}, false);
-    for (const ln of v.lines) S.poly(ln.map(m), 0.35);
+  const S = new Sheet(1, ed, reg), snap1 = [];
+  for (const [nm, v, m] of [["front", front, fm], ...views.map((nm) => [nm, PV[nm], maps[nm]])]) {
+    S.begin("view:" + nm, "view", NAMES[nm], {}, false);
+    for (const ln of v.lines) { const pts = ln.map(m); S.poly(pts, 0.35); if (!S.mute) snap1.push(...pts.map((p) => S.T(p[0], p[1]))); }
     S.end();
   }
-  // holes: true circles with centre marks
   for (const h of H0) {
-    S.begin("hole:" + h.id, "hole", /^hole/i.test(h.name) ? h.name : `Hole ${h.name}`, {}, false);
+    S.begin("hole:" + h.id, "hole", hname(h), {}, false);
     const [cx, cy] = toF(h.at[0], h.at[1]), r = (h.d / 2) * s; S.circle(cx, cy, r, 0.35); const c = Math.min(1.4, r * 0.5);
     S.line(cx - c, cy, cx + c, cy, 0.13, "#333"); S.line(cx, cy - c, cx, cy + c, 0.13, "#333"); S.line(cx + r + 1.2, cy, cx + r + 3.5, cy, 0.13, "#333", "1.6 0.6 0.3 0.6");
-    S.end();
+    snap1.push([cx, cy]); S.end();
   }
   const [fx0, fy1] = toF(M.lo[0], M.lo[1]), [fx1, fy0] = toF(M.hi[0], M.hi[1]);
-  const secAt = vo("secline").at != null && vo("secline").at !== "" ? +vo("secline").at : datumH ? 0 : (M.lo[1] + M.hi[1]) / 2;   // mm from the datum, along Y
-  const secShown = H0.length >= 2 || vo("secline").at != null;
   if (dimHoles) {
     const [ox, oy] = toF(0, 0);
-    xs.sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).forEach(({ x, h }, i) => { const [hx, hy] = toF(x, h.at[1]); dimH(S, "dimx:" + h.id, `${/^hole/i.test(h.name) ? h.name : "Hole " + h.name}: X from datum`, ox, oy, hx, hy, fy1 + 9 + 7 * i, Math.abs(x), f, { base: { drives: "x", hole: h.id }, ...DX }); });
-    ys.sort((a, b) => Math.abs(a.y) - Math.abs(b.y)).forEach(({ y, h }, i) => { const [hx, hy] = toF(h.at[0], y); dimV(S, "dimy:" + h.id, `${/^hole/i.test(h.name) ? h.name : "Hole " + h.name}: Y from datum`, ox, oy, hx, hy, fx0 - 9 - 7 * i, Math.abs(y), f, { base: { drives: "y", hole: h.id }, ...DX }); });
+    xs.sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).forEach(({ x, h }, i) => { const [hx, hy] = toF(x, h.at[1]); dimH(S, "dimx:" + h.id, `${hname(h)}: X from datum`, ox, oy, hx, hy, fy1 + 9 + 7 * i, Math.abs(x), f, { base: { drives: "x", hole: h.id }, ...DX }); });
+    ys.sort((a, b) => Math.abs(a.y) - Math.abs(b.y)).forEach(({ y, h }, i) => { const [hx, hy] = toF(h.at[0], y); dimV(S, "dimy:" + h.id, `${hname(h)}: Y from datum`, ox, oy, hx, hy, fx0 - 9 - 7 * i, Math.abs(y), f, { base: { drives: "y", hole: h.id }, ...DX }); });
   }
   if (mode === "ordinate") {
     const [ox, oy] = toF(0, 0), lx = [{ id: "ordx:0", name: "Ordinate X: datum (0)", at: ox, from: oy, mm: 0 }], ly = [{ id: "ordy:0", name: "Ordinate Y: datum (0)", at: oy, from: ox, mm: 0 }];
-    for (const { x, h } of xs) { const [hx, hy] = toF(x, h.at[1]); lx.push({ id: "ordx:" + h.id, name: `${/^hole/i.test(h.name) ? h.name : "Hole " + h.name}: X ordinate`, at: hx, from: hy, mm: x, base: { drives: "x", hole: h.id } }); }
-    for (const { y, h } of ys) { const [hx, hy] = toF(h.at[0], y); ly.push({ id: "ordy:" + h.id, name: `${/^hole/i.test(h.name) ? h.name : "Hole " + h.name}: Y ordinate`, at: hy, from: hx, mm: y, base: { drives: "y", hole: h.id } }); }
-    ordinates(S, lx, fy1 + 6, "x", (mm) => (Math.abs(mm) < 1e-6 ? "0" : f(mm)), DX);
-    ordinates(S, ly, fx0 - 6, "y", (mm) => (Math.abs(mm) < 1e-6 ? "0" : f(mm)), DX);
+    for (const { x, h } of xs) { const [hx, hy] = toF(x, h.at[1]); lx.push({ id: "ordx:" + h.id, name: `${hname(h)}: X ordinate`, at: hx, from: hy, mm: x, base: { drives: "x", hole: h.id } }); }
+    for (const { y, h } of ys) { const [hx, hy] = toF(h.at[0], y); ly.push({ id: "ordy:" + h.id, name: `${hname(h)}: Y ordinate`, at: hy, from: hx, mm: y, base: { drives: "y", hole: h.id } }); }
+    ordinates(S, lx, fy1 + 6, "x", f0, DX);
+    ordinates(S, ly, fx0 - 6, "y", f0, DX);
   }
-  if (secShown) {
-    const e = S.begin("secline", "secline", "Section line A-A", { at: secAt, letter: "A" }, false), yy = toF(0, secAt)[1], ext = 6;
-    S.line(fx0 - ext, yy, fx1 + ext, yy, 0.25, "#333", "4 1 0.6 1");
-    for (const x of [fx0 - ext, fx1 + ext]) { S.line(x, yy, x, yy + 7, 0.35, "#111"); S.arrow(x, yy - 0.2, 0, -1, "#111"); S.line(x, yy, x, yy - 0.2, 0.35, "#111"); S.text(x, yy + 11, e.letter || "A", 4, { anchor: "middle", c: "#111" }); }
-    S.end();
-  }
-  // overall sizes
   dimH(S, "dim:width", "Overall width", fx0, fy1, fx1, fy1, fy1 + 9 + 7 * nxs, W, f, DX);
   dimV(S, "dim:height", "Overall height", fx0, fy0, fx0, fy1, fx0 - 9 - 7 * nys, H, f, DX);
-  // hole callouts, by size, thread, depth and tolerance
-  const rvx = FX + W * s + gap;   // the right view's left edge
-  const groups = new Map(); for (const h of H0) { const k = [fd(h.d), h.spec, h.depth, h.tolUp, h.tolLo].join("|"); (groups.get(k) || groups.set(k, []).get(k)).push(h); }
+  // hole callouts, by size, thread, depth and tolerance (a stepped bore: one note, its sizes are in the section)
+  const rvx = rectOf.right ? rectOf.right[0] - sb("right") : 283;
+  const groups = new Map(); for (const h of H0) { if (inBore.has(h.id)) continue; const k = [fd(h.d), h.spec, holeEnd(h), h.tolUp, h.tolLo].join("|"); (groups.get(k) || groups.set(k, []).get(k)).push(h); }
   const cxm = (fx0 + fx1) / 2, cym = (fy0 + fy1) / 2;
   let gi = 0;
-  for (const [, hs] of groups) {
+  const callout = (id, kind, name, base, hs, draw) => {
     const h = hs.reduce((a, b) => (b.at[1] > a.at[1] ? b : a)), [cx, cy] = toF(h.at[0], h.at[1]), r = (h.d / 2) * s;
-    const id = "call:" + hs.map((q) => q.id).sort().join("+");
-    const e = S.begin(id, "callout", `Hole callout ${hs.length > 1 ? hs.length + "X " : ""}${h.spec || "⌀" + fd(h.d)}`, { text: h.spec || `⌀${fd(h.d)}`, prefix: hs.length > 1 ? hs.length + "X" : "", tol: h.spec ? "none" : "dev", up: h.tolUp, lo: h.tolLo,
-      suffix: h.depth ? `${h.depth} DEEP` : M.plate ? "THRU" : "", holes: hs.map((q) => q.id) }, false);
+    const e = S.begin(id, kind, name, base, false);
     const dx = cx - cxm || 1, dy = cy - cym - 1, l = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
     const px = cx + r * Math.cos(ang), py = cy + r * Math.sin(ang);
     let tx = px + (dx / l) * 9 + (dx > 0 ? 4 : -4), ty = Math.max(16, py + (dy / l) * 9 - 2 - 4 * gi);
     const wt = LW(e) + 4;
     if (tx >= px && tx + 3 + wt > rvx - 2) { tx = Math.min(px - 4, rvx - 6 - wt); ty = Math.max(16, py - 10 - 7 * gi); }
     tx += +e.dx || 0; ty += +e.dy || 0;
-    leader(S, px, py, tx, ty, (x, y, a) => label(S, x, y, e, a));
+    leader(S, px, py, tx, ty, (x, y, a) => draw(e, x, y, a));
+    for (const q of hs) { if (q === h) continue; const [qx, qy] = toF(q.at[0], q.at[1]), rr = (q.d / 2) * s, qa = Math.atan2(ty - qy, tx - qx), ex = qx + rr * Math.cos(qa), ey = qy + rr * Math.sin(qa); if (Math.hypot(tx - ex, ty - ey) < 60) { S.line(ex, ey, tx, ty, 0.13, DIMC); S.arrow(ex, ey, ex - tx, ey - ty, DIMC); } }
     S.end(); gi++;
+  };
+  for (const [, hs] of groups) {
+    const h = hs[0], [pre, tail] = count(hs.length);
+    callout("call:" + hs.map((q) => q.id).sort().join("+"), "callout", `Hole callout ${hs.length > 1 ? hs.length + "X " : ""}${h.spec || "⌀" + fd(h.d)}`,
+      { text: h.spec || `⌀${fd(h.d)}`, prefix: pre, tol: h.spec ? "none" : "dev", up: h.tolUp, lo: h.tolLo, suffix: [holeEnd(h), tail].filter(Boolean).join(" "), holes: hs.map((q) => q.id) }, hs, (e, x, y, a) => label(S, x, y, e, a));
+  }
+  for (const b of bores) {
+    const lt = vo("secline").letter || "A";
+    callout("bore:" + b.members[0].id, "leader", "Stepped bore note", { text: `BORE: SEE SECTION ${lt}-${lt}`, tol: "none", prefix: "", suffix: "" }, [b.members[0]], (e, x, y, a) => label(S, x, y, e, a, 0, 3, "#333"));
   }
   // boss radii, one per size
   const radii = new Map(); for (const b of M.bosses) { const k = (b.r / U).toFixed(info.units === "mm" ? 1 : 2); if (!radii.has(k)) radii.set(k, []); radii.get(k).push(b); }
@@ -727,18 +951,47 @@ export function sheets(M, info0, opt = {}) {
     leader(S, px, py, px + 8 * Math.cos(ang) + (+e.dx || 0), py + 8 * Math.sin(ang) + (+e.dy || 0), (x, y, a) => label(S, x, y, e, a));
     S.end();
   }
-  // right view: thickness, flatness / parallelism to datum A
-  const [rx0, ry1] = rm([right.box[0], right.box[1]]), [rx1, ry0] = rm([right.box[2], right.box[3]]);
-  dimH(S, "dim:depth", M.plate ? "Plate thickness" : "Overall depth", rx0, ry0, rx1, ry0, ry0 - 7, D, f, DX);
-  if (M.plate && info.gdt && info.gdt !== "false") {
-    const t = info.units === "mm" ? ["0.12", "0.03"] : ["0.005", "0.001"];
-    void datumH;
-    const da = S.begin("datum:A", "datum", "Datum A (back face)", { letter: "A", dir: 1 }); datumTag(S, rx0, ry1 + 0.2, da.letter, +da.dir || 1); S.end();
-    const x = rx1 + 7, y = ry0 + 4;
-    const g1 = S.begin("gdt:flat", "gdt", "Flatness of the face", { sym: "flatness", val: t[0], datums: "" }); fcf(S, x, y, g1.sym, g1.val, g1.datums); S.end();
-    const g2 = S.begin("gdt:par", "gdt", "Parallelism to A", { sym: "parallelism", val: t[1], datums: "A" }); fcf(S, x, y + 5.4, g2.sym, g2.val, g2.datums); S.line(x, y + 5, rx1 + 0.2, y + 5, 0.13, DIMC); S.arrow(rx1 + 0.2, y + 5, -1, 0, DIMC); S.end();
+  // a plate: its thickness in the right view, flatness / parallelism to datum A
+  if (M.plate && rectOf.right) {
+    const [rx0, ry0, rx1, ry1] = rectOf.right;
+    dimH(S, "dim:depth", "Plate thickness", rx0, ry0, rx1, ry0, ry0 - 7, D, f, DX);
+    if (info.gdt && info.gdt !== "false") {
+      const t = info.units === "mm" ? ["0.12", "0.03"] : ["0.005", "0.001"];
+      const da = S.begin("datum:A", "datum", "Datum A (back face)", { letter: "A", dir: 1 }); datumTag(S, rx0, ry1 + 0.2, da.letter, +da.dir || 1); S.end();
+      const x = rx1 + 7, y = ry0 + 4;
+      const g1 = S.begin("gdt:flat", "gdt", "Flatness of the face", { sym: "flatness", val: t[0], datums: "" }); fcf(S, x, y, g1.sym, g1.val, g1.datums); S.end();
+      const g2 = S.begin("gdt:par", "gdt", "Parallelism to A", { sym: "parallelism", val: t[1], datums: "A" }); fcf(S, x, y + 5.4, g2.sym, g2.val, g2.datums); S.line(x, y + 5, rx1 + 0.2, y + 5, 0.13, DIMC); S.arrow(rx1 + 0.2, y + 5, -1, 0, DIMC); S.end();
+    }
   }
-  // pickups (no holes): balloons keyed to the table on sheet 2
+  // the depth of every face (from the back face), in one side view
+  if (lvView && levels.length > 1) {
+    const [vx0, vy0, vx1, vy1] = rectOf[lvView], m = maps[lvView], lid = (z) => "lvl:" + Math.round(z * 100);
+    if (lvView === "right" || lvView === "left") ordinates(S, levels.map((z) => ({ id: lid(z), name: `Face depth ${f0(z)}`, at: m([lvView === "right" ? -z : z, 0])[0], from: vy1, mm: z })), vy1 + 6, "x", f0, DX);
+    else ordinates(S, levels.map((z) => ({ id: lid(z), name: `Face depth ${f0(z)}`, at: m([0, lvView === "bottom" ? z : -z])[1], from: vx0, mm: z })), vx0 - 6, "y", f0, DX);
+    void vy0; void vx1;
+  }
+  // the holes a side view looks into: true circles, callouts, positions from the view's edges
+  for (const nm of views) {
+    const hs = sideIn[nm]; if (!hs.length) continue;
+    const [vx0, vy0, vx1, vy1] = rectOf[nm];
+    for (const h of hs) { S.begin("shole:" + h.id, "shole", `${hname(h)} (${NAMES[nm].toLowerCase()})`, {}, false); const [cx, cy] = pv(nm, h.P), r = (h.d / 2) * s, c = Math.min(1.4, r * 0.5); S.circle(cx, cy, r, 0.35); S.line(cx - c, cy, cx + c, cy, 0.13, "#333"); S.line(cx, cy - c, cx, cy + c, 0.13, "#333"); snap1.push([cx, cy]); S.end(); }
+    const gr = new Map(); for (const h of hs) { const k = fd(h.d) + "|" + holeEnd(h); (gr.get(k) || gr.set(k, []).get(k)).push(h); }
+    let k = 0;
+    for (const [, g] of gr) {
+      const h = g[0], [pre, tail] = count(g.length), [cx, cy] = pv(nm, h.P), r = (h.d / 2) * s, right = nm === "right";
+      const e = S.begin(`scall:${nm}:` + g.map((q) => q.id).sort().join("+"), "leader", `Hole callout ${g.length > 1 ? g.length + "X " : ""}⌀${fd(h.d)} (${NAMES[nm].toLowerCase()})`,
+        { text: `⌀${fd(h.d)}`, prefix: pre, tol: "dev", up: info.tolUp, lo: info.tolLo, suffix: [holeEnd(h), tail].filter(Boolean).join(" ") }, false);
+      const wt = LW(e) + 6, tx = (right ? vx1 + 8 : Math.max(16 + wt, vx0 - sb(nm) - 6)) + (+e.dx || 0), ty = Math.max(16, Math.min(194, nm === "bottom" ? cy + 12 + 7 * k : cy - 12 - 7 * k)) + (+e.dy || 0);
+      const ang = Math.atan2(ty - cy, tx - cx); leader(S, cx + r * Math.cos(ang), cy + r * Math.sin(ang), tx, ty, (x, y, a) => label(S, x, y, e, a));
+      for (const q of g.slice(1)) { const [qx, qy] = pv(nm, q.P), rr = (q.d / 2) * s, qa = Math.atan2(ty - qy, tx - qx), ex = qx + rr * Math.cos(qa), ey = qy + rr * Math.sin(qa); S.line(ex, ey, tx, ty, 0.13, DIMC); S.arrow(ex, ey, ex - tx, ey - ty, DIMC); }
+      S.end(); k++;
+    }
+    const ux = [], uy = [];
+    for (const h of hs) { const [cx, cy] = pv(nm, h.P); if (!ux.some((q) => Math.abs(q[0] - cx) < 0.05)) ux.push([cx, cy, h]); if (!uy.some((q) => Math.abs(q[1] - cy) < 0.05)) uy.push([cx, cy, h]); }
+    ux.sort((a, b) => a[0] - b[0]).forEach(([cx, cy, h], i) => dimH(S, `sx:${nm}:${h.id}`, `${hname(h)}: from the ${NAMES[nm].toLowerCase()}'s left edge`, vx0, vy1, cx, cy, vy1 + 9 + 7 * i + lvBand(nm), (cx - vx0) / s, f, DX));
+    uy.sort((a, b) => b[1] - a[1]).forEach(([cx, cy, h], i) => dimV(S, `sy:${nm}:${h.id}`, `${hname(h)}: from the ${NAMES[nm].toLowerCase()}'s bottom edge`, vx0, vy1, cx, cy, vx0 - 9 - 7 * i, (vy1 - cy) / s, f, DX));
+  }
+  // pickups (no holes): balloons keyed to the table on sheet 3
   if (!H0.length) M.pickups.forEach((p, i) => { const e = S.begin("bal:" + i, "balloon", `Balloon ${i + 1} (${p.name})`, { text: String(i + 1) }, false); const [cx, cy] = toF(p.at[0], p.at[1]), bx = cx + 7 + (+e.dx || 0), by = cy - 7 + (+e.dy || 0);
     S.line(cx - 1.2, cy, cx + 1.2, cy, 0.18, "#c00"); S.line(cx, cy - 1.2, cx, cy + 1.2, 0.18, "#c00"); S.line(cx, cy, bx - 1.8, by + 1.8, 0.13, DIMC); S.circle(bx, by, 2.6, 0.2, "#333"); S.text(bx, by + 1, e.text, 2.8, { anchor: "middle", c: "#111" }); S.end(); });
   // iso: shaded picture and its visible edges
@@ -751,43 +1004,148 @@ export function sheets(M, info0, opt = {}) {
     for (const ln of iso.lines) S.poly(ln.map(im), 0.25, "#111");
     S.end();
   }
-  { const e = S.begin("scale1", "text", "Scale note", { text: `SCALE ${sc[1]}`, size: 2.8 }); S.text(FX + W * s / 2, Math.min(160, fy1 + below + 2), e.text, +e.size || 2.8, { anchor: "middle", c: "#555" }); S.end(); }
+  {
+    const low = Math.max(fy1 + dimsB, ...views.filter((v) => v === "bottom").map((v) => rectOf[v][3] + sb(v) + 2));
+    let x = FX + (W * s) / 2, y = Math.min(194, low + 5); if (x > 140 && y > 146) x = 120;
+    const e = S.begin("scale1", "text", "Scale note", { text: `SCALE ${sc[1]}`, size: 2.8 }); S.text(x, y, e.text, +e.size || 2.8, { anchor: "middle", c: "#555" }); S.end();
+  }
   tolBlock(S, 30, 170, info.units);
   annos(S, ed, 1, geo, f, info);
   border(S, info, 1, n, opt.logo);
-  out.push(S.svg(defs)); dxfs.push(S.dxf()); pages.push({ ops: S.p, imgs: S.imgs });
+  out.push(S.svg(defs)); dxfs.push(S.dxf()); pages.push({ ops: S.p, imgs: S.imgs }); snaps.push(snap1);
 
-  // ---------- sheet 2: section, table, notes
-  const T = new Sheet(2, ed, reg);
-  const yc = (secShown ? secAt : (M.lo[1] + M.hi[1]) / 2) + 1e-4;
-  const SL = (M._sl = M._sl || {}), loops = SL[yc] || (SL[yc] = sectionLoops(M, yc));
-  if (loops.length) {
-    const e = T.begin("view:section", "view", "Section A-A", { zoom: 1 }, false);
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const l of loops) for (const [x, z] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    const s2 = (SC.find(([q]) => (x1 - x0) * q <= 125 * (+e.zoom || 1) && (z1 - z0) * q <= 55 * (+e.zoom || 1)) || SC[SC.length - 1]);
-    const k2 = s2[0], ox = 26 + (125 - (x1 - x0) * k2) / 2 + (+e.dx || 0), oy = 30 + (55 - (z1 - z0) * k2) / 2 + (+e.dy || 0), m2 = (p) => [ox + (p[0] - x0) * k2, oy + (z1 - p[1]) * k2];
-    T.section(loops.map((l) => l.map(m2)));
-    const [a, b] = [m2([x0, z0]), m2([x1, z1])];
-    H0.filter((h) => Math.abs(h.at[1] - secAt) < Math.max(0.5, h.d / 2)).forEach((h, i) => { const p = m2([h.at[0], z1]); T.line(p[0], p[1] - 2, p[0], a[1] + 2, 0.13, "#333", "3 0.8 0.5 0.8"); T.text(p[0], p[1] - 3 - (i % 2) * 3.5, h.spec || `⌀${fd(h.d)}`, 2.6, { anchor: "middle", c: DIMC }); });
-    const lt = vo("secline").letter || "A";
-    T.text(88 + (+e.dx || 0), a[1] + 21, `SECTION ${lt}-${lt}`, 5, { anchor: "middle", c: "#111" }); T.text(88 + (+e.dx || 0), a[1] + 26, `SCALE ${s2[1]}`, 3, { anchor: "middle", c: "#555" });
+  // ---------- sheet 2: the front view with the section line, section A-A beside it (a vertical cut) or below it
+  const T = new Sheet(2, ed, reg), snap2 = [];
+  const sl = vo("secline"), legacy = sl.at != null && sl.at !== "" && !sl.dir;
+  const big = bores[0] ? bores[0].members[0] : [...H0].sort((a, b) => b.d - a.d)[0] || null;
+  const sdir = sl.dir === "h" || sl.dir === "v" ? sl.dir : legacy ? "h" : H >= W ? "v" : "h";
+  const autoAt = big ? big.at[sdir === "v" ? 0 : 1] : sdir === "v" ? (M.lo[0] + M.hi[0]) / 2 : (M.lo[1] + M.hi[1]) / 2;
+  const secAt = sl.at != null && sl.at !== "" ? +sl.at : autoAt;
+  // which half is kept (the one looked at): the one with more of the part, unless the line is flipped
+  const kAx = sdir === "v" ? 0 : 1, SCN = (M._sec = M._sec || {});
+  const more = SCN["more:" + sdir + secAt.toFixed(4)] ?? (SCN["more:" + sdir + secAt.toFixed(4)] = (() => { let a = 0, b = 0; for (let i = 0; i < M.L.length / 3; i++) { if (M.L[3 * i + kAx] > secAt) a++; else b++; } return a > b ? 1 : -1; })());
+  const keep = sl.flip === true || sl.flip === "true" ? -more : more;
+  const RS = sdir === "v" ? (keep < 0 ? VIEWS.right : VIEWS.left) : keep > 0 ? VIEWS.bottom : VIEWS.top;
+  const skey = sdir + ":" + keep + ":" + secAt.toFixed(4);
+  const sec = SCN[skey] || (SCN[skey] = sectionView(M, kAx, secAt + 1e-4, RS, keep));
+  const lt = sl.letter || "A";
+  // the bore it cuts through (its axis in the plane): diameters and shoulders
+  const cutBore = bores.find((b) => Math.abs(b.at[kAx] - secAt) < 0.05 * b.dmax) || null;
+  let BD = null;
+  if (cutBore && sec.loops.length) {
+    const key = skey + ":bore";
+    const zs = RS === VIEWS.right || RS === VIEWS.top ? -1 : 1;   // the view coordinate along the axis is -Z or Z
+    BD = SCN[key] || (SCN[key] = sdir === "v" ? boreDims(sec.loops, 1, cutBore.at[1], (a) => zs * a, M, cutBore.at[0], cutBore.at[1], H0) : boreDims(sec.loops, 0, cutBore.at[0], (a) => zs * a, M, cutBore.at[0], cutBore.at[1], H0));
+  }
+  const nds = BD ? BD.ds.length : 0, nL = Math.ceil(nds / 2), nR = Math.floor(nds / 2), nst = BD && BD.steps.length > 1 ? 1 : 0;
+  const sw = sec.box[2] - sec.box[0], shh = sec.box[3] - sec.box[1];
+  const lay2 = (s2) => {
+    const fr = [0, 14, W * s2, 14 + H * s2];
+    if (sdir === "v") { const sx = W * s2 + 18 + 8 + 7 * nL; const sy = 14 + (front.box[3] - sec.box[3]) * s2; return { F: [0, 14], Sx: [sx, sy], rects: [[-6, 0, fr[2] + 6, fr[3] + 14], [sx - 8 - 7 * nL, sy - (nst ? 21 : 4), sx + sw * s2 + 8 + 7 * nR, sy + shh * s2 + 16]] }; }
+    const sx = (sec.box[0] - front.box[0]) * s2, sy = fr[3] + 16 + (nst ? 0 : 0);
+    return { F: [0, 14], Sx: [sx, sy], rects: [[-14, 0, fr[2] + 14, fr[3] + 6], [sx - (nst ? 14 : 4), sy - 2, sx + sw * s2 + 4, sy + shh * s2 + 8 + 7 * nds + 14]] };
+  };
+  const RES2 = [[145, 146, 287, 200]];
+  let s2c = null, L2 = null, sh2 = null;
+  for (const q of SC) { if (q[0] > 4 * s && q[0] > 1) continue; const l = lay2(q[0]), p = placeRects(l.rects, RES2); if (p) { s2c = q; L2 = l; sh2 = p; break; } }
+  if (!s2c) { s2c = SC[SC.length - 1]; L2 = lay2(s2c[0]); sh2 = [16, 0]; }
+  const s2 = s2c[0]; geo.scaleOf[2] = s2; geo.s2 = s2;
+  const f2o = vo("view:front2"), F2X = L2.F[0] + sh2[0] + (+f2o.dx || 0), F2Y = L2.F[1] + sh2[1] + (+f2o.dy || 0), fm2 = map(front, F2X, F2Y, s2);
+  {
+    T.begin("view:front2", "view", "Front view (sheet 2)", {}, false);
+    for (const ln of front.lines) { const pts = ln.map(fm2); T.poly(pts, 0.35); if (!T.mute) snap2.push(...pts.map((p) => T.T(p[0], p[1]))); }
+    for (const h of H0) { const [cx, cy] = fm2(h.at), r = (h.d / 2) * s2, c = Math.min(1.4, r * 0.5); T.circle(cx, cy, r, 0.35); T.line(cx - c, cy, cx + c, cy, 0.13, "#333"); T.line(cx, cy - c, cx, cy + c, 0.13, "#333"); snap2.push([cx, cy]); }
+    for (const b of bores) { const [cx, cy] = fm2(b.at), r = (b.dmax / 2) * s2 + 3; T.line(cx - r, cy, cx + r, cy, 0.18, "#333", "4 1 0.6 1"); T.line(cx, cy - r, cx, cy + r, 0.18, "#333", "4 1 0.6 1"); }
     T.end();
-    dimV(T, "s2:thick", "Section: thickness", a[0], b[1], a[0], a[1], a[0] - 8, z1 - z0, f, DX);
-    dimH(T, "s2:width", "Section: length", a[0], a[1], b[0], a[1], a[1] + 10, x1 - x0, f, DX);
   }
-  // table: holes and pickups
+  const [gx0, gy1] = fm2([M.lo[0], M.lo[1]]), [gx1, gy0] = fm2([M.hi[0], M.hi[1]]);
+  if (sec.loops.length) {
+    const e = T.begin("secline", "secline", `Section line ${lt}-${lt}`, { at: secAt, letter: "A", dir: sdir, flip: false }, false), ext = 7;
+    // the arrows point the way the section looks (at the half that is kept)
+    if (sdir === "v") {
+      const x = fm2([secAt, 0])[0], g = keep < 0 ? 1 : -1;
+      T.line(x, gy0 - ext, x, gy1 + ext, 0.25, "#333", "4 1 0.6 1");
+      for (const [y, ly] of [[gy0 - ext, gy0 - ext - 3.5], [gy1 + ext, gy1 + ext + 7.5]]) { T.line(x, y, x + 9 * g, y, 0.35, "#111"); T.arrow(x - 0.2 * g, y, -g, 0, "#111"); T.text(x + 5 * g, ly, e.letter || "A", 5, { anchor: "middle", c: "#111" }); }
+    } else {
+      const y = fm2([0, secAt])[1], g = keep > 0 ? 1 : -1;
+      T.line(gx0 - ext, y, gx1 + ext, y, 0.25, "#333", "4 1 0.6 1");
+      for (const [x, lx] of [[gx0 - ext, gx0 - ext - 4], [gx1 + ext, gx1 + ext + 4]]) { T.line(x, y, x, y + 9 * g, 0.35, "#111"); T.arrow(x, y + 0.2 * g, 0, -g, "#111"); T.text(lx, y + 7 * g, e.letter || "A", 5, { anchor: "middle", c: "#111" }); }
+    }
+    T.end();
+    // the section
+    const so = vo("view:section"), SX = L2.Sx[0] + sh2[0] + (+f2o.dx || 0) + (+so.dx || 0), SY = L2.Sx[1] + sh2[1] + (+f2o.dy || 0) + (+so.dy || 0);
+    const m2 = (p) => [SX + (p[0] - sec.box[0]) * s2, SY + (sec.box[3] - p[1]) * s2];
+    const [a0x, a0y] = m2([sec.box[0], sec.box[3]]), [a1x, a1y] = m2([sec.box[2], sec.box[1]]);
+    T.begin("view:section", "view", `Section ${lt}-${lt}`, {}, false);
+    for (const ln of sec.lines) { const pts = ln.map(m2); T.poly(pts, 0.3); if (!T.mute) snap2.push(...pts.map((p) => T.T(p[0], p[1]))); }
+    const lp = sec.loops.map((l) => l.map(m2)); T.section(lp); if (!T.mute) for (const l of lp) snap2.push(...l.map((p) => T.T(p[0], p[1])));
+    if (cutBore) { if (sdir === "v") { const y = m2([0, cutBore.at[1]])[1]; T.line(a0x - 3, y, a1x + 3, y, 0.18, "#333", "4 1 0.6 1"); } else { const x = m2([cutBore.at[0], 0])[0]; T.line(x, a0y - 3, x, a1y + 3, 0.18, "#333", "4 1 0.6 1"); } }
+    T.end();
+    const te = T.begin("sectitle", "text", "Section title", { text: `SECTION ${lt}-${lt}`, size: 5 });
+    const tcx = (a0x + a1x) / 2, tyy = Math.min(194, a1y + (sdir === "h" ? 8 + 7 * nds : 0) + 10);
+    T.text(tcx, tyy, te.text, +te.size || 5, { anchor: "middle", c: "#111" }); T.text(tcx, tyy + 5.5, `SCALE ${s2c[1]}`, 3, { anchor: "middle", c: "#333" }); T.end();
+    const dia = (mm) => "⌀" + fd(mm);
+    if (BD && BD.ds.length) {
+      if (sdir === "v") {
+        let iL = 0, iR = 0;
+        BD.ds.forEach((d, i) => { const am = (d.a0 + d.a1) / 2, [xa, ya] = m2([am, cutBore.at[1] + d.ru]), [, yb] = m2([am, cutBore.at[1] + d.rl]), left = i % 2 === 0;
+          dimV(T, "sd:" + i, `Section: ⌀ ${i + 1}`, xa, ya, xa, yb, left ? a0x - 8 - 7 * iL++ : a1x + 8 + 7 * iR++, d.D, dia, DX); });
+        const top = cutBore.at[1] + BD.ds[BD.ds.length - 1].D / 2;
+        for (let i = 0; i + 1 < BD.steps.length; i++) { const [xa, ya] = m2([BD.steps[i], top]), [xb] = m2([BD.steps[i + 1], top]); dimH(T, "sw:" + i, `Section: shoulder ${i + 1}`, xa, ya, xb, ya, a0y - 8 - 7 * (i % 2), Math.abs(BD.steps[i + 1] - BD.steps[i]), f, DX); }
+      } else {
+        BD.ds.forEach((d, i) => { const am = (d.a0 + d.a1) / 2, [xa, ya] = m2([cutBore.at[0] + d.rl, am]), [xb] = m2([cutBore.at[0] + d.ru, am]);
+          dimH(T, "sd:" + i, `Section: ⌀ ${i + 1}`, xa, ya, xb, ya, a1y + 8 + 7 * i, d.D, dia, DX); });
+        const lft = cutBore.at[0] - BD.ds[BD.ds.length - 1].D / 2;
+        for (let i = 0; i + 1 < BD.steps.length; i++) { const [xa, ya] = m2([lft, BD.steps[i]]), [, yb] = m2([lft, BD.steps[i + 1]]); dimV(T, "sw:" + i, `Section: shoulder ${i + 1}`, xa, ya, xa, yb, a0x - 8 - 7 * (i % 2), Math.abs(BD.steps[i + 1] - BD.steps[i]), f, DX); }
+      }
+    } else {
+      dimV(T, "s2:thick", "Section: height", a0x, a1y, a0x, a0y, a0x - 8, shh, f, DX);
+      dimH(T, "s2:width", "Section: width", a0x, a1y, a1x, a1y, a1y + 10, sw, f, DX);
+    }
+  }
+  annos(T, ed, 2, geo, f, info);
+  border(T, info, 2, n, opt.logo);
+  out.push(T.svg(defs)); dxfs.push(T.dxf()); pages.push({ ops: T.p, imgs: T.imgs }); snaps.push(snap2);
+
+  // ---------- sheet 3: the isometric view with its notes, the hole table, the notes
+  const Q = new Sheet(3, ed, reg), snap3 = [];
+  {
+    const e = Q.begin("view:iso3", "view", "Isometric view (sheet 3)", { zoom: 1 }, false);
+    const z = Math.max(0.1, +e.zoom || 1), BX = [18, 18, 158, 150], iw = iso.box[2] - iso.box[0], ih = iso.box[3] - iso.box[1], is = Math.min((BX[2] - BX[0]) / iw, (BX[3] - BX[1]) / ih) * 0.86 * z;
+    const ox = (BX[0] + BX[2]) / 2 - (iw * is) / 2 + (+e.dx || 0), oy = (BX[1] + BX[3]) / 2 - (ih * is) / 2 + (+e.dy || 0), im = map(iso, ox, oy, is);
+    for (const ln of iso.lines) { const pts = ln.map(im); Q.poly(pts, 0.3, "#111"); if (!Q.mute) snap3.push(...pts.map((p) => Q.T(p[0], p[1]))); }
+    Q.end(); geo.scaleOf[3] = is;
+    // concentric holes: a bore in two or more pieces (a clevis's ears, two walls), one note with a leader to each
+    const R = VIEWS.iso, ip = (p) => im([dot3(R[0], p), dot3(R[1], p)]), cx = (ox + ox + iw * is) / 2;
+    let kL = 0, kR = 0;
+    for (const h of [...H0, ...(M.side || [])]) {
+      const parts = h.parts3 || []; if (parts.length < 2 || hidH(h.id) || inBore.has(h.id)) continue;
+      const pts = parts.map(ip), mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = Math.max(...pts.map((p) => p[1])), left = mx < cx;
+      const ne = Q.begin("conc:" + h.id, "leader", `Note: concentric holes (${hname(h)})`, { text: "CONCENTRIC HOLES", tol: "none", prefix: "", suffix: "" }, false);
+      const tx = (left ? Math.min(...pts.map((p) => p[0])) - 16 : Math.max(...pts.map((p) => p[0])) + 16) + (+ne.dx || 0), ty = Math.min(150, my + 12 + 7 * (left ? kL++ : kR++)) + (+ne.dy || 0);
+      for (const p of pts) { Q.line(p[0], p[1], tx, ty, 0.13, "#333"); Q.arrow(p[0], p[1], p[0] - tx, p[1] - ty, "#333"); }
+      label(Q, left ? tx - 0.8 : tx + 0.8, ty + 1.1, ne, left ? "end" : "start", 0, 3.2, "#111");
+      Q.end();
+    }
+  }
   const rows = [];
-  if (H0.length) H0.forEach((h, i) => rows.push([String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ""), h.name, f(h.at[0]), f(h.at[1]), h.depth ? h.depth : M.plate ? "THRU" : "", h.spec || `⌀${fd(h.d)}`]));
-  else M.pickups.forEach((p, i) => rows.push([String(i + 1), p.name, f(p.at[0]), f(p.at[1]), f(p.at[2]), p.role || ""]));
-  if (rows.length) {
-    const e = T.begin("table", "table", H0.length ? "Hole table" : "Pickup table", { title: H0.length ? "HOLE TABLE (FROM DATUM HOLE A)" : "PICKUP TABLE (FROM LOWER-LEFT CORNER)" });
-    const cols = [9, 36, 18, 18, 16, 20], hx = 186, hy = 22, rh = 5.2; T.zone = "ANNOTATION";
-    T.text(hx - 20, hy - 2.5, e.title, 2.8, { c: "#111", bold: true });
-    const head = ["ID", "FEATURE", `X [${info.units}]`, `Y [${info.units}]`, H0.length ? "DEPTH" : `Z [${info.units}]`, H0.length ? "SIZE" : "ROLE"];
-    [head, ...rows].forEach((r, j) => { let x = hx; r.forEach((c, i) => { T.rect(x - 20, hy + j * rh, cols[i], rh, 0.18, "#555", j ? "none" : "#eef0f4"); const t = String(c).slice(0, i === 1 ? 18 : 16); T.text(x - 20 + 1, hy + j * rh + 3.7, t, i === 1 || t.length > 9 ? 2.3 : 2.6, { c: "#111" }); x += cols[i]; }); });
-    T.zone = null; T.end();
+  // a stepped bore is one feature: one row, its diameters on the section
+  const tag = (i) => String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ""), doneB = new Set();
+  if (H0.length) for (const h of H0) {
+    const b = bores.find((q) => q.members.some((m) => m.id === h.id));
+    if (b) { if (doneB.has(b)) continue; doneB.add(b); rows.push([tag(rows.length), "Bore", f(h.at[0]), f(h.at[1]), holeEnd(h), `SEC. ${vo("secline").letter || "A"}-${vo("secline").letter || "A"}`]); continue; }
+    rows.push([tag(rows.length), h.name, f(h.at[0]), f(h.at[1]), h.depth ? String(h.depth) : holeEnd(h), h.spec || `⌀${fd(h.d)}`]);
   }
-  // notes
+  else M.pickups.forEach((p, i) => rows.push([String(i + 1), p.name, f(p.at[0]), f(p.at[1]), f(p.at[2]), p.role || ""]));
+  let ty3 = 22;
+  if (rows.length) {
+    const e = Q.begin("table", "table", H0.length ? "Hole table" : "Pickup table", { title: H0.length ? "HOLE TABLE (FROM DATUM HOLE A)" : "PICKUP TABLE (FROM LOWER-LEFT CORNER)" });
+    const cols = [9, 30, 17, 17, 22, 22], hx = 166, hy = 22, rh = 5.2, shown = rows.slice(0, 18); Q.zone = "ANNOTATION";
+    Q.text(hx, hy - 2.5, e.title, 2.8, { c: "#111", bold: true });
+    const head = ["ID", "FEATURE", `X [${info.units}]`, `Y [${info.units}]`, H0.length ? "DEPTH" : `Z [${info.units}]`, H0.length ? "SIZE" : "ROLE"];
+    [head, ...shown].forEach((r, j) => { let x = hx; r.forEach((c, i) => { Q.rect(x, hy + j * rh, cols[i], rh, 0.18, "#555", j ? "none" : "#eef0f4"); const t = String(c).slice(0, i === 1 ? 14 : 11); Q.text(x + 1, hy + j * rh + 3.7, t, i === 1 || t.length > 8 ? 2.2 : 2.6, { c: "#111" }); x += cols[i]; }); });
+    Q.zone = null; Q.end(); ty3 = hy + (shown.length + 1) * rh + 10;
+  }
   const st = M.stats, autoNotes = [
     `MATERIAL: ${info.material || "—"}${st.thick ? `, ${f(st.thick)} ${info.units} PLATE` : ""}.`,
     info.finish ? `FINISH: ${info.finish}.` : null,
@@ -799,15 +1157,15 @@ export function sheets(M, info0, opt = {}) {
     st.made !== "cad" && st.made ? "LINEAR STATIC RESULT: CHECK THE FINAL CAD PART IN FEA BEFORE RELEASE." : null,
   ].filter(Boolean);
   {
-    const e = T.begin("notes", "lines", "Notes", { lines: autoNotes.join("\n"), title: "NOTES:", size: 2.7, wrap: 92 });
-    T.text(30, 118, e.title, 3.2, { c: "#111", bold: true });
-    let ny = 124; String(e.lines).split("\n").filter((t) => t.trim()).forEach((t, i) => { const words = t.split(" "), lines = [""]; for (const w of words) { if ((lines[lines.length - 1] + " " + w).length > (+e.wrap || 92)) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? " " : "") + w; } lines.forEach((l, j) => { T.text(30, ny, (j ? "    " : `${i + 1}. `) + l, +e.size || 2.7, { c: "#222" }); ny += (+e.size || 2.7) * 1.48; }); ny += 0.8; });
-    T.end();
+    const e = Q.begin("notes", "lines", "Notes", { lines: autoNotes.join("\n"), title: "NOTES:", size: 2.6, wrap: 52 });
+    Q.text(166, Math.min(ty3, 118), e.title, 3.2, { c: "#111", bold: true });
+    let ny = Math.min(ty3, 118) + 6; String(e.lines).split("\n").filter((t) => t.trim()).forEach((t, i) => { const words = t.split(" "), lines = [""]; for (const w of words) { if ((lines[lines.length - 1] + " " + w).length > (+e.wrap || 52)) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? " " : "") + w; } lines.forEach((l, j) => { Q.text(166, ny, (j ? "    " : `${i + 1}. `) + l, +e.size || 2.6, { c: "#222" }); ny += (+e.size || 2.6) * 1.48; }); ny += 0.8; });
+    Q.end();
   }
-  annos(T, ed, 2, geo, f, info);
-  border(T, info, 2, n, opt.logo);
-  out.push(T.svg(defs)); dxfs.push(T.dxf()); pages.push({ ops: T.p, imgs: T.imgs });
-  return { svgs: out, dxfs, pages, scale: sc[1], s, front, reg, holes: H0, geo };
+  annos(Q, ed, 3, geo, f, info);
+  border(Q, info, 3, n, opt.logo);
+  out.push(Q.svg(defs)); dxfs.push(Q.dxf()); pages.push({ ops: Q.p, imgs: Q.imgs }); snaps.push(snap3);
+  return { svgs: out, dxfs, pages, scale: sc[1], s, s2, front, reg, holes: H0, geo, snaps, views };
 }
 
 /* The user's own annotations on a sheet. Points are sheet mm; a dimension's ends may follow holes ({hole: id}). */
@@ -824,7 +1182,7 @@ function annos(S, ed, sheet, geo, f, info) {
       let mm; const h1 = a.a?.hole && geo.holes.find((q) => q.id === a.a.hole), h2 = a.b?.hole && geo.holes.find((q) => q.id === a.b.hole);
       const dir = a.dir || "aligned";
       if (h1 && h2) mm = dir === "h" ? Math.abs(h2.at[0] - h1.at[0]) : dir === "v" ? Math.abs(h2.at[1] - h1.at[1]) : Math.hypot(h2.at[0] - h1.at[0], h2.at[1] - h1.at[1]);
-      else { const sk = +a.viewScale || geo.s; mm = (dir === "h" ? Math.abs(p2[0] - p1[0]) : dir === "v" ? Math.abs(p2[1] - p1[1]) : Math.hypot(p2[0] - p1[0], p2[1] - p1[1])) / sk; }
+      else { const sk = +a.viewScale || geo.scaleOf?.[sheet] || geo.s; mm = (dir === "h" ? Math.abs(p2[0] - p1[0]) : dir === "v" ? Math.abs(p2[1] - p1[1]) : Math.hypot(p2[0] - p1[0], p2[1] - p1[1])) / sk; }
       const auto = f(mm), le = { text: a.text || auto, tol: a.tol || "none", up: a.up ?? info.tolUp, lo: a.lo ?? info.tolLo, prefix: a.prefix || "", suffix: a.suffix || "", nts: !!a.text && a.text !== auto, off: a.off ?? 8, tx: a.tx || 0 };
       if (dir === "h") { const q2 = [p2[0], p1[1]]; dimA(S, le, p1[0] <= q2[0] ? p1 : q2, p1[0] <= q2[0] ? q2 : p1); if (Math.abs(p2[1] - p1[1]) > 0.2) S.line(p2[0], p2[1], p2[0], p1[1], 0.13, DIMC, "1 0.6"); }
       else if (dir === "v") { const q2 = [p1[0], p2[1]]; dimA(S, le, p1[1] >= q2[1] ? p1 : q2, p1[1] >= q2[1] ? q2 : p1); if (Math.abs(p2[0] - p1[0]) > 0.2) S.line(p2[0], p2[1], p1[0], p2[1], 0.13, DIMC, "1 0.6"); }

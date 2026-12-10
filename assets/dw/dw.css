@@ -89,3 +89,6 @@ html, body { height: 100%; margin: 0; }
 
 @media (max-width: 1100px) { .dw-body { grid-template-columns: 220px minmax(0, 1fr) 270px; } }
 @media (max-width: 820px) { .dw-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(60vh, 1fr) auto; overflow: auto; } .dw-left, .dw-right { max-height: none; } .dw-left { order: 3; } .dw-right { order: 2; } }
+.dw-f .pair.wrap { flex-wrap: wrap; gap: 4px 10px; }
+.dw-f .pair .chk { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.dw-f .pair .chk input { flex: none; }

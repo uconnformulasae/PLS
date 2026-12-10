@@ -22,7 +22,7 @@ import { el, $ } from "../ws/ui/dom.js";
 import * as LIB from "./library.js";
 
 const UNIT_MM = { mm: 1, in: 25.4, m: 1000 };
-const KEEP = ["by", "checked", "units", "tolUp", "tolLo", "gdt", "paper", "company", "dec"];   // remembered for the next drawing
+const KEEP = ["by", "checked", "units", "tolUp", "tolLo", "gdt", "paper", "company", "dec", "countStyle"];   // remembered for the next drawing
 const pref = { get(k, d) { try { const v = localStorage.getItem("dw." + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, put(k, v) { try { localStorage.setItem("dw." + k, JSON.stringify(v)); } catch { /* private */ } } };
 const st = { doc: null, M: null, Mkey: "", cur: null, sheet: 0, sel: null, zoom: 1, undo: [], redo: [], logo: null, placing: null, pend: null, meshes: new Map(), saveT: 0 };
 const status = (t, s = "") => { $("#ws-status").textContent = t; $("#ws-dot").className = "dot " + s; };
@@ -150,7 +150,7 @@ function hit(ev, p) {
 function onDown(ev) {
   if (!st.doc || ev.button > 0) return;
   const p = svgPt(ev), id = hit(ev, p);
-  if (st.placing) { place(p, id); ev.preventDefault(); return; }
+  if (st.placing) { place(snapPt(p), id); ev.preventDefault(); return; }
   if (!id) { select(null); return; }
   select(id);
   const r = regOf(id); if (!r || !DRAG.test(r.kind)) return;
@@ -177,12 +177,19 @@ function moveBy(id, dx, dy) {
     else if (k === "ordV") { const o = item(id); o.off = +((+o.off || 0) + dx).toFixed(2); o.tx = +((+o.tx || 0) + dy).toFixed(2); }
     else if (k === "dimH") { const o = item(id); o.off = +((+o.off || 0) + dy).toFixed(2); o.tx = +((+o.tx || 0) + dx).toFixed(2); }
     else if (k === "dimV") { const o = item(id); o.off = +((+o.off || 0) + dx).toFixed(2); o.tx = +((+o.tx || 0) + dy).toFixed(2); }
-    else if (k === "secline") { const o = item(id), at = o.at != null && o.at !== "" ? +o.at : r.base.at; o.at = +(at - dy / s).toFixed(4); }
+    else if (k === "secline") { const o = item(id), at = o.at != null && o.at !== "" ? +o.at : r.base.at, s2 = st.cur.s2 || s; o.at = +(r.base.dir === "v" ? at + dx / s2 : at - dy / s2).toFixed(4); if (!o.dir) o.dir = r.base.dir; }
     else if (k.startsWith("anno:")) { const a = annoOf(id); if (!a) return;
       if (a.type === "dim" && a.a?.hole && a.b?.hole) { a.off = +((+a.off || 8) + (a.dir === "v" ? -dx : dy)).toFixed(2); }
       else { for (const [x, y] of [["x", "y"], ["x1", "y1"], ["x2", "y2"], ["ax", "ay"]]) if (a[x] != null && a[x] !== "") { a[x] = +(+a[x] + dx).toFixed(2); a[y] = +(+a[y] + dy).toFixed(2); } } }
     else { const o = item(id); o.dx = +((+o.dx || 0) + dx).toFixed(2); o.dy = +((+o.dy || 0) + dy).toFixed(2); }
   });
+}
+/* A point being placed (a dimension's end, a leader's tip) lands on the nearest corner or end of a view line, or a
+   hole's centre, within 1.5 mm of sheet: a dimension then measures the part, not where the click fell. */
+function snapPt(p) {
+  const pts = st.cur?.snaps?.[st.sheet] || []; let best = null, bd = 1.5;
+  for (const q of pts) { const d = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]); if (d < bd) { bd = d; best = q; } }
+  return best ? [best[0], best[1]] : p;
 }
 function place(p, id) {
   const type = st.placing, holeRef = id && id.startsWith("hole:") ? { hole: id.slice(5) } : null;
@@ -249,7 +256,7 @@ async function drawSim() {
   for (const p of parts) box.append(el("div", { class: "dw-item", title: `${p.file} · ${p.car === "ev" ? "CT-17 EV" : "CT-17 IC"} · ${p.step}`, onclick: () => fromBuild(p) },
     el("span", { class: "nm" }, "⬡ " + p.name), el("small", {}, p.car === "ev" ? "EV" : "IC")));
 }
-const TREE = [["view", "Views"], ["hole", "Holes"], ["dimH|dimV|ordH|ordV", "Dimensions"], ["callout|leader", "Callouts"], ["gdt|datum", "GD&T"], ["secline", "Section"], ["anno:", "Added"], ["table|lines|text|title|logo|balloon", "Tables, notes, title block"]];
+const TREE = [["view", "Views"], ["hole|shole", "Holes"], ["dimH|dimV|ordH|ordV", "Dimensions"], ["callout|leader", "Callouts"], ["gdt|datum", "GD&T"], ["secline", "Section"], ["anno:", "Added"], ["table|lines|text|title|logo|balloon", "Tables, notes, title block"]];
 function drawTree() {
   const box = $("#dw-tree"); box.replaceChildren(); if (!st.cur) return;
   const reg = st.cur.reg.filter((r) => r.sheet - 1 === st.sheet && r.kind !== "fixed"), seen = new Set();
@@ -267,7 +274,7 @@ function toggleHidden(r) {
 }
 
 // ------------------------------------------------------------------ right: properties
-function field(label, ctl, o = {}) { return el("label", { class: "dw-f" + (o.wide ? " wide" : ""), title: o.title || null }, el("span", {}, label), ctl); }
+function field(label, ctl, o = {}) { return el(o.div ? "div" : "label", { class: "dw-f" + (o.wide ? " wide" : ""), title: o.title || null }, el("span", {}, label), ctl); }
 const inp = (value, on, o = {}) => el("input", { type: o.type || "text", value: value ?? "", step: o.step || "any", placeholder: o.ph ?? null, class: o.changed ? "changed" : null, onchange: (e) => on(o.type === "number" ? (e.target.value === "" ? "" : +e.target.value) : e.target.value) });
 const sel = (value, opts, on, o = {}) => el("select", { class: o.changed ? "changed" : null, onchange: (e) => on(e.target.value) }, ...opts.map(([v, t]) => el("option", { value: v, selected: String(v) === String(value) || null }, t)));
 const chk = (value, on) => el("input", { type: "checkbox", checked: !!value && value !== "false" || null, onchange: (e) => on(e.target.checked) });
@@ -289,17 +296,23 @@ function drawProps() {
   const id = r.id, e = { ...r.base, ...ov(id) }, k = r.kind;
   P.append(el("h3", {}, r.label), el("div", { class: "sub" }, `Sheet ${r.sheet} · ${k.replace("anno:", "added ")}${r.edited ? " · edited" : ""}`));
   if (k === "hole") return P.append(...holeProps(id.slice(5)));
+  if (k === "shole") return P.append(el("div", { class: "dw-note" }, "A hole a side view looks into. Its callout (size, tolerance, THRU / depth, count) and its position dimensions are their own elements: click them to edit."),
+    el("div", { class: "dw-acts" }, el("button", { class: "btn small", onclick: () => edit(() => { const o = item(id); if (o.hidden) delete o.hidden; else o.hidden = true; }) }, ov(id).hidden ? "Show" : "Hide")));
   if (/^(dim|ord)[HV]$/.test(k)) return P.append(...dimProps(id, r, e));
   if (k === "callout") return P.append(...calloutProps(id, r, e));
   if (k.startsWith("anno:")) return P.append(...annoProps(annoOf(id)));
   if (k === "title") { P.append(el("div", { class: "dw-note" }, "The title block shows the drawing's fields below.")); return P.append(...docProps().slice(2, 3)); }
   if (k === "view") {
-    const iso = id === "view:iso", sec = id === "view:section";
-    P.append(el("div", { class: "dw-note" }, iso ? "The isometric picture; its size and shading:" : sec ? "Section A-A on sheet 2 (move the section line on sheet 1 to cut elsewhere)." : "Drag the view to move it with its dimensions. Turn the part or pick another front face with nothing selected (Orientation)."));
-    if (iso || sec) P.append(fs("View", field("Size ×", inp(e.zoom ?? 1, (v) => setItem(id, "zoom", v), { type: "number" })), iso ? field("Shaded", chk(e.shade !== false && e.shade !== "false", (v) => setItem(id, "shade", v ? "" : false))) : null));
+    const iso = id === "view:iso" || id === "view:iso3", sec = id === "view:section";
+    P.append(el("div", { class: "dw-note" }, iso ? "The isometric picture; its size" + (id === "view:iso" ? " and shading:" : ":") : sec ? "Section on sheet 2: drag the section line on the front view beside it to cut elsewhere, or click the line to turn or flip it." : "Drag the view to move it with its dimensions. Which views show, the front face and the turn: nothing selected (Sheet, Orientation)."));
+    if (iso) P.append(fs("View", field("Size ×", inp(e.zoom ?? 1, (v) => setItem(id, "zoom", v), { type: "number" })), id === "view:iso" ? field("Shaded", chk(e.shade !== false && e.shade !== "false", (v) => setItem(id, "shade", v ? "" : false))) : null));
     return P.append(moveFields(id, r));
   }
-  if (k === "secline") return P.append(fs("Section line", field("At Y from datum", num(e.at, (v) => setItem(id, "at", v === "" ? "" : +(+v).toFixed(4)))), field("Letter", inp(e.letter, (v) => setItem(id, "letter", v)))),
+  if (k === "secline") return P.append(fs("Section line",
+      field("Cut", sel(e.dir, [["v", "vertical (section beside the view)"], ["h", "horizontal (section below)"]], (v) => edit(() => { const o = item(id); o.dir = v; delete o.at; }))),
+      field(e.dir === "v" ? "At X from datum" : "At Y from datum", num(e.at, (v) => edit(() => { const o = item(id); if (v === "") delete o.at; else { o.at = +(+v).toFixed(4); o.dir = e.dir; } })), { title: "Empty: through the main bore (or the largest hole)" }),
+      field("Look the other way", chk(e.flip === true || e.flip === "true", (v) => edit(() => { const o = item(id); if (v) o.flip = true; else delete o.flip; o.dir = e.dir; })), { title: "Keep the other half of the part in the section" }),
+      field("Letter", inp(e.letter, (v) => setItem(id, "letter", v)))),
     el("div", { class: "dw-acts" }, el("button", { class: "btn small", onclick: () => edit(() => { item(id).hidden = !ov(id).hidden; }) }, ov(id).hidden ? "Show" : "Hide"), el("button", { class: "btn small", onclick: () => edit((x) => { delete x.items[id]; }) }, "Reset")));
   if (k === "gdt") return P.append(fs("Feature control frame", field("Characteristic", sel(e.sym, Object.entries(DR.GDT), (v) => setItem(id, "sym", v))), field("Tolerance", inp(e.val, (v) => setItem(id, "val", v)), { title: "e.g. 0.005, ⌀0.010 (M)" }), field("Datums", inp(e.datums, (v) => setItem(id, "datums", v), { ph: "A B C" }))), moveFields(id, r));
   if (k === "datum") return P.append(fs("Datum", field("Letter", inp(e.letter, (v) => setItem(id, "letter", v))), field("Box", sel(e.dir, [[1, "below"], [-1, "above"]], (v) => setItem(id, "dir", +v)))), moveFields(id, r));
@@ -320,6 +333,7 @@ function dimProps(id, r, e) {
   const out = [];
   if (H) out.push(fs("Value (drives the hole)", field(drives === "x" ? "X from datum" : "Y from datum", num(Math.abs(H.at[drives === "x" ? 0 : 1]), (v) => driveHole(H, drives, v)), { title: "Moves the hole (and every hole on the same line) to this distance from the datum" })));
   out.push(fs("Text", field("Value shown", inp(ov(id).text ?? "", (v) => setItem(id, "text", v), { ph: r.base.text, changed: !!ov(id).text }), { title: "Leave empty for the measured value. A typed value is underlined (not to scale) when it differs." }),
+    ov(id).text ? field("Underline (not to scale)", chk(ov(id).nts !== false && ov(id).nts !== "false", (v) => setItem(id, "nts", v ? "" : false)), { title: "A typed value that differs from the part is underlined. Untick it for a value that is meant to differ (a press-fit size)." }) : null,
     field("Decimals", sel(ov(id).dec ?? "", [["", "drawing default"], [0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]], (v) => setItem(id, "dec", v === "" ? "" : +v))),
     field("Prefix / suffix", el("div", { class: "pair" }, inp(e.prefix, (v) => setItem(id, "prefix", v), { ph: "2X" }), inp(e.suffix, (v) => setItem(id, "suffix", v), { ph: "TYP" })))),
   fs("Tolerance", ...tolFields(id, e)),
@@ -396,7 +410,10 @@ function docProps() {
     field("Units", sel(i.units, [["in", "inch"], ["mm", "millimetre"]], (v) => setI("units", v))),
     field("Decimals", sel(i.dec, [["auto", "automatic"], [0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]], (v) => setI("dec", v))),
     field("Scale", sel(i.scale, [["auto", "automatic (largest that fits)"], ...DR.SCALES.map(([v, l]) => [v, l])], (v) => setI("scale", v))),
+    field("Views", el("div", { class: "pair wrap" }, ...Object.entries(DR.VIEW_SETS).map(([k, l]) => el("label", { class: "chk" }, chk(st.cur.views.includes(k), (v) => { const set = new Set(st.cur.views); if (v) set.add(k); else set.delete(k); setI("views", ["top", "bottom", "left", "right"].filter((x) => set.has(x)).join(",") || "none"); }), " " + l)),
+      ed.views ? el("button", { class: "btn small", onclick: () => setI("views", "") }, "Automatic") : null), { div: true, title: "The views around the front view (third-angle). Automatic: left, right and bottom for a CAD part, top and right for a plate." }),
     field("Hole positions", sel(i.holeDims || "auto", Object.entries(DR.HOLE_DIMS), (v) => setI("holeDims", v === "auto" ? "" : v))),
+    field("Hole count", sel(i.countStyle || "suffix", Object.entries(DR.COUNT_STYLES), (v) => setI("countStyle", v))),
     field("Paper (PDF, print)", sel(i.paper, Object.keys(DR.PAPERS).map((p) => [p, `${p} (${DR.PAPERS[p].join(" × ")} mm)`]), (v) => setI("paper", v))),
     field("GD&T on the faces", chk(i.gdt, (v) => setI("gdt", v ? "" : false)), { title: "Flatness and parallelism of a plate's faces, datum A" })));
   out.push(fs("Default hole tolerance", field("Upper / lower", el("div", { class: "pair" }, inp(ed.tolUp ?? "", (v) => setI("tolUp", v), { ph: i.tolUp }), inp(ed.tolLo ?? "", (v) => setI("tolLo", v), { ph: i.tolLo }))),
@@ -405,7 +422,8 @@ function docProps() {
   out.push(fs("Orientation",
     field("Front view", sel(O.face || "auto", Object.entries(DR.FACES), (v) => setO("face", v === "auto" ? "" : v)), { title: "Which side of the part you look at in the front view; the top and right views follow (third-angle)" }),
     field("Turn", el("div", { class: "pair" }, inp(O.spin ?? 0, (v) => setO("spin", v || ""), { type: "number" }), el("span", { class: "u" }, "°"), el("button", { class: "btn small", onclick: () => setO("spin", (((+O.spin || 0) + 90) % 360) || "") }, "⟲ 90"), el("button", { class: "btn small", onclick: () => setO("spin", (((+O.spin || 0) - 90 + 360) % 360) || "") }, "⟳ 90"))),
-    field("Level the hole line", chk(O.align !== false, (v) => setO("align", v ? "" : false)), { title: "Turn the line through the two holes farthest apart horizontal (then Turn adds to it)" }),
+    field("Level the hole line", chk(O.align === true || (O.align !== false && !st.M.isCad), (v) => setO("align", v)), { title: "Turn the line through the two holes farthest apart horizontal (then Turn adds to it). Off: the part's model axes." }),
+    st.M.isCad ? field("Square to the bores", chk(O.square !== false, (v) => setO("square", v ? "" : false)), { title: st.M.squared ? `The bores are ${st.M.squared.toFixed(2)}° off the model's axes: the views look straight down them` : "Turn the part so its bores look straight at the front view" }) : null,
     field("Datum", sel(O.datum || "auto", datumOpts, (v) => setO("datum", v === "auto" ? "" : v)))));
   if (st.doc.file) out.push(fs("Imported file", el("div", { class: "dw-note" }, st.doc.file.name),
     field("Units of the file", sel(st.doc.file.units, Object.keys(UNIT_MM).map((u) => [u, u]), (v) => reunit(v)), { title: "If the part comes out 25.4 or 1000 times too big or small, the file's units were read wrong" })));
