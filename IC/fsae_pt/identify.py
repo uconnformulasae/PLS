@@ -29,7 +29,10 @@ ECU_CHANNELS = {
     "S8_lam1_01": "lambda", "S8_ect1": "ect", "S8_act1": "act", "S8_eot": "eot", "S8_eop": "eop",
     "S8_fuelConsVolHR": "fuel_used_l", "S8_FuelConsVolRA": "fuel_rate_lps", "S8_vbat": "vbat",
     "S8_gearCutState": "gear_cut", "S8_gearUpOut": "up_out", "S8_gearDownOut": "down_out",
-    "S8_ignFinal1": "ign", "S8_revLimitActiv": "rev_limit", "InlineAcc": "ax_imu", "LateralAcc": "ay_imu",
+    "S8_ignFinal1": "ign", "S8_revLimitActiv": "rev_limit",
+    # the logger's own IMU axes (deg/s, g): mapped to the car's axes by _orient_imu (the logger can be mounted turned)
+    "InlineAcc": "imu_inline", "LateralAcc": "imu_lateral", "YawRate": "imu_yaw", "RollRate": "imu_roll",
+    "PitchRate": "imu_pitch",
     "FBrakePressCorr": "brake_f", "GPS Latitude": "lat", "GPS Longitude": "lon", "S8_fp1": "fuel_press",
     "External Voltage": "v_ext",
 }
@@ -72,7 +75,88 @@ def read_ecu(path, fs=50.0) -> pd.DataFrame:
     if "map_bar" in df:
         df["map_Pa"] = df["map_bar"] * 1e5
     df.attrs["source"] = Path(path).name
+    _orient_imu(df, fs)
     return df
+
+
+def _corr(a, b):
+    m = np.isfinite(a) & np.isfinite(b)
+    return float(np.corrcoef(a[m], b[m])[0, 1]) if m.sum() > 50 and np.std(a[m]) > 0 and np.std(b[m]) > 0 else 0.0
+
+
+def _gps_yaw_rate(df, fs, smooth_s=0.5):
+    """Heading rate [rad/s, + left] of the GPS path (lat / lon), or None."""
+    if not {"lat", "lon"} <= set(df):
+        return None
+    lat, lon = df["lat"].to_numpy(), df["lon"].to_numpy()
+    if not (np.isfinite(lat).mean() > 0.9 and np.nanstd(lat) > 1e-6):
+        return None
+    lat0 = np.nanmedian(lat)
+    x = np.radians(lon - np.nanmedian(lon)) * 6378137.0 * np.cos(np.radians(lat0))
+    y = np.radians(lat - lat0) * 6378137.0
+    win = int(smooth_s * fs) | 1
+    x, y = pd.Series(x).interpolate(limit_direction="both").to_numpy(), pd.Series(y).interpolate(limit_direction="both").to_numpy()
+    vx, vy = signal.savgol_filter(x, win, 2, deriv=1, delta=1 / fs), signal.savgol_filter(y, win, 2, deriv=1, delta=1 / fs)
+    hdg = np.unwrap(np.arctan2(vy, vx))
+    return signal.savgol_filter(hdg, win, 2, deriv=1, delta=1 / fs)
+
+
+def _orient_imu(df, fs):
+    """Map the logger's IMU channels to the car's axes (ISO 8855: x forward, y left, z up) with the vehicle model's
+    signs, from the data itself, and drop the raw ones:
+        ax_imu, ay_imu [g]                      fore/aft = the accelerometer axis that follows d(GPS speed)/dt
+        yaw_rate [rad/s, + left]                sign from yaw_rate * v ~ ay
+        roll_rate [rad/s, + right side down]    the gyro axis of the accelerometer's lateral axis; + with d(ay)/dt
+        pitch_rate [rad/s, + nose down]         the other one; + with -d(ax)/dt (nose dives as braking builds)
+    The CT-16 and CT-17 loggers are mounted turned 90 deg: their 'LateralAcc' is the car's fore/aft axis and
+    'InlineAcc' its lateral axis (reversed). ``df.attrs["imu_orientation"]`` says what was found."""
+    if not {"imu_inline", "imu_lateral", "v"} <= set(df):
+        return
+    v = df["v_s"].to_numpy() if "v_s" in df else df["v"].to_numpy()
+    moving = v > 5.0
+    a = np.where(moving, df["a"].to_numpy(), np.nan) / 9.80665 if "a" in df else None
+    raw = {k: df[k].to_numpy() for k in ("imu_inline", "imu_lateral", "imu_yaw", "imu_roll", "imu_pitch") if k in df}
+    if a is None:
+        return
+    r_in, r_lat = _corr(raw["imu_inline"], a), _corr(raw["imu_lateral"], a)
+    turned = abs(r_lat) > abs(r_in)
+    r_x = r_lat if turned else r_in
+    if abs(r_x) < 0.5:
+        df.attrs["imu_orientation"] = f"not identified (|r| {abs(r_in):.2f} / {abs(r_lat):.2f} vs d(speed)/dt)"
+        df.drop(columns=list(raw), inplace=True)
+        return
+    ax = np.sign(r_x) * (raw["imu_lateral"] if turned else raw["imu_inline"])
+    ay_raw = raw["imu_inline"] if turned else raw["imu_lateral"]
+    note = [f"fore/aft = '{'LateralAcc' if turned else 'InlineAcc'}' (r {r_x:+.2f} vs d(speed)/dt"
+            f"{', reversed' if r_x < 0 else ''})" + (" - logger mounted turned 90 deg" if turned else "")]
+    df["ax_imu"] = ax
+    r_gps = _gps_yaw_rate(df, fs)                              # heading rate of the GPS path, + left (counter-clockwise)
+    if r_gps is not None:
+        r_gps = np.where(moving, r_gps, np.nan)
+        r_a = _corr(ay_raw, r_gps * v)                         # lateral accel = yaw rate x speed
+        s_ay = np.sign(r_a) or 1.0
+        note.append(f"lateral = '{'InlineAcc' if turned else 'LateralAcc'}' x {s_ay:+.0f} (r {abs(r_a):.2f} with GPS "
+                    f"yaw rate x speed)")
+    else:
+        s_ay = 1.0
+        note.append("lateral sign NOT checked (no GPS position)")
+    df["ay_imu"] = s_ay * ay_raw
+    if "imu_yaw" in raw:                                       # yaw: the same axis whichever way the logger turns
+        r_y = _corr(np.where(moving, raw["imu_yaw"], np.nan), r_gps) if r_gps is not None else 0.0
+        s_yaw = np.sign(r_y) or 1.0
+        df["yaw_rate"] = s_yaw * np.radians(raw["imu_yaw"])
+        note.append(f"yaw rate x {s_yaw:+.0f} (r {abs(r_y):.2f} with GPS yaw rate)")
+    win = int(0.5 * fs) | 1
+    dax = np.gradient(signal.savgol_filter(df["ax_imu"].to_numpy(), win, 2), 1 / fs)
+    day = np.gradient(signal.savgol_filter(df["ay_imu"].to_numpy(), win, 2), 1 / fs)
+    roll_src, pitch_src = ("imu_pitch", "imu_roll") if turned else ("imu_roll", "imu_pitch")
+    for out, src, ref in (("roll_rate", roll_src, day), ("pitch_rate", pitch_src, -dax)):
+        if src in raw:
+            r = _corr(np.where(moving, raw[src], np.nan), np.where(moving, ref, np.nan))
+            df[out] = (np.sign(r) or 1.0) * np.radians(raw[src])
+            note.append(f"{out} = '{'RollRate' if src == 'imu_roll' else 'PitchRate'}' x {np.sign(r) or 1:+.0f} (r {r:+.2f})")
+    df.drop(columns=list(raw), inplace=True)
+    df.attrs["imu_orientation"] = "; ".join(note)
 
 
 def load_logs(log_dir, pattern="*.xrk", fs=50.0):
