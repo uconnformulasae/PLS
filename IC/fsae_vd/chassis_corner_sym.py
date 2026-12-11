@@ -63,6 +63,13 @@ X_NAMES = (("n", "xi", "u", "v", "r", "z", "zd", "theta", "thetad", "phi", "phid
 U_NAMES = ("delta", "T_drive", "T_brake")
 Z_NAMES = ("ax", "ay")
 I_ZU, I_ZUD, I_UX, I_UY, I_OM = 11, 15, 19, 23, 27
+# split-axle driveline (``driveline="halfshafts"``): appended after X_NAMES, so every index above is unchanged
+#   omega_diff   diff carrier speed (= mean of the two side gears) [rad/s]
+#   omegad_diff  half the side-gear speed difference, right - left [rad/s]
+#   twist_rl/rr  halfshaft twist, side gear - wheel [rad]
+X_DRIVELINE = ("omega_diff", "omegad_diff", "twist_rl", "twist_rr")
+I_DL = len(X_NAMES)
+SIDE_GEAR_INERTIA = 0.001      # kg m^2 per side gear, ASSUMED (Drexler V3 side gear + spline)
 
 
 
@@ -285,7 +292,7 @@ class CornerChassisModel:
     x_names, u_names, z_names = X_NAMES, U_NAMES, Z_NAMES
 
     def __init__(self, veh, smoothing: CornerSmoothing | None = None, tire_temp_C=None, tire_damping=150.0,
-                 chassis=None, aero_fit=None, powertrain="auto", saturate_drive=True):
+                 chassis=None, aero_fit=None, powertrain="auto", saturate_drive=True, driveline="rigid"):
         """``tire_temp_C``: tire temperature for the (fixed) grip factor and hot pressure; default
         the optimum temperature (warm tires). ``tire_damping`` [N s/m] is ASSUMED.
 
@@ -293,7 +300,14 @@ class CornerChassisModel:
         fsae_vd simple powertrain, fsae_pt IC car or fsae_ev EV) or None (no drive limit, no
         driveline inertia). ``saturate_drive``: the dynamics use the drive torque smoothly clipped
         to [T_min, T_max] (a forward simulation can never exceed the powertrain); an optimiser may
-        instead set False and impose ``h_path(...) <= 0`` as a constraint."""
+        instead set False and impose ``h_path(...) <= 0`` as a constraint.
+
+        ``driveline``: "rigid" (the halfshafts are rigid: each rear wheel carries half the reflected driveline
+        inertia and the diff acts on the wheel speeds) or "halfshafts" (the car's split rear axle: the diff carrier
+        and side gears are states, each side gear drives its wheel through its own halfshaft, a torsional spring
+        and damper; the engine / gearbox inertia sits on the carrier, so it resists the axle speed but not the
+        speed difference between the wheels). Values from the powertrain config (``fsae_pt``: halfshaft,
+        differential, final drive, wheels), else its defaults. Adds ``X_DRIVELINE`` to the states."""
         from .multibody import Chassis
         from .tire_dynamic import TireStructure, TireThermal
         self.veh = veh
@@ -397,6 +411,8 @@ class CornerChassisModel:
         self.saturate = bool(saturate_drive) and powertrain is not None
         if powertrain is not None:
             self.notes += powertrain.notes
+        # ---- driveline
+        self._setup_driveline(driveline)
         # ---- functions
         x = ca.SX.sym("x", self.nx)
         u = ca.SX.sym("u", self.nu)
@@ -415,6 +431,34 @@ class CornerChassisModel:
         self._g = ca.Function("g", [z, ca.vertcat(x, u, k, road)], [g])
         self._root = ca.rootfinder("alg", "newton", self._g, {"abstol": 1e-9})
 
+    def _setup_driveline(self, driveline):
+        if driveline not in ("rigid", "halfshafts"):
+            raise ValueError(f"driveline must be 'rigid' or 'halfshafts', not {driveline!r}")
+        self.driveline = driveline
+        if driveline == "rigid":
+            return
+        from fsae_pt.config import Differential, FinalDrive, Halfshaft, Wheels
+        ptc = getattr(self.veh, "ptc", None)
+        hs = ptc.halfshaft if ptc is not None else Halfshaft()
+        df = ptc.differential if ptc is not None else Differential()
+        fd = ptc.final_drive if ptc is not None else FinalDrive()
+        wh = ptc.wheels if ptc is not None else Wheels()
+        self.hs_k, self.hs_c = float(hs.torsional_stiffness), float(hs.damping)
+        self.J_gear = SIDE_GEAR_INERTIA + 0.5 * float(hs.inertia)          # side gear + inboard half of the shaft
+        self.J_carrier = float(df.inertia) + float(fd.sprocket_inertia)    # + the reflected engine / gearbox (I_dl)
+        J_wr = float(wh.rear_corner_inertia) + 0.5 * float(hs.inertia)     # wheel, hub, rotor + outboard half
+        self.inertia = (self.inertia[0], self.inertia[1], J_wr, J_wr)
+        self.x_names = X_NAMES + X_DRIVELINE
+        self.nx = len(self.x_names)
+        f_hs = math.sqrt(self.hs_k / J_wr) / (2 * math.pi)
+        self.notes.append(
+            f"corner model: split rear axle - halfshafts {self.hs_k:.0f} N m/rad, {self.hs_c:.1f} N m s/rad "
+            f"(wheel-on-shaft mode ~{f_hs:.0f} Hz), side gears {self.J_gear:.4f} kg m^2, carrier "
+            f"{self.J_carrier:.3f} kg m^2 + driveline, rear wheels {J_wr:.3f} kg m^2"
+            + ("" if ptc is not None else " (fsae_pt defaults: no powertrain config)")
+            + ("; Drexler LSD between the side gears" if self.diff is not None else
+               "; open diff (no Drexler data): the side gears share the torque equally"))
+
     # ------------------------------------------------------------------ helpers
     def static_state(self, u0, kappa=0.0):
         """State at constant speed u0 on the static ride with free-rolling wheels (no slip)."""
@@ -424,6 +468,9 @@ class CornerChassisModel:
         for i in range(4):
             Re = self.S.R0 - self.rr_frac * self.dz0[i]
             x[I_OM + i] = u0 / Re
+        if self.driveline == "halfshafts":                  # carrier at the mean rear wheel speed, no twist
+            x[I_DL] = 0.5 * (x[I_OM + 2] + x[I_OM + 3])
+            x[I_DL + 1] = 0.5 * (x[I_OM + 3] - x[I_OM + 2])
         return x
 
     def solve_algebraic(self, x, u, kappa=0.0, z0=(0.0, 0.0), road=ROAD_FLAT):
@@ -497,7 +544,8 @@ class CornerChassisModel:
 
         # ---- wheel torques
         Tb = [Tb_in * self.bias / 2, Tb_in * self.bias / 2, Tb_in * (1 - self.bias) / 2, Tb_in * (1 - self.bias) / 2]
-        w_axle = 0.5 * (om[2] + om[3])
+        split = self.driveline == "halfshafts"
+        w_axle = x[I_DL] if split else 0.5 * (om[2] + om[3])
         if self.pt is not None:
             w_pos = _smax(w_axle, 0.0, sm.wheel_speed)                # the fits hold for forward rotation
             T_hi = self.pt.T_max(w_pos)
@@ -508,12 +556,29 @@ class CornerChassisModel:
         else:
             T_hi, T_lo, I_dl, T_ax = 1e5, -1e5, 0.0, Td_in
             P_src = T_ax * w_axle
-        if self.diff is not None:
-            Td = drexler_torques(self.diff, T_ax, om[2], om[3], ca.sqrt, ca.tanh)
+        if split:
+            # carrier speed wa and half difference wd: side gears wa -+ wd. The Drexler (or an open diff) splits
+            # the carrier torque between the side gears; each side gear drives its wheel through its halfshaft
+            wa, wd = x[I_DL], x[I_DL + 1]
+            wo = (wa - wd, wa + wd)
+            if self.diff is not None:
+                _, _, TL, TR = drexler_torques(self.diff, T_ax, wo[0], wo[1], ca.sqrt, ca.tanh)
+            else:
+                TL = TR = 0.5 * T_ax
+            T_hs = [self.hs_k * x[I_DL + 2 + j] + self.hs_c * (wo[j] - om[2 + j]) for j in range(2)]
+            Td = [0.0, 0.0, T_hs[0], T_hs[1]]
+            inertia = list(self.inertia)
+            d_dl = [(T_ax - T_hs[0] - T_hs[1]) / (self.J_carrier + I_dl + 2 * self.J_gear),
+                    (-(TL - T_hs[0]) + (TR - T_hs[1])) / (2 * self.J_gear),
+                    wo[0] - om[2], wo[1] - om[3]]
         else:
-            sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if self.diff_load else 0.5
-            Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
-        inertia = [self.inertia[0], self.inertia[1], self.inertia[2] + I_dl / 2, self.inertia[3] + I_dl / 2]
+            if self.diff is not None:
+                Td = drexler_torques(self.diff, T_ax, om[2], om[3], ca.sqrt, ca.tanh)
+            else:
+                sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if self.diff_load else 0.5
+                Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
+            inertia = [self.inertia[0], self.inertia[1], self.inertia[2] + I_dl / 2, self.inertia[3] + I_dl / 2]
+            d_dl = []
 
         # ---- tires: carcass slip, wheel spin, forces
         Fxb = Fyb = Mz = 0
@@ -595,14 +660,15 @@ class CornerChassisModel:
         sdot = (u * ca.cos(xi) - v * ca.sin(xi)) / (1 - n * kc)
         dn = u * ca.sin(xi) + v * ca.cos(xi)
         dxi = r - kc * sdot
-        xdot = ca.vertcat(dn, dxi, du, dv, dr, zd, zdd, thd, thdd, phd, phdd, *zud, *zudd, *d_ux, *d_uy, *d_om)
+        xdot = ca.vertcat(dn, dxi, du, dv, dr, zd, zdd, thd, thdd, phd, phdd, *zud, *zudd, *d_ux, *d_uy, *d_om, *d_dl)
         g = ca.vertcat(ax_a - (du - v * r - gx), ay_a - (dv + us * r - gy))
         out = {"Fz": ca.vertcat(*Fz), "travel": ca.vertcat(*trav), "F_susp": ca.vertcat(*F_up),
                "rc_height": ca.vertcat(*rc), "camber": ca.vertcat(*cam), "toe": ca.vertcat(*toe),
                **{k: ca.vertcat(*v_) for k, v_ in ch_out.items()},
                "s_dot": sdot, "downforce": Fa, "drag": D, "ax": du - v * r, "ay": dv + us * r,
                "omega_axle": w_axle, "T_drive": T_ax, "T_drive_max": T_hi, "T_drive_min": T_lo,
-               "I_driveline": I_dl, "P_source": P_src}
+               "I_driveline": I_dl, "P_source": P_src,
+               "T_halfshaft": ca.vertcat(Td[2], Td[3])}           # rear wheel drive torque (the shaft when split)
         return xdot, g, out
 
 

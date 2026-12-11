@@ -97,6 +97,7 @@ class PowertrainSym:
         self.f_Tmin = SmoothPWL(omega, T_min, _knots(omega, T_min), width=0.5)
         self.f_I = SmoothPWL(omega, I_dl, _knots(omega, I_dl), width=0.5) if np.ptp(I_dl) > 0 else None
         self.I_const = float(I_dl[0])
+        self._I_floor = 0.1 * max(float(np.min(I_dl)), 1e-4)
         self.notes = notes
         self.store = store or {}
         self.data = {"omega": omega, "T_max": T_max, "T_min": T_min, "I_driveline": I_dl}
@@ -109,7 +110,16 @@ class PowertrainSym:
         return self.f_Tmin(w)
 
     def I_driveline(self, w):
-        return self.f_I(w) if self.f_I is not None else self.I_const
+        """Reflected driveline inertia at axle speed w. The smooth fit rings at the steps (gear change,
+        clutch lock-up) and can dip below zero there, which a split-axle carrier (small inertia of its own)
+        cannot take: floored smoothly at 10 % of the smallest tabulated value."""
+        if self.f_I is None:
+            return self.I_const
+        I = self.f_I(w)
+        lo, e = self._I_floor, 0.2 * self._I_floor
+        if isinstance(I, (ca.SX, ca.MX, ca.DM)):
+            return 0.5 * (I + lo + ca.sqrt((I - lo) ** 2 + e * e))
+        return 0.5 * (I + lo + np.sqrt((I - lo) ** 2 + e * e))
 
     def P_source(self, w, T):
         """Power from the energy store [W] at axle speed w and axle torque T."""

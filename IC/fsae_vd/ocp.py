@@ -52,7 +52,7 @@ from .units import G0
 
 # typical magnitudes used to scale the decision variables (by name prefix)
 _SCALES = {"n": 1.0, "xi": 0.2, "u": 20.0, "v": 1.0, "r": 1.0, "z": 0.01, "zd": 0.1, "theta": 0.01, "thetad": 0.1,
-           "phi": 0.02, "phid": 0.2, "alpha": 0.05, "zu": 0.005, "zud": 0.1, "ux": 0.01, "uy": 0.01, "omega": 100.0,
+           "phi": 0.02, "phid": 0.2, "alpha": 0.05, "zu": 0.005, "zud": 0.1, "ux": 0.01, "uy": 0.01, "omega": 100.0, "omegad": 5.0, "twist": 0.02,
            "delta": 0.2, "F_drive": 1000.0, "F_brake": 2000.0, "T_drive": 300.0, "T_brake": 500.0,
            "Fx_sum": 2000.0, "ax": 10.0, "ay": 15.0, "Fy_front": 2000.0,
            # full-car multibody model (fsae_mbd.car_sym): wheel travel, its rate, and the accelerations
