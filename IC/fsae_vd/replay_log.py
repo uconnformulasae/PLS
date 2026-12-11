@@ -1,0 +1,278 @@
+"""Roadmap V01: replay a logged run through the corner model and measure how closely the model follows the car.
+
+The model drives the logged run's own GPS line with the logged pedals; what it does is compared with what the car
+did, on a common distance grid:
+
+    run = load_run("data/logs/2026_MIS_AutoX_Jack_2540.xrk", 104.0, 160.0, cfg, ptc)
+    model = CornerChassisModel(for_model(PTVehicle(cfg, ptc), "corner"), driveline="halfshafts")
+    res = replay(model, run, mode="pedals")
+    res.metrics                         # rms error / correlation of speed, ax, ay, yaw / roll / pitch rate, run time
+
+Driver (the car has no steering sensor yet, roadmap D14 - so the steering is the model's, not the driver's):
+    steering   preview path follower on the model's own path coordinates (lateral offset n, heading error xi)
+               with yaw-rate damping (what a driver does on a car that starts to rotate):
+               delta = L * kappa(s + v T_preview) - k_n n - k_xi xi + k_r (kappa(s) v - r),
+               rate- and angle-limited as the optimiser
+    pedals     mode "pedals": open loop. Engine torque = T_min + f (T_max - T_min) at the model's axle speed,
+               f = manifold pressure scaled between closed throttle and wide open (torque follows MAP closely on
+               an IC engine; tps is the fallback). Brake torque from the front line pressure x torque_per_bar,
+               the rear pressure from brakes.rear_pressure_ratio (the CT-17 rear sensor is faulty).
+               Speed is an output: the test of grip, power, drag and braking together.
+               mode "speed": the model tracks the logged speed (feed-forward of the logged acceleration + P);
+               the torques it needed are compared with the pedals instead. Isolates the chassis response
+               (ay, yaw, roll, pitch) from longitudinal drift.
+
+What it can test today: speed / time (pedals), lateral and longitudinal acceleration, yaw, roll and pitch rate
+response along the run. What it cannot: steering gain or understeer (no steering sensor), the diff and halfshafts
+(the 2026 wheel-speed channels read zero), rear brake balance (faulty rear sensor).
+"""
+from __future__ import annotations
+
+import dataclasses as dc
+import math
+
+import casadi as ca
+import numpy as np
+import pandas as pd
+from scipy.ndimage import gaussian_filter1d
+
+from .chassis_corner_sym import I_OM
+from .units import G0
+
+GPS_SIGMA = 1.0         # m: smoothing of the GPS line (10 Hz GPS noise)
+DS = 0.5                # m: track resolution
+V_START = 3.0           # m/s: the run starts once the car moves
+
+
+@dc.dataclass
+class LoggedRun:
+    name: str
+    df: pd.DataFrame            # t, s, v, ax, ay [m/s^2], yaw_rate, roll_rate, pitch_rate [rad/s], throttle [0-1],
+                                # p_front, p_rear [bar] on the log's own time base, s along ``track``
+    track: object               # fsae_vd.track.Track of the run's own GPS line
+    notes: list
+
+
+@dc.dataclass
+class ReplayResult:
+    run: str
+    mode: str
+    df: pd.DataFrame            # common distance grid: s, *_log, *_model
+    metrics: dict
+    completed: bool
+    notes: list
+    error: str = ""
+
+
+# =========================================================================== log
+def load_run(path, t0, t1, cfg, ptc=None, fs=50.0) -> LoggedRun:
+    """One run of an AiM log between logger times t0..t1 [s] (fsae_pt.identify.read_ecu: IMU on the car's axes)."""
+    from fsae_pt.identify import read_ecu
+    from .track import from_xy
+    d = read_ecu(path, fs)
+    notes = [f"IMU: {d.attrs.get('imu_orientation', 'n/a')}"]
+    d = d[(d["t"] >= t0) & (d["t"] <= t1)].reset_index(drop=True)
+    mov = np.flatnonzero(d["v_s"].to_numpy() > V_START)
+    if mov.size == 0:
+        raise ValueError(f"{path}: the car does not move between {t0} and {t1} s")
+    d = d.iloc[mov[0]:mov[-1] + 1].reset_index(drop=True)
+    lat, lon = d["lat"].to_numpy(), d["lon"].to_numpy()
+    lat0, lon0 = np.nanmedian(lat), np.nanmedian(lon)
+    x = np.radians(lon - lon0) * 6378137.0 * np.cos(np.radians(lat0))
+    y = np.radians(lat - lat0) * 6378137.0
+    # GPS (10 Hz, held between fixes on the 50 Hz base): keep moves, resample, smooth, build the line
+    keep = np.r_[True, np.hypot(np.diff(x), np.diff(y)) > 1e-3]
+    xs, ys = x[keep], y[keep]
+    sg = np.r_[0.0, np.cumsum(np.hypot(np.diff(xs), np.diff(ys)))]
+    u = np.arange(0.0, sg[-1], DS)
+    cx = gaussian_filter1d(np.interp(u, sg, xs), GPS_SIGMA / DS, mode="nearest")
+    cy = gaussian_filter1d(np.interp(u, sg, ys), GPS_SIGMA / DS, mode="nearest")
+    tr = from_xy(cx, cy, DS, 0.02, name=f"{getattr(path, 'stem', str(path))} {t0:.0f}-{t1:.0f} s", closed=False)
+    # distance of each log sample along the line: the logged speed integrated, scaled to the line's length
+    s = d["s"].to_numpy() - d["s"].iloc[0]
+    s = s * (tr.length / max(s[-1], 1.0))
+    notes.append(f"line {tr.length:.0f} m from GPS (smoothed {GPS_SIGMA} m); integrated speed scaled by "
+                 f"{tr.length / max(d['s'].iloc[-1] - d['s'].iloc[0], 1.0):.3f} to match it")
+    # pedals
+    if "map_bar" in d and d["map_bar"].notna().mean() > 0.9:
+        mp = d["map_bar"].to_numpy()
+        closed = np.nanpercentile(mp[d["tps"].to_numpy() < 12], 5) if (d["tps"] < 12).any() else np.nanmin(mp)
+        wot = np.nanpercentile(mp[d["tps"].to_numpy() > 95], 50) if (d["tps"] > 95).any() else np.nanmax(mp)
+        thr = np.clip((mp - closed) / max(wot - closed, 1e-3), 0.0, 1.0)
+        notes.append(f"engine load from manifold pressure: closed {closed:.2f} bar, wide open {wot:.2f} bar")
+    else:
+        thr = np.clip(d["tps"].to_numpy() / 100.0, 0.0, 1.0)
+        notes.append("engine load from throttle position (no MAP)")
+    pf = np.clip(d["brake_f"].to_numpy(), 0.0, None) if "brake_f" in d else np.zeros(len(d))
+    br = cfg.brakes
+    ratio = float(br.rear_pressure_ratio or 1.0)
+    offset = float(br.rear_pressure_offset or 0.0) / 1e5                 # config in Pa
+    pr = np.where(pf > 0.5, ratio * pf + offset, 0.0)
+    notes.append(f"rear line pressure = {ratio:.3f} x front + {offset:.2f} bar (rear sensor not used)")
+    out = pd.DataFrame({"t": d["t"].to_numpy() - d["t"].iloc[0], "s": s, "v": d["v_s"].to_numpy(),
+                        "ax": d["ax_imu"].to_numpy() * G0 if "ax_imu" in d else np.nan,
+                        "ay": d["ay_imu"].to_numpy() * G0 if "ay_imu" in d else np.nan,
+                        "yaw_rate": d.get("yaw_rate", np.nan), "roll_rate": d.get("roll_rate", np.nan),
+                        "pitch_rate": d.get("pitch_rate", np.nan), "throttle": thr, "p_front": pf, "p_rear": pr})
+    return LoggedRun(tr.name, out, tr, notes)
+
+
+# =========================================================================== replay
+def _stepper(model, dt):
+    x = ca.SX.sym("x", model.nx)
+    z = ca.SX.sym("z", model.nz)
+    p = ca.SX.sym("p", model.nu + 1)                        # inputs + path curvature
+    xd, g = model.f_time(x, p[:model.nu], z, p[model.nu])
+    return ca.integrator("replay_step", "idas", {"x": x, "z": z, "p": p, "ode": xd, "alg": g}, 0.0, dt,
+                         {"abstol": 1e-6, "reltol": 1e-6, "max_num_steps": 20000})
+
+
+def replay(model, run: LoggedRun, mode="pedals", dt=0.01, preview=0.35, k_n=0.08, k_xi=0.8, k_r=0.10,
+           steer_rate=2.0, steer_max_deg=25.0, k_v=2.0, t_max=None) -> ReplayResult:
+    """Drive ``run`` with the corner model (see module docstring). Returns the comparison on a 1 m grid."""
+    if mode not in ("pedals", "speed"):
+        raise ValueError("mode is 'pedals' or 'speed'")
+    veh = model.veh
+    L = veh.L
+    tr = run.track
+    log = run.df
+    s_log = log["s"].to_numpy()
+    kap = lambda s: float(np.interp(s, tr.s, tr.kappa))
+    lg = lambda col, s: float(np.interp(s, s_log, log[col].to_numpy()))
+    tpb = veh.cfg.brakes
+    kf = float(tpb.torque_per_bar_front or 0.0) * 1e5           # config in N m/Pa; the log in bar
+    kr = float(tpb.torque_per_bar_rear or 0.0) * 1e5
+    a_log = np.gradient(log["v"].to_numpy(), log["t"].to_numpy())
+    R = model.S.R0
+    step = _stepper(model, dt)
+    x = model.static_state(float(log["v"].iloc[0]), kap(0.0))
+    u = np.zeros(model.nu)
+    z = model.solve_algebraic(x, u, kap(0.0))
+    ch = model.channels(x, u, z, kap(0.0))
+    s, t, delta = 0.0, 0.0, L * kap(0.0)
+    rows, err, notes = [], "", []
+    t_end = t_max or 2.0 * float(log["t"].iloc[-1]) + 10.0
+    i_n, i_xi = list(model.x_names).index("n"), list(model.x_names).index("xi")
+    while s < tr.length - 1.0 and t < t_end:
+        v = max(float(x[2]), 0.5)
+        # steering: preview feed-forward + path feedback, rate and angle limited
+        d_cmd = (L * kap(min(s + v * preview, tr.length)) - k_n * x[i_n] - k_xi * x[i_xi]
+                 + k_r * (kap(s) * v - x[4]))
+        d_cmd = float(np.clip(d_cmd, -math.radians(steer_max_deg), math.radians(steer_max_deg)))
+        delta += float(np.clip(d_cmd - delta, -steer_rate * dt, steer_rate * dt))
+        T_hi, T_lo = float(ch["T_drive_max"][0]), float(ch["T_drive_min"][0])
+        if mode == "pedals":
+            thr, pf, pr = lg("throttle", s), lg("p_front", s), lg("p_rear", s)
+            T_b = 2.0 * (kf * pf + kr * pr)
+            T_d = T_lo + thr * (T_hi - T_lo) if pf < 1.0 else T_lo
+        else:
+            a_cmd = float(np.interp(s, s_log, a_log)) + k_v * (lg("v", s) - float(x[2]))
+            F = veh.m * a_cmd + float(ch["drag"][0])
+            T_d = float(np.clip(F * R, T_lo, T_hi)) if F > 0 else T_lo
+            T_b = max(-F * R, 0.0)
+        u = np.array([delta, T_d, T_b])
+        kc = kap(s)
+        try:
+            r = step(x0=x, z0=z, p=np.r_[u, kc])
+        except RuntimeError as e:
+            err = f"integration failed at s = {s:.0f} m, t = {t:.2f} s: {str(e).splitlines()[-1]}"
+            break
+        x, z = np.asarray(r["xf"]).ravel(), np.asarray(r["zf"]).ravel()
+        ch = model.channels(x, u, z, kc)
+        s += float(ch["s_dot"][0]) * dt
+        t += dt
+        rows.append({"t": t, "s": s, "v": float(x[2]), "ax": float(ch["ax"][0]), "ay": float(ch["ay"][0]),
+                     "yaw_rate": float(x[4]), "roll_rate": float(x[list(model.x_names).index("phid")]),
+                     "pitch_rate": float(x[list(model.x_names).index("thetad")]), "n": float(x[i_n]),
+                     "delta": delta, "T_drive": T_d, "T_brake": T_b,
+                     "omega_rl": float(x[I_OM + 2]), "omega_rr": float(x[I_OM + 3])})
+        if abs(x[i_n]) > 5.0:
+            err = f"left the line at s = {s:.0f} m (|n| > 5 m): the driver lost the car"
+            break
+    m = pd.DataFrame(rows)
+    completed = not err and len(m) and m["s"].iloc[-1] >= tr.length - 1.5
+    if not completed and not err:
+        err = f"ran out of time at s = {m['s'].iloc[-1] if len(m) else 0:.0f} m"
+    grid = np.arange(0.0, (m["s"].iloc[-1] if len(m) else 0.0), 1.0)
+    out = pd.DataFrame({"s": grid})
+    for col in ("t", "v", "ax", "ay", "yaw_rate", "roll_rate", "pitch_rate"):
+        out[f"{col}_log"] = np.interp(grid, s_log, log[col].to_numpy())
+        out[f"{col}_model"] = np.interp(grid, m["s"], m[col]) if len(m) else np.nan
+    for col in ("n", "delta", "T_drive", "T_brake"):
+        out[col] = np.interp(grid, m["s"], m[col]) if len(m) else np.nan
+    out["throttle_log"] = np.interp(grid, s_log, log["throttle"].to_numpy())
+    out["p_front_log"] = np.interp(grid, s_log, log["p_front"].to_numpy())
+    return ReplayResult(run.name, mode, out, metrics(out, completed, mode), bool(completed), run.notes + notes, err)
+
+
+def metrics(df, completed=True, mode="pedals") -> dict:
+    """RMS error and correlation of each channel along the run, and the run time."""
+    out = {"completed": bool(completed), "distance_m": float(df["s"].iloc[-1]) if len(df) else 0.0}
+    for col, unit, scale in (("v", "m/s", 1.0), ("ax", "g", 1 / G0), ("ay", "g", 1 / G0),
+                             ("yaw_rate", "deg/s", 180 / math.pi), ("roll_rate", "deg/s", 180 / math.pi),
+                             ("pitch_rate", "deg/s", 180 / math.pi)):
+        a, b = df[f"{col}_log"].to_numpy() * scale, df[f"{col}_model"].to_numpy() * scale
+        ok = np.isfinite(a) & np.isfinite(b)
+        if ok.sum() < 20:
+            continue
+        out[f"{col}_rms_{unit}"] = float(np.sqrt(np.mean((a[ok] - b[ok]) ** 2)))
+        out[f"{col}_log_rms_{unit}"] = float(np.sqrt(np.mean(a[ok] ** 2)))
+        out[f"{col}_corr"] = float(np.corrcoef(a[ok], b[ok])[0, 1]) if np.std(a[ok]) > 0 and np.std(b[ok]) > 0 else np.nan
+    if completed and len(df):
+        out["time_log_s"] = float(df["t_log"].iloc[-1])
+        out["time_model_s"] = float(df["t_model"].iloc[-1])
+        out["time_err_pct"] = 100.0 * (out["time_model_s"] / out["time_log_s"] - 1.0)
+    out["max_path_offset_m"] = float(np.nanmax(np.abs(df["n"]))) if len(df) else np.nan
+    return out
+
+
+# =========================================================================== grip envelope
+def grip_envelope_check(run: LoggedRun, veh, tol_g=0.05, smooth_s=0.3, min_len_m=3.0, ggv=None):
+    """Where did the logged car do more than the model's tires allow? Compares each logged (ax, ay) with the
+    model's tire-limited g-g-V envelope (``veh.traction_ggv()``: the calibrated grip, aero and load transfer, no
+    engine limit) at the logged speed:
+
+        lat_excess_g   |ay| - ay_max(v)                                    (pure cornering grip)
+        lon_excess_g   ax - ax_acc(v, ay) when driving, -ax - ax_brk(v, ay) when braking (combined grip)
+        excess_g       the larger; > tol_g counts (IMU noise, the roll's gravity component, ~0.03 g)
+
+    Returns (per-sample DataFrame on the run's distance, segments DataFrame: one row per stretch of at least
+    ``min_len_m`` metres over the envelope, with where, how fast, how much and which way)."""
+    d = run.df
+    t = d["t"].to_numpy()
+    fs = 1.0 / max(np.median(np.diff(t)), 1e-3)
+    w = max(int(smooth_s * fs) | 1, 3)
+    from scipy.signal import savgol_filter
+    ax = savgol_filter(d["ax"].to_numpy(), w, 1)
+    ay = savgol_filter(d["ay"].to_numpy(), w, 1)
+    v = d["v"].to_numpy()
+    g = ggv if ggv is not None else veh.traction_ggv(n_v=30, n_ay=21)
+    aym = np.interp(np.clip(v, g.v[0], g.v[-1]), g.v, g.ay_max)
+    ayc = np.minimum(np.abs(ay), aym * 0.999)
+    acc = np.asarray(g._interp(g.ax_acc, v, ayc), float)
+    brk = np.asarray(g._interp(g.ax_brk, v, ayc), float)
+    lat = (np.abs(ay) - aym) / G0
+    lon = np.where(ax >= 0, ax - acc, -ax - brk) / G0
+    lon = np.where(np.abs(ay) > aym, np.nan, lon)                 # past the lateral limit the combined term is moot
+    exc = np.fmax(lat, lon)
+    out = pd.DataFrame({"s": d["s"], "t": t, "v": v, "ax_g": ax / G0, "ay_g": ay / G0, "ay_max_g": aym / G0,
+                        "ax_cap_g": np.where(ax >= 0, acc, -brk) / G0, "lat_excess_g": lat, "lon_excess_g": lon,
+                        "excess_g": exc})
+    over = np.nan_to_num(exc, nan=-1.0) > tol_g
+    segs = []
+    edges = np.flatnonzero(np.diff(np.r_[0, over.astype(int), 0]))
+    for a, b in zip(edges[::2], edges[1::2]):
+        s0, s1 = float(out["s"].iloc[a]), float(out["s"].iloc[b - 1])
+        if s1 - s0 < min_len_m:
+            continue
+        seg = out.iloc[a:b]
+        k = int(np.nanargmax(seg["excess_g"].to_numpy()))
+        pk = seg.iloc[k]
+        lat_pk, lon_pk = pk["lat_excess_g"], pk["lon_excess_g"]
+        kind = ("cornering" if not np.isfinite(lon_pk) or lat_pk >= lon_pk else
+                ("cornering + drive" if pk["ax_g"] >= 0 else "cornering + braking") if abs(pk["ay_g"]) > 0.3 else
+                ("drive" if pk["ax_g"] >= 0 else "braking"))
+        segs.append({"s_from": s0, "s_to": s1, "length_m": s1 - s0, "v_mps": float(pk["v"]),
+                     "ay_g": float(pk["ay_g"]), "ax_g": float(pk["ax_g"]), "ay_max_g": float(pk["ay_max_g"]),
+                     "ax_cap_g": float(pk["ax_cap_g"]), "peak_excess_g": float(pk["excess_g"]), "kind": kind})
+    return out, pd.DataFrame(segs)
