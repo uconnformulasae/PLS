@@ -292,6 +292,10 @@ tire_dynamics:                      # tire deformation, slip dynamics, wheel spi
   carcass_kx: 175 kN/m              # ASSUMED -> longitudinal relaxation ~0.12 m at 700 N
   carcass_ky: 70 kN/m               # ASSUMED -> lateral relaxation ~0.24 m at 700 N
   sliding_friction_ratio: 0.80      # ASSUMED locked-wheel / peak friction
+  patch_width_fraction: 0.98        # chalk test 2026-12-10 (old tires): FR 7.3 in, FL 7.4 in of 7.5 in tread used,
+                                    #   rears full width (1.0). Fronts left the OUTSIDE edge -> slightly too much
+                                    #   negative camber; sim agrees (+0.02-0.03 in front shim suggested). Chalk shows
+                                    #   tread swept over the run, not the static patch - recheck on fresh tires.
   wheel_inertia_front: 0.18         # kg*m^2, ASSUMED
   wheel_inertia_rear: 0.30          # kg*m^2, ASSUMED (incl. half-shaft and diff share)
   thermal: true
