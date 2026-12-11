@@ -13,14 +13,30 @@ Driver (the car has no steering sensor yet, roadmap D14 - so the steering is the
                with yaw-rate damping (what a driver does on a car that starts to rotate):
                delta = L * kappa(s + v T_preview) - k_n n - k_xi xi + k_r (kappa(s) v - r),
                rate- and angle-limited as the optimiser
-    pedals     mode "pedals": open loop. Engine torque = T_min + f (T_max - T_min) at the model's axle speed,
-               f = manifold pressure scaled between closed throttle and wide open (torque follows MAP closely on
-               an IC engine; tps is the fallback). Brake torque from the front line pressure x torque_per_bar,
-               the rear pressure from brakes.rear_pressure_ratio (the CT-17 rear sensor is faulty).
-               Speed is an output: the test of grip, power, drag and braking together.
+    pedals     mode "pedals": throttle open loop. Engine torque = T_min + f (T_max - T_min) at the model's axle
+               speed, f = manifold pressure scaled between closed throttle and wide open (torque follows MAP
+               closely on an IC engine; tps is the fallback), also while braking (blips, trail throttle).
+               Brakes: the logged line pressure x torque_per_bar (rear pressure from brakes.rear_pressure_ratio,
+               the CT-17 rear sensor is faulty) as feed-forward, plus a correction toward the logged speed
+               (gain ``k_brake``): a driver brakes to a corner speed, not to a pressure at a distance, and open
+               loop a small speed deficit at the brake point becomes a stop at the apex. The correction's share
+               of the brake torque is reported (``brake_correction_pct``): large means the model's braking or its
+               speed into the zone differs from the car's. Speed is an output of the throttle: the test of grip,
+               power, drag and traction.
                mode "speed": the model tracks the logged speed (feed-forward of the logged acceleration + P);
                the torques it needed are compared with the pedals instead. Isolates the chassis response
                (ay, yaw, roll, pitch) from longitudinal drift.
+    lock / spin the driver eases off the brake when a wheel locks (slip ratio below -KAPPA_LOCK) and off the
+               throttle when a rear wheel spins (above KAPPA_SPIN), and comes back on at a pedal rate - what
+               a driver does on the limit (the car has no ABS or traction control). How often this happens is
+               reported (``brake_modulated_pct``, ``drive_modulated_pct``): where the model locks or spins
+               a wheel that the real car did not, its brake balance or longitudinal grip is off.
+
+Resets: where the model cannot do what the car did (it leaves the line by more than ``N_RESET`` m, spins past
+``BETA_RESET`` deg of body slip, or the integrator fails), the spot and the reason are recorded and the model is
+restarted on the line at the logged speed ``S_SKIP`` m further on, so every run reaches the end. The reset list is
+the result: each one is a place where the model's grip, balance or power differs from the car's. Speeds and times
+after a reset restart from the log, so compare ``time_err_pct`` only on runs without resets.
 
 What it can test today: speed / time (pedals), lateral and longitudinal acceleration, yaw, roll and pitch rate
 response along the run. What it cannot: steering gain or understeer (no steering sensor), the diff and halfshafts
@@ -42,6 +58,14 @@ from .units import G0
 GPS_SIGMA = 1.0         # m: smoothing of the GPS line (10 Hz GPS noise)
 DS = 0.5                # m: track resolution
 V_START = 3.0           # m/s: the run starts once the car moves
+KAPPA_LOCK = 0.10       # slip ratio past which the driver feels a wheel locking and eases the brake
+KAPPA_SPIN = 0.15       # rear slip ratio past which the driver eases the throttle
+PEDAL_OFF = 10.0        # 1/s: how fast the driver eases off (scale 1 -> 0 in 0.1 s)
+PEDAL_ON = 4.0          # 1/s: how fast the driver gets back on
+N_RESET = 2.5           # m: off the line by more than this -> reset (the cones are ~1.5 m either side)
+BETA_RESET = 20.0       # deg: body slip past this -> the model has spun, reset
+S_SKIP = 2.0            # m: a reset restarts this far past the spot
+MAX_RESETS = 25
 
 
 @dc.dataclass
@@ -62,6 +86,7 @@ class ReplayResult:
     completed: bool
     notes: list
     error: str = ""
+    events: pd.DataFrame = dc.field(default_factory=pd.DataFrame)   # resets: where the model could not follow
 
 
 # =========================================================================== log
@@ -128,7 +153,8 @@ def _stepper(model, dt):
 
 
 def replay(model, run: LoggedRun, mode="pedals", dt=0.01, preview=0.35, k_n=0.08, k_xi=0.8, k_r=0.10,
-           steer_rate=2.0, steer_max_deg=25.0, k_v=2.0, t_max=None) -> ReplayResult:
+           steer_rate=2.0, steer_max_deg=25.0, k_v=2.0, k_brake=1.0, t_max=None,
+           resets=True) -> ReplayResult:
     """Drive ``run`` with the corner model (see module docstring). Returns the comparison on a 1 m grid."""
     if mode not in ("pedals", "speed"):
         raise ValueError("mode is 'pedals' or 'speed'")
@@ -150,9 +176,11 @@ def replay(model, run: LoggedRun, mode="pedals", dt=0.01, preview=0.35, k_n=0.08
     z = model.solve_algebraic(x, u, kap(0.0))
     ch = model.channels(x, u, z, kap(0.0))
     s, t, delta = 0.0, 0.0, L * kap(0.0)
-    rows, err, notes = [], "", []
+    rows, err, notes, events = [], "", [], []
     t_end = t_max or 2.0 * float(log["t"].iloc[-1]) + 10.0
     i_n, i_xi = list(model.x_names).index("n"), list(model.x_names).index("xi")
+    b_scale, d_scale = 1.0, 1.0                                 # driver's brake / throttle modulation
+    bc_num, bc_den = 0.0, 0.0                                   # brake correction vs the logged brake torque
     while s < tr.length - 1.0 and t < t_end:
         v = max(float(x[2]), 0.5)
         # steering: preview feed-forward + path feedback, rate and angle limited
@@ -163,32 +191,64 @@ def replay(model, run: LoggedRun, mode="pedals", dt=0.01, preview=0.35, k_n=0.08
         T_hi, T_lo = float(ch["T_drive_max"][0]), float(ch["T_drive_min"][0])
         if mode == "pedals":
             thr, pf, pr = lg("throttle", s), lg("p_front", s), lg("p_rear", s)
-            T_b = 2.0 * (kf * pf + kr * pr)
-            T_d = T_lo + thr * (T_hi - T_lo) if pf < 1.0 else T_lo
+            T_b = T_b_log = 2.0 * (kf * pf + kr * pr)
+            if pf >= 1.0:                                          # braking zone: brake toward the logged speed
+                T_b = max(T_b_log + k_brake * veh.m * R * (float(x[2]) - lg("v", s)), 0.0)
+                bc_num += abs(T_b - T_b_log)
+                bc_den += T_b_log
+            T_d = T_lo + thr * (T_hi - T_lo)
         else:
             a_cmd = float(np.interp(s, s_log, a_log)) + k_v * (lg("v", s) - float(x[2]))
             F = veh.m * a_cmd + float(ch["drag"][0])
             T_d = float(np.clip(F * R, T_lo, T_hi)) if F > 0 else T_lo
             T_b = max(-F * R, 0.0)
+        sr = np.asarray(ch["slip_ratio"]).ravel()
+        b_scale = (max(b_scale - PEDAL_OFF * dt, 0.0) if sr.min() < -KAPPA_LOCK and T_b > 0 else
+                   min(b_scale + PEDAL_ON * dt, 1.0))
+        d_scale = (max(d_scale - PEDAL_OFF * dt, 0.0) if sr[2:].max() > KAPPA_SPIN and T_d > 0 else
+                   min(d_scale + PEDAL_ON * dt, 1.0))
+        T_b *= b_scale
+        if T_d > 0:
+            T_d = max(T_d * d_scale, T_lo)
         u = np.array([delta, T_d, T_b])
         kc = kap(s)
+        reason = ""
         try:
             r = step(x0=x, z0=z, p=np.r_[u, kc])
+            xn, zn = np.asarray(r["xf"]).ravel(), np.asarray(r["zf"]).ravel()
+            beta = math.degrees(math.atan2(xn[3], max(abs(xn[2]), 0.1)))
+            if abs(xn[i_n]) > N_RESET:
+                reason = f"left the line ({xn[i_n]:+.1f} m)"
+            elif abs(beta) > BETA_RESET:
+                reason = f"spun (body slip {beta:+.0f} deg)"
+            elif xn[2] < 1.0:
+                reason = "stopped"
         except RuntimeError as e:
-            err = f"integration failed at s = {s:.0f} m, t = {t:.2f} s: {str(e).splitlines()[-1]}"
-            break
-        x, z = np.asarray(r["xf"]).ravel(), np.asarray(r["zf"]).ravel()
+            reason = "integrator failed (" + str(e).splitlines()[-1].split("returned")[-1].strip()[:30] + ")"
+        if reason:
+            ev = {"s": round(s, 1), "t": round(t, 2), "reason": reason, "v_model": round(float(x[2]), 2),
+                  "v_log": round(lg("v", s), 2), "ay_log_g": round(lg("ay", s) / G0, 2),
+                  "throttle_log": round(lg("throttle", s), 2), "p_front_log": round(lg("p_front", s), 1),
+                  "brake_modulated": b_scale < 0.99, "drive_modulated": d_scale < 0.99}
+            events.append(ev)
+            if not resets or len(events) > MAX_RESETS:
+                err = f"{reason} at s = {s:.0f} m, t = {t:.2f} s" + (" (too many resets)" if resets else "")
+                break
+            s = min(s + S_SKIP, tr.length - 1.0)
+            x = model.static_state(lg("v", s), kap(s))
+            z = model.solve_algebraic(x, np.zeros(model.nu), kap(s))
+            delta, b_scale, d_scale = L * kap(s), 1.0, 1.0
+            ch = model.channels(x, np.zeros(model.nu), z, kap(s))
+            continue
+        x, z = xn, zn
         ch = model.channels(x, u, z, kc)
         s += float(ch["s_dot"][0]) * dt
         t += dt
         rows.append({"t": t, "s": s, "v": float(x[2]), "ax": float(ch["ax"][0]), "ay": float(ch["ay"][0]),
                      "yaw_rate": float(x[4]), "roll_rate": float(x[list(model.x_names).index("phid")]),
                      "pitch_rate": float(x[list(model.x_names).index("thetad")]), "n": float(x[i_n]),
-                     "delta": delta, "T_drive": T_d, "T_brake": T_b,
+                     "delta": delta, "T_drive": T_d, "T_brake": T_b, "b_scale": b_scale, "d_scale": d_scale,
                      "omega_rl": float(x[I_OM + 2]), "omega_rr": float(x[I_OM + 3])})
-        if abs(x[i_n]) > 5.0:
-            err = f"left the line at s = {s:.0f} m (|n| > 5 m): the driver lost the car"
-            break
     m = pd.DataFrame(rows)
     completed = not err and len(m) and m["s"].iloc[-1] >= tr.length - 1.5
     if not completed and not err:
@@ -198,11 +258,15 @@ def replay(model, run: LoggedRun, mode="pedals", dt=0.01, preview=0.35, k_n=0.08
     for col in ("t", "v", "ax", "ay", "yaw_rate", "roll_rate", "pitch_rate"):
         out[f"{col}_log"] = np.interp(grid, s_log, log[col].to_numpy())
         out[f"{col}_model"] = np.interp(grid, m["s"], m[col]) if len(m) else np.nan
-    for col in ("n", "delta", "T_drive", "T_brake"):
+    for col in ("n", "delta", "T_drive", "T_brake", "b_scale", "d_scale"):
         out[col] = np.interp(grid, m["s"], m[col]) if len(m) else np.nan
     out["throttle_log"] = np.interp(grid, s_log, log["throttle"].to_numpy())
     out["p_front_log"] = np.interp(grid, s_log, log["p_front"].to_numpy())
-    return ReplayResult(run.name, mode, out, metrics(out, completed, mode), bool(completed), run.notes + notes, err)
+    met = metrics(out, completed, mode)
+    met["resets"] = len(events)
+    if mode == "pedals":
+        met["brake_correction_pct"] = 100.0 * bc_num / max(bc_den, 1e-9)
+    return ReplayResult(run.name, mode, out, met, bool(completed), run.notes + notes, err, pd.DataFrame(events))
 
 
 def metrics(df, completed=True, mode="pedals") -> dict:
@@ -223,6 +287,9 @@ def metrics(df, completed=True, mode="pedals") -> dict:
         out["time_model_s"] = float(df["t_model"].iloc[-1])
         out["time_err_pct"] = 100.0 * (out["time_model_s"] / out["time_log_s"] - 1.0)
     out["max_path_offset_m"] = float(np.nanmax(np.abs(df["n"]))) if len(df) else np.nan
+    for col, key in (("b_scale", "brake_modulated_pct"), ("d_scale", "drive_modulated_pct")):
+        if col in df and len(df):
+            out[key] = float(100.0 * np.mean(df[col] < 0.99))
     return out
 
 
