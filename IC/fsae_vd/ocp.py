@@ -18,8 +18,10 @@ Discretisation: N intervals in s, piecewise-constant inputs, Radau IIA collocati
 steps). Every variable is scaled to order one. The NLP is solved with IPOPT (exact Hessian,
 MUMPS), warm-started from the model's own steady-state trim at every point of the quasi-steady
 lap (``SteadyState``: slip angles, body slip, ride, wheel speeds, steer and pedal for that speed,
-curvature and acceleration), so the start nearly satisfies the dynamics. A result can also warm
-start a finer mesh (``solve(guess=...)`` interpolates across meshes).
+curvature and acceleration), so the start nearly satisfies the dynamics. Without the quasi-steady
+lap: ``driver_guess`` drives the model itself around the track on its own limits (``min_time_lap(...,
+start="driver")``, ``MBSettings.warm_start="driver"``). A result can also warm start a finer mesh
+(``solve(guess=...)`` interpolates across meshes).
 
 Results carry ``constr_viol`` (largest scaled constraint violation), ``success`` (violation
 <= 1e-6: a dynamically consistent lap) and ``optimal`` (IPOPT certified a local optimum).
@@ -110,8 +112,17 @@ class SteadyState:
         assert res.shape[0] == y.shape[0], (res.shape, y.shape)
         self.nf = nf
         self._fx = ca.Function("ss_x", [y, p], [x, u, z])
-        self._root = ca.rootfinder("ss", "newton", ca.Function("ss_res", [y, p], [res]),
-                                   {"max_iter": 60, "abstol": 1e-8, "error_on_fail": True})
+        # rows normalised by their Jacobian row norm at a typical cornering point: Newton's step is unchanged,
+        # but its line search measures every row alike (with the split axle the side-gear row is ~500x stiffer
+        # than the rest - 1 g m^2 of gear - and the unscaled merit crawled at alpha = 1/128 to max_iter)
+        Jf = ca.Function("ss_jac", [y, p], [ca.jacobian(res, y)])
+        y_ref = self.initial_y(10.0, 0.02)
+        J0 = np.asarray(Jf(y_ref, [10.0, 0.02, 0.0, 1.0, *ROAD_FLAT]))
+        rn = np.linalg.norm(J0, axis=1)
+        rn = np.where(np.isfinite(rn) & (rn > 0), rn, 1.0)
+        self.row_scale = 1.0 / rn
+        F = ca.Function("ss_res", [y, p], [res * ca.DM(self.row_scale)])
+        self._root = ca.rootfinder("ss", "newton", F, {"max_iter": 60, "abstol": 1e-10, "error_on_fail": True})
 
     def initial_y(self, u0, kappa):
         m = self.m
@@ -153,8 +164,8 @@ class SteadyState:
             y = np.asarray(self._root(y0, pv)).ravel()
         except RuntimeError:
             return None
-        if not np.all(np.isfinite(y)) or y[self.nf + 1] < -1e-6:
-            return None
+        if not np.all(np.isfinite(y)) or y[self.nf + 1] < -1e-6 or np.max(np.abs(y)) > 1e5:
+            return None                         # (|y| > 1e5: diverged onto a non-physical root)
         x, uu, z = (np.asarray(v).ravel() for v in self._fx(y, pv))
         return x, uu, z, y
 
@@ -635,7 +646,8 @@ class LapOCP:
             res.optimal = True
             res.notes.append(f"stopped once the lap time moved < {rel:.0e} (relative) over {n} iterations, at a "
                              f"feasible iterate (IPOPT's dual tolerance not reached)")
-        res.success = viol <= 1e-6 and np.isfinite(res.time)
+        # Invalid_Number_Detected: IPOPT met a NaN / inf (usually in the start) and returned it untouched
+        res.success = viol <= 1e-6 and np.isfinite(res.time) and res.status != "Invalid_Number_Detected"
         if viol > 1e-6:
             res.notes.append(f"constraint violation {viol:.2e} (scaled) - the lap is not dynamically consistent")
         elif not res.optimal:
@@ -645,13 +657,13 @@ class LapOCP:
         res.closed = self.closed
         return res
 
-    def solve_staged(self, qss=None, x0=None, widths=(0.1, None)):
+    def solve_staged(self, qss=None, x0=None, widths=(0.1, None), guess=None):
         """Continuation on the track width: solve near the centre line (where the quasi-steady warm
         start is close to feasible), then re-solve with each wider bound warm-started from the
         last. ``None`` = the full track width. Returns the last result; ``.stages`` holds all."""
         res, stages, total = None, [], 0.0
         for w in widths:
-            res = self.solve(qss=qss if res is None else None, guess=res, x0=x0, n_limit=w)
+            res = self.solve(qss=qss if res is None else None, guess=guess if res is None else res, x0=x0, n_limit=w)
             total += res.solve_seconds
             stages.append(res)
         res.stages = stages
@@ -716,12 +728,13 @@ def mbd_ratio_key(veh):
 
 
 def min_time_lap(veh, track, model="corner", opts: OCPOptions | None = None, qss=None, flying=None, staged=False,
-                 **model_kw):
+                 start="trim", **model_kw):
     """One call: build the model ("mbd" = ``fsae_mbd.car_sym.MBChassisModel``, the full-car multibody model;
     "corner" = ``CornerChassisModel``, "axle" = ``ChassisModel`` with
-    the powertrain force limit), the quasi-steady lap for the warm start, and solve (``staged``:
-    centre line first, then the full width; not faster on the 500 m test lap so far).
-    Returns (OCPResult, LapOCP)."""
+    the powertrain force limit), the starting lap, and solve (``staged``: centre line first, then the full
+    width; not faster on the 500 m test lap so far). ``start``: "trim" = the model's steady states along the
+    quasi-steady lap; "driver" = a lap driven by the model itself (``driver_guess``; no quasi-steady solve
+    unless ``qss`` is given for the comparison). Returns (OCPResult, LapOCP)."""
     from .lapsim import solve as qss_solve
     from .powertrain_sym import PowertrainSym
     opts = opts or OCPOptions()
@@ -742,31 +755,39 @@ def min_time_lap(veh, track, model="corner", opts: OCPOptions | None = None, qss
             drive_limit_for(m, pt)
     else:
         m = model
-    if qss is None:
+    if start not in ("trim", "driver"):
+        raise ValueError("start is 'trim' or 'driver'")
+    if qss is None and start == "trim":
         flying = closed if flying is None else flying
         qss = qss_solve(track, veh, veh.ggv(n_v=20, n_ay=10), v0=opts.v0 if opts.v0 is not None else 0.0,
                         flying=flying)
     ocp = LapOCP(m, track, opts)
+    guess = None
+    if start == "driver":
+        from .driver_guess import driver_guess
+        guess = driver_guess(m, track, v0=None if closed else (opts.v0 if opts.v0 is not None else 1.0),
+                             steer_rate=opts.steer_rate, steer_max_deg=opts.steer_max_deg)
     if staged and ocp.n_max > 0.2:
-        return ocp.solve_staged(qss), ocp
-    return ocp.solve(qss), ocp
+        return ocp.solve_staged(qss, guess=guess), ocp
+    return ocp.solve(qss, guess=guess), ocp
 
 
 
 def calibrate_lambda_skidpad(veh, t_target, model="corner", half_width=0.75, ds=1.0, qss=None, tol=0.002,
-                             max_iter=6, progress=None, **model_kw):
+                             max_iter=6, progress=None, start="trim", **model_kw):
     """``tires.lambda_mu`` for one lap model (``"corner"`` or ``"axle"``) such that its minimum-time skidpad
     (one circle of the skidpad radius, within a lane of +-``half_width``, as driven) takes the logged
     ``t_target`` [s]. ``model="mbd"`` (full multibody) too; ``model_kw`` go to the model (e.g.
     ``driveline="halfshafts"``). The quasi-steady value (identification.grip_to_skidpad) is fitted to the same logged
     time, so every model reproduces that event. Secant on t ~ 1/sqrt(lambda_mu), from the quasi-steady value.
-    Put lambda_mu / tires.lambda_mu in ``tires.lambda_mu_model_ratio[model]``. Returns (lambda_mu, time [s], history)."""
+    Put lambda_mu / tires.lambda_mu in ``tires.lambda_mu_model_ratio[model]``. ``start``: the optimiser's starting
+    lap, as ``min_time_lap`` ("driver": no quasi-steady solve). Returns (lambda_mu, time [s], history)."""
     import copy
     from .lapsim import solve as qss_solve
     from .track import circle
     R = float(veh.cfg.events.skidpad_radius)
     tr = circle(R, 0.25)
-    if qss is None:
+    if qss is None and start == "trim":
         qss = qss_solve(tr, veh, veh.ggv(n_v=20, n_ay=10), v0=None, flying=True)
     opts = OCPOptions(ds=ds, half_width=half_width)
     base = float(veh.cfg.tires.lambda_mu)
@@ -778,7 +799,7 @@ def calibrate_lambda_skidpad(veh, t_target, model="corner", half_width=0.75, ds=
         v = copy.copy(veh)
         v.cfg = veh.cfg.copy()
         v.cfg.tires.lambda_mu_model_ratio = {**(veh.cfg.tires.lambda_mu_model_ratio or {}), model: lam / base}
-        res, _ = min_time_lap(v, tr, model, opts, qss=qss, **model_kw)
+        res, _ = min_time_lap(v, tr, model, opts, qss=qss, start=start, **model_kw)
         if not res.success:
             raise RuntimeError(f"{model} skidpad OCP failed at lambda_mu {lam:.4f}: {res.status}")
         hist.append((lam, res.time))

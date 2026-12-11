@@ -105,8 +105,10 @@ class MBSettings:
     independent_check: bool = False  # numpy transient model on the speed profile (centre-line runs, skidpad)
     compare_logs: bool = True        # logged runs of the event (data/logs)
     warm_start: str = "trim"         # "trim": the model's steady states along the quasi-steady lap (robust,
-                                     # measured faster after a setup change); "last": the last solution of
-                                     # the event with these settings, any setup (try it for small sweep steps)
+                                     # measured faster after a setup change); "driver": a lap driven by the
+                                     # model itself on its own limits (driver_guess: no quasi-steady input);
+                                     # "last": the last solution of the event with these settings, any setup
+                                     # (try it for small sweep steps)
 
     def key(self):
         return (self.model, self.ds, self.half_width, self.centre_line, self.margin, self.steer_rate,
@@ -497,7 +499,17 @@ class Study:
             res = same
         else:
             guess = self._last.get(key) if settings.warm_start == "last" else None
-            say("solving (warm start from the last run)" if guess is not None else "steady-state trims, then solving")
+            if guess is not None:
+                say("solving (warm start from the last run)")
+            elif settings.warm_start == "driver":
+                from .driver_guess import driver_guess
+                guess = driver_guess(ocp.model, tr, v0=None if ocp.closed else settings.v0,
+                                     steer_rate=settings.steer_rate, steer_max_deg=settings.steer_max_deg,
+                                     say=lambda t: say("starting lap: " + t))
+                say(f"solving from the driven lap ({guess.info['lap_time']:.2f} s at "
+                    f"{guess.info['margin']:.0%} of the model's limits)")
+            else:
+                say("steady-state trims, then solving")
             res = ocp.solve(qss=qss, guess=guess, progress=prog)
             if stop["v"]:
                 raise StopRequested(f"stopped at iteration {res.iterations}")
