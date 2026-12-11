@@ -54,18 +54,18 @@ MATERIALS = {   # E [Pa], nu, density [kg/m^3], yield [Pa]
     "al6061-t6": {"E": 68.9e9, "nu": 0.33, "rho": 2700.0, "yield": 276e6, "name": "Aluminium 6061-T6"},
     "steel4130": {"E": 205e9, "nu": 0.29, "rho": 7850.0, "yield": 435e6, "name": "Steel 4130 (normalised)"},
     "ti6al4v": {"E": 113.8e9, "nu": 0.34, "rho": 4430.0, "yield": 880e6, "name": "Titanium Ti-6Al-4V"},
-    # Carbon fibre / epoxy laminates, as the voxel optimiser can use them: a quasi-isotropic layup (equal plies at 0, 45,
-    # 90 and -45 degrees, or a fabric laid at 0 and 45) is close to isotropic in its plane, so E is its in-plane modulus
-    # and "yield" a design allowable (the laminate's compressive / first-ply strength, below its tensile strength).
-    # Typical room-temperature values for 55-60 % fibre volume: put in your supplier's datasheet before you build.
+    # Carbon laminates the team buys, as the voxel optimiser can use them: a quasi-isotropic layup (equal plies at 0, 45,
+    # 90 and -45 degrees, a fabric laid at 0 and 45, or the 0/+60/-60 triaxial on its own) is close to isotropic in its
+    # plane, so E is its in-plane modulus and "yield" a design allowable (compressive / first-ply strength).
+    # Typical values for a hand / vacuum-bagged wet layup at about 45 % fibre volume (50 % resin by weight): put in your
+    # own coupon or supplier values before you build. An isophthalic polyester matrix (Composite Envisions tooling
+    # resin + MEKP) bonds to carbon less well than epoxy: expect the low end of these allowables, or below.
     # Through the thickness a laminate is far weaker than this, so these suit plate parts (Machined from plate:
     # cut from CF sheet) whose loads lie in the plate.
-    "cf-twill-qi": {"E": 47e9, "nu": 0.30, "rho": 1550.0, "yield": 380e6, "name": "Carbon 2x2 twill 3K T300, quasi-isotropic"},
-    "cf-plain-qi": {"E": 45e9, "nu": 0.30, "rho": 1550.0, "yield": 360e6, "name": "Carbon plain weave 3K T300, quasi-isotropic"},
-    "cf-satin-qi": {"E": 49e9, "nu": 0.30, "rho": 1560.0, "yield": 400e6, "name": "Carbon 5-harness satin T300, quasi-isotropic"},
-    "cf-ud-t700-qi": {"E": 52e9, "nu": 0.31, "rho": 1570.0, "yield": 450e6, "name": "Carbon UD prepreg T700 [0/45/90/-45]s"},
-    "cf-ud-m40j-qi": {"E": 78e9, "nu": 0.31, "rho": 1600.0, "yield": 340e6, "name": "Carbon high-modulus UD M40J, quasi-isotropic"},
-    "cf-forged": {"E": 40e9, "nu": 0.32, "rho": 1500.0, "yield": 220e6, "name": "Forged carbon (chopped prepreg, compression moulded)"},
+    "cf-primetex-qi": {"E": 40e9, "nu": 0.30, "rho": 1430.0, "yield": 290e6, "name": "Carbon spread-tow plain weave 12K 192 g/m² (Hexcel Primetex 48192), wet layup, quasi-isotropic"},
+    "cf-8hs-qi": {"E": 41e9, "nu": 0.30, "rho": 1430.0, "yield": 300e6, "name": "Carbon 8-harness satin 3K 370 g/m² (Composite Envisions), wet layup, quasi-isotropic"},
+    "cf-twill-qi": {"E": 39e9, "nu": 0.30, "rho": 1430.0, "yield": 280e6, "name": "Carbon 2x2 twill 3K 193 g/m², 50 in (Soller Composites), wet layup, quasi-isotropic"},
+    "cf-triax": {"E": 37e9, "nu": 0.30, "rho": 1430.0, "yield": 260e6, "name": "Carbon 3K 0/+60/-60 triaxial twill (Soller Composites), wet layup"},
 }
 
 PARTS = ("rocker", "upright_front", "upright_side")
