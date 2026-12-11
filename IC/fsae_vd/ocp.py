@@ -403,7 +403,8 @@ class LapOCP:
                              "linear_solver": o.linear_solver, "mu_strategy": "adaptive",
                              "acceptable_tol": 1e-4, "acceptable_iter": 10,
                              "acceptable_constr_viol_tol": 1e-6, "mumps_mem_percent": 4000,
-                             **({"constr_viol_tol": 1e-7} if tol > o.tol else {})}}
+                             # IPOPT's default (1e-4) would stop at a lap that ``success`` (<= 1e-6) rejects
+                             "constr_viol_tol": 1e-7}}
         self._hook = _IterationHook(w.shape[0], self.lbg.shape[0])
         opts_ip["iteration_callback"] = self._hook
         self.solver = ca.nlpsol("lap", "ipopt", self.nlp, opts_ip)

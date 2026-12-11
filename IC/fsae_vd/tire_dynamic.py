@@ -294,6 +294,9 @@ class TireThermal:
 
 
 # ======================================================================= steady forces
+V_CAMBER = 1.0   # m/s: camber thrust builds up with rolling (none at standstill): lean x tanh((vx / V_CAMBER)^2)
+
+
 class SteadyForces:
     """Combined-slip forces of the configured steady tire model at a slip state (fast scalar path).
 
@@ -354,6 +357,42 @@ class SteadyForces:
             return self.tp[6] * dy, dy
         return (float(self.tire.peak_fx(fz, gam, p, drive=not braking)), float(self.tire.peak_fy(fz, gam, p)))
 
+    def forces_lean(self, kappa, alpha, fz, lean_deg, side, p, mu_s=1.0):
+        """(Fx, Fy) [N] with the wheel's physical inclination ``lean_deg`` (top toward +y) and ``side``
+        (+1 left / -1 right). MF 6.1: camber thrust follows the lean (continuous through alpha = 0) and
+        right tires are the mirror image of the .tir (Fx(k, -a, -g), Fy = -Fy(k, -a, -g)), as the axle
+        model (roadmap A12). The similarity method has no camber thrust: turn-relative camber, MF peaks at
+        the mirrored inclination."""
+        if fz <= 1.0:
+            return 0.0, 0.0
+        if not self.mf:
+            return self.forces(kappa, alpha, fz, -lean_deg * (1.0 if alpha >= 0 else -1.0), p, mu_s)
+        t = self.tire
+        g = side * t.sK * t.thrust_sign * math.radians(lean_deg)
+        a = side * alpha
+        if not self.no_long:
+            fx = float(t.m.fx(kappa, a, fz, g, p))
+            fy = side * t.sK * float(t.m.fy(kappa, a, fz, g, p))
+            return mu_s * fx, mu_s * fy
+        _, py = t.m.fy0(0.0, fz, g, p, _parts=True)
+        Dy = abs(float(py["Dy"])) * mu_s
+        return self._similarity(kappa, alpha, fz, t.mux_over_muy * Dy, Dy)
+
+    def _similarity(self, kappa, alpha, fz, Dx, Dy):
+        Ck, Ca = self.stiffness(fz)
+        sx, sy = Ck * kappa / Dx, Ca * alpha / Dy
+        s = math.hypot(sx, sy)
+        if s < 1e-9:
+            return Ck * kappa, Ca * alpha
+        C = (self.CX * sx * sx + self.CY * sy * sy) / (s * s)
+        s_pk = C * math.tan(math.pi / (2 * C))
+        if s <= s_pk:
+            f = math.sin(C * math.atan(s / C))
+        else:
+            z = (s - s_pk) / s_pk
+            f = 1.0 - (1.0 - self.r_slide) * (1.0 - math.exp(-z * z))
+        return Dx * f * sx / s, Dy * f * sy / s
+
     def forces(self, kappa, alpha, fz, gam, p, mu_s=1.0):
         """(Fx, Fy) [N]; kappa practical slip (+ drive), alpha [rad] (+ gives + Fy), gam turn-relative [deg]."""
         if fz <= 1.0:
@@ -396,8 +435,10 @@ class CornerTire:
     TARGET = 0.90        # ideal ABS / traction control aims at this fraction of the peak slip
     GAIN = 0.5           # slip controller gain [x C_kappa * R]
 
-    def __init__(self, struct: TireStructure, forces: SteadyForces, thermal: TireThermal, p_ref, inertia, crr):
+    def __init__(self, struct: TireStructure, forces: SteadyForces, thermal: TireThermal, p_ref, inertia, crr,
+                 side=1.0):
         self.S, self.F, self.Th = struct, forces, thermal
+        self.side = side                 # +1 left / -1 right (right tires run the mirrored .tir)
         self.p_ref = p_ref if p_ref is not None else struct.p_nom
         self.I = inertia
         self.crr = crr
@@ -419,8 +460,9 @@ class CornerTire:
         avx = max(abs(vx), self.V_LOW)          # low-speed floor: keeps the carcass/wheel mode damped near standstill
         kap = max(min(ux / sx_, 3.0), -1.0)
         alp = math.atan(uy / sy_)
-        gam = -lean_deg * (1.0 if alp >= 0 else -1.0)
-        Fx, Fy = self.F.forces(kap, alp, fz, gam, p, self.mu_T) if fz > 1.0 else (0.0, 0.0)
+        gam = -lean_deg * (1.0 if alp >= 0 else -1.0)     # turn-relative, for the peaks and the output
+        lean_r = lean_deg * math.tanh((vx / V_CAMBER) ** 2)    # camber thrust needs rolling
+        Fx, Fy = self.F.forces_lean(kap, alp, fz, lean_r, self.side, p, self.mu_T) if fz > 1.0 else (0.0, 0.0)
         if ((ideal_abs and T_brake > 0) or (ideal_tc and T_drive > 0)) and fz > 1.0:
             # perfect driver / ABS / traction control: a slip controller. The torque allowed is what
             # the tire is reacting now plus a correction toward the target slip (TARGET x the slip of
@@ -485,7 +527,8 @@ def make_corners(veh):
     for i in range(4):
         front = i < 2
         out.append(CornerTire(S, Fo, Th, veh.p_f if front else veh.p_r,
-                              td.wheel_inertia_front if front else td.wheel_inertia_rear, crr))
+                              td.wheel_inertia_front if front else td.wheel_inertia_rear, crr,
+                              side=1.0 if i % 2 == 0 else -1.0))          # FL, FR, RL, RR
     return out, S
 
 

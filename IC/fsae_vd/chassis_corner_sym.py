@@ -52,6 +52,7 @@ import numpy as np
 from scipy import optimize
 
 from .chassis_sym import ROAD_FLAT, aero_from_fit, fit_aero, road_functions, road_gravity
+from .tire_dynamic import V_CAMBER
 from .units import G0
 
 CORNERS = ("fl", "fr", "rl", "rr")
@@ -202,9 +203,22 @@ class _SimilarityTire:
         _, dy = self.mf.m.peaks(fz, g, p)
         return self.mux_over_muy * dy, dy
 
+    def forces_lean(self, kappa, alpha, fz, lean, side, p, mu_s):
+        """``forces`` with the wheel's physical inclination ``lean`` [deg, top toward +y] and ``side``
+        (+1 left / -1 right). The similarity method has no camber thrust, so the lean only moves the peak:
+        simple tire on the turn-relative camber; MF peaks at the mirrored inclination (right tires are the
+        mirror image of the .tir, as the axle model)."""
+        if self.mf is None:
+            return self.forces(kappa, alpha, fz, -lean * ca.tanh(alpha / self.sm.angle), p, mu_s)
+        g = side * self.mf.sK * self.mf.thrust_sign * lean * (math.pi / 180.0)
+        _, dy = self.mf.m.peaks(_smax(fz, 1.0, 1.0), g, p)
+        return self._similarity(kappa, alpha, fz, self.mux_over_muy * dy * mu_s, dy * mu_s)
+
     def forces(self, kappa, alpha, fz, gam, p, mu_s):
         Dx, Dy = self.peaks(fz, gam, p)
-        Dx, Dy = Dx * mu_s, Dy * mu_s
+        return self._similarity(kappa, alpha, fz, Dx * mu_s, Dy * mu_s)
+
+    def _similarity(self, kappa, alpha, fz, Dx, Dy):
         Ck, Ca = self.stiffness(fz)
         sx, sy = Ck * kappa / Dx, Ca * alpha / Dy
         e = self.sm.slip
@@ -231,6 +245,20 @@ class _MFTire:
         g = self.t.gamma_mf(gam, 1.0)
         Dx, Dy = self.t.m.peaks(fz, g, p)
         Ck, Ca = self.t.m.stiffness(fz, g, p)
+        return mu_s * fx, mu_s * fy, mu_s * Dx, mu_s * Dy, Ck, Ca
+
+    def forces_lean(self, kappa, alpha, fz, lean, side, p, mu_s):
+        """Combined slip with the wheel's physical inclination ``lean`` [deg, top toward +y], so camber
+        thrust follows the lean and is continuous through alpha = 0. ``side`` +1 left / -1 right: right
+        tires are the mirror image of the .tir (Fx(k, a, g) -> Fx(k, -a, -g), Fy -> -Fy(k, -a, -g)), so the
+        car is left/right symmetric (roadmap A12, the axle-model fix of A10)."""
+        t = self.t
+        g = side * t.sK * t.thrust_sign * lean * (math.pi / 180.0)
+        a = side * alpha
+        fx = t.m.fx(kappa, a, fz, g, p)
+        fy = side * t.sK * t.m.fy(kappa, a, fz, g, p)
+        Dx, Dy = t.m.peaks(fz, g, p)
+        Ck, Ca = t.m.stiffness(fz, g, p)
         return mu_s * fx, mu_s * fy, mu_s * Dx, mu_s * Dy, Ck, Ca
 
     def stiffness(self, fz):
@@ -508,8 +536,9 @@ class CornerChassisModel:
             avx = _smax(_sabs(vxw, sm.speed), 1.5, 0.05)
             kap = _sclip(ux[i] / sx_, -1.0, 3.0, sm.slip)
             alp = ca.atan(uy[i] / sy_)
-            gam = -lean * ca.tanh(alp / sm.angle)
-            fx, fy, Dx, Dy, _, _ = self.tire.forces(kap, alp, Fz[i], gam, self.p[i], self.mu_T * grip)
+            # camber thrust needs rolling: faded on the true speed u (vxw is built on the floored speed us)
+            lean_r = lean * ca.tanh(((u - r * yi) / V_CAMBER) ** 2)
+            fx, fy, Dx, Dy, _, _ = self.tire.forces_lean(kap, alp, Fz[i], lean_r, side, self.p[i], self.mu_T * grip)
             wdir = ca.tanh(om[i] / sm.wheel_speed)
             d_om.append((Td[i] - fx * Rl - (Tb[i] + self.crr * Fz[i] * Rl) * wdir) / inertia[i])
             d_ux.append(om[i] * Re - vxw - avx / sx_ * ux[i])

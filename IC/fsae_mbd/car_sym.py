@@ -40,6 +40,7 @@ import numpy as np
 
 from fsae_vd.chassis_corner_sym import CornerChassisModel, _poly, _sabs, _sclip, _smax, _smin
 from fsae_vd.chassis_sym import ROAD_FLAT, aero_from_fit, road_functions, road_gravity
+from fsae_vd.tire_dynamic import V_CAMBER
 
 CORNERS = ("fl", "fr", "rl", "rr")
 POS_NAMES = ("n", "xi", "z", "phi", "theta") + tuple(f"tr_{c}" for c in CORNERS)
@@ -321,8 +322,9 @@ class MBChassisModel:
             alp = ca.atan(cuy[i] / sy_)
             cam = cm.cam0[i // 2] + km.camber(t)
             lean = c["side"] * cam - phi * (180.0 / math.pi)
-            gam = -lean * ca.tanh(alp / sm.angle)
-            fx, fy, Dx, Dy, _, _ = cm.tire.forces(kap, alp, Fz[i], gam, cm.p[i], cm.mu_T * grip * self.friction)
+            lean_r = lean * ca.tanh((vxw / V_CAMBER) ** 2)                    # camber thrust needs rolling
+            fx, fy, Dx, Dy, _, _ = cm.tire.forces_lean(kap, alp, Fz[i], lean_r, c["side"], cm.p[i],
+                                                       cm.mu_T * grip * self.friction)
             add_point_force(V_cp, fx * xg + fy * yg + Fz[i] * EZ)
             wdir = ca.tanh(om[i] / sm.wheel_speed)
             Q[10 + i] = Q[10 + i] + Td[i] - (Tb[i] + cm.crr * Fz[i] * Rl) * wdir

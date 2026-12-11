@@ -120,7 +120,8 @@ def test_wheel_and_carcass_match_corner_tire(model_cold, veh):
 
 # ------------------------------------------------------------------ whole car
 def test_static_equilibrium(model, veh):
-    x = model.static_state(1.0)                 # crawling: aero negligible
+    x = model.static_state(0.0)                 # standstill: no aero and no camber thrust (it needs rolling;
+                                                # rolling, the static camber's opposed thrusts jack the car slightly)
     u = [0.0, 0.0, 0.0]
     z = model.solve_algebraic(x, u)
     xd = np.asarray(model.f_time(x, u, z, 0.0)[0]).ravel()

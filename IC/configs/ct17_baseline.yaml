@@ -49,8 +49,9 @@ tires:
                                     # notebook and fsae_pt.calibrate.build_car re-calibrate it to the logs.
                                     # 8 in rim tire; the 7 in rim tire needs 0.525 (corner 1.226, axle 1.008)
   lambda_mu_model_ratio:            # each lap model's lambda_mu / lambda_mu, every model fitted to the same 5.159 s skidpad
-    corner: 1.126                   # corner multibody OCP (lambda_mu 0.631): the flat-topped MF Fy curve is not usable
-                                    # past ~5 deg slip without the rear going unstable (ocp.calibrate_lambda_skidpad)
+    corner: 0.993                   # corner multibody OCP (lambda_mu 0.593, ocp.calibrate_lambda_skidpad, 2026-12-10).
+                                    # Was 1.126 while the corner model faked camber (-lean * sign(alpha)) and ran right
+                                    # tires unmirrored (roadmap A12); with physical camber + mirroring it matches QSS
     axle: 1.008                     # axle multibody OCP (lambda_mu 0.565)
   rolling_resistance: null          # FIT from coast-down
   pressure_front: 10 psi            # B49 C-Lot AutoX sheet (hot)

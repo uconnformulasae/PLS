@@ -39,6 +39,8 @@ import math
 
 import numpy as np
 
+from fsae_vd.tire_dynamic import V_CAMBER
+
 from .forces import AntiRollBar, BumpStop, Damper, Spring
 from .kane import KaneSystem, Part
 from .spatial import cross, euler_to_quat, quat_rate, quat_to_euler, quat_to_matrix, skew
@@ -274,9 +276,9 @@ class MultibodyCar:
             kap = min(max(cux[i] / sx, -1.0), 3.0)
             alp = math.atan(cuy[i] / sy)
             lean = c.side * (cm.cam0[0 if c.front else 1] + km.camber(t)) - math.degrees(phi)
-            gam = -lean * math.tanh(alp / cm.sm.angle)
             if Fz > 1.0 and self.friction > 0:
-                fx, fy = self.tire.forces(kap, alp, Fz, gam, cm.p[i], cm.mu_T * self.friction)
+                lean_r = lean * math.tanh((vxw / V_CAMBER) ** 2)                 # camber thrust needs rolling
+                fx, fy = self.tire.forces_lean(kap, alp, Fz, lean_r, c.side, cm.p[i], cm.mu_T * self.friction)
             else:
                 fx = fy = 0.0
             F_world = fx * xw_g + fy * yw_g + Fz * EZ
