@@ -4,7 +4,9 @@
     shafts        each halfshaft carries its share of the axle torque and twists T / k
     carrier       the engine / gearbox inertia sits on the diff carrier: it resists the axle speed but not
                   the speed difference between the wheels (the rigid model put I/2 on each wheel, which did)
-    inertia fit   the smooth reflected-inertia fit stays positive through the gear changes"""
+    inertia fit   the smooth reflected-inertia fit stays positive through the gear changes
+    multibody     the same split axle in the full-car model (fsae_mbd.car_sym): same driveline equations,
+                  rigid default unchanged"""
 from pathlib import Path
 import contextlib
 import io
@@ -85,3 +87,61 @@ def test_reflected_inertia_fit_stays_positive(split):
     w = np.linspace(0.0, 200.0, 2001)
     I = np.asarray(split.pt.I_driveline(w), float)
     assert I.min() > 0
+
+
+# ------------------------------------------------------------------ full-car multibody model (fsae_mbd.car_sym)
+@pytest.fixture(scope="module")
+def mb_split(split):
+    from fsae_mbd.car_sym import MBChassisModel
+    return MBChassisModel(split.veh, corner_model=split)
+
+
+def test_mb_rigid_is_unchanged(veh):
+    from fsae_mbd.car_sym import MBChassisModel, X_NAMES
+    m = MBChassisModel(veh)
+    assert m.driveline == "rigid" and tuple(m.x_names) == X_NAMES and m.nx == len(X_NAMES)
+
+
+def test_mb_states_appended(mb_split):
+    from fsae_mbd.car_sym import I_DL as I_DL_MB, X_NAMES
+    assert mb_split.split and mb_split.nx == len(X_NAMES) + len(X_DRIVELINE)
+    assert tuple(mb_split.x_names[I_DL_MB:]) == X_DRIVELINE
+
+
+def test_mb_static_equilibrium(mb_split):
+    from fsae_mbd.car_sym import I_DL as I_DL_MB
+    x = mb_split.static_state(0.0)
+    z = mb_split.solve_algebraic(x, [0.0, 0.0, 0.0])
+    assert np.max(np.abs(z[:10])) < 0.05                                      # body and travel at rest
+    xd = np.asarray(mb_split.f_time(x, [0.0, 0.0, 0.0], z, 0.0)[0]).ravel()
+    assert np.max(np.abs(xd[I_DL_MB + 1:])) < 1e-9
+    assert abs(xd[I_DL_MB]) < 1.0
+
+
+def test_mb_driveline_matches_corner_model(split, mb_split):
+    """Same carrier, side gears and shafts as the corner model: from the same wheel and driveline speeds and
+    twist, both give the same driveline rates and halfshaft torques."""
+    from fsae_mbd.car_sym import I_DL as I_DL_MB, X_NAMES
+    xc, xm = split.static_state(12.0), mb_split.static_state(12.0)
+    dl = np.array([xc[I_DL] + 0.3, 0.4, 0.012, -0.004])
+    om_r = (xc[I_OM + 2] - 0.2, xc[I_OM + 3] + 0.5)
+    xc[I_DL:], xm[I_DL_MB:] = dl, dl
+    xc[I_OM + 2], xc[I_OM + 3] = om_r
+    xm[X_NAMES.index("omega_rl")], xm[X_NAMES.index("omega_rr")] = om_r
+    u = [0.0, 250.0, 0.0]
+    dc_ = np.asarray(split.f_time(xc, u, split.solve_algebraic(xc, u), 0.0)[0]).ravel()[I_DL:]
+    dm_ = np.asarray(mb_split.f_time(xm, u, mb_split.solve_algebraic(xm, u), 0.0)[0]).ravel()[I_DL_MB:]
+    assert dm_ == pytest.approx(dc_, rel=1e-6, abs=1e-6)
+    Tc = split.channels(xc, u, split.solve_algebraic(xc, u))["T_halfshaft"]
+    Tm = mb_split.channels(xm, u, mb_split.solve_algebraic(xm, u))["T_halfshaft"]
+    assert Tm == pytest.approx(Tc, rel=1e-9)
+
+
+def test_mb_halfshafts_carry_the_drive_torque(mb_split):
+    from fsae_mbd.car_sym import I_DL as I_DL_MB
+    t, X, U, ch = simulate(mb_split, mb_split.static_state(8.0), lambda t, x, c: (0.0, 300.0, 0.0), 0.6, dt=0.005)
+    T_hs = np.asarray(ch[-1]["T_halfshaft"], float)
+    assert T_hs[0] == pytest.approx(T_hs[1], rel=2e-3)
+    assert 0.8 * float(ch[-1]["T_drive"][0]) < T_hs.sum() < float(ch[-1]["T_drive"][0])
+    assert X[-1, I_DL_MB + 2:I_DL_MB + 4] == pytest.approx(T_hs / mb_split.cm.hs_k, rel=0.05)
+    assert X[-1, list(mb_split.x_names).index("u")] > 8.0 + 0.6 * 2.0        # it accelerates

@@ -52,7 +52,7 @@ from .units import G0
 
 # typical magnitudes used to scale the decision variables (by name prefix)
 _SCALES = {"n": 1.0, "xi": 0.2, "u": 20.0, "v": 1.0, "r": 1.0, "z": 0.01, "zd": 0.1, "theta": 0.01, "thetad": 0.1,
-           "phi": 0.02, "phid": 0.2, "alpha": 0.05, "zu": 0.005, "zud": 0.1, "ux": 0.01, "uy": 0.01, "omega": 100.0, "omegad": 5.0, "twist": 0.02,
+           "phi": 0.02, "phid": 0.2, "alpha": 0.05, "zu": 0.005, "zud": 0.1, "ux": 0.01, "uy": 0.01, "omega": 100.0, "omegad_diff": 5.0, "twist": 0.02,
            "delta": 0.2, "F_drive": 1000.0, "F_brake": 2000.0, "T_drive": 300.0, "T_brake": 500.0,
            "Fx_sum": 2000.0, "ax": 10.0, "ay": 15.0, "Fy_front": 2000.0,
            # full-car multibody model (fsae_mbd.car_sym): wheel travel, its rate, and the accelerations
@@ -757,7 +757,8 @@ def calibrate_lambda_skidpad(veh, t_target, model="corner", half_width=0.75, ds=
                              max_iter=6, progress=None, **model_kw):
     """``tires.lambda_mu`` for one lap model (``"corner"`` or ``"axle"``) such that its minimum-time skidpad
     (one circle of the skidpad radius, within a lane of +-``half_width``, as driven) takes the logged
-    ``t_target`` [s]. The quasi-steady value (identification.grip_to_skidpad) is fitted to the same logged
+    ``t_target`` [s]. ``model="mbd"`` (full multibody) too; ``model_kw`` go to the model (e.g.
+    ``driveline="halfshafts"``). The quasi-steady value (identification.grip_to_skidpad) is fitted to the same logged
     time, so every model reproduces that event. Secant on t ~ 1/sqrt(lambda_mu), from the quasi-steady value.
     Put lambda_mu / tires.lambda_mu in ``tires.lambda_mu_model_ratio[model]``. Returns (lambda_mu, time [s], history)."""
     import copy
@@ -769,7 +770,9 @@ def calibrate_lambda_skidpad(veh, t_target, model="corner", half_width=0.75, ds=
         qss = qss_solve(tr, veh, veh.ggv(n_v=20, n_ay=10), v0=None, flying=True)
     opts = OCPOptions(ds=ds, half_width=half_width)
     base = float(veh.cfg.tires.lambda_mu)
-    lam = base * float((veh.cfg.tires.lambda_mu_model_ratio or {}).get(model, 1.0))
+    ratios = veh.cfg.tires.lambda_mu_model_ratio or {}
+    # start from the model's own ratio; the full multibody model from the corner model's (same tires)
+    lam = base * float(ratios.get(model, ratios.get("corner", 1.0) if model == "mbd" else 1.0))
     hist = []
     for _ in range(max_iter):
         v = copy.copy(veh)

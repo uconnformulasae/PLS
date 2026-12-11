@@ -27,9 +27,13 @@ inertias, kinematic maps from the hard points, spring preload, damping, tire ver
 carcass stiffness and relaxation, the smooth tire force model (MF 6.1 combined slip), aero fit,
 powertrain limits, brake bias and the diff split.
 
+* **Split rear axle** (``driveline="halfshafts"``, as the corner model): diff carrier and side gears as states,
+  the Drexler LSD between the side gears, each side gear driving its wheel through a torsional halfshaft. The
+  reflected engine / gearbox inertia sits on the carrier, not on the wheels. Appends ``X_DRIVELINE``.
+
 Not modelled yet (later roadmap steps): steering system and Ackermann (F11), full linkages and compliance
-(F10), flexible frame (F12), tire temperature / pressure states (F13), brake hydraulics (F14), driveline
-states and shifts (F15), CFD aero map (F18), road profile beyond a tilted plane (M07).
+(F10), flexible frame (F12), tire temperature / pressure states (F13), brake hydraulics (F14), engine speed
+and shifts (F15), CFD aero map (F18), road profile beyond a tilted plane (M07).
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ import math
 import casadi as ca
 import numpy as np
 
-from fsae_vd.chassis_corner_sym import CornerChassisModel, _poly, _sabs, _sclip, _smax, _smin
+from fsae_vd.chassis_corner_sym import X_DRIVELINE, CornerChassisModel, _poly, _sabs, _sclip, _smax, _smin
 from fsae_vd.chassis_sym import ROAD_FLAT, aero_from_fit, road_functions, road_gravity
 from fsae_vd.tire_dynamic import V_CAMBER
 
@@ -53,6 +57,7 @@ Z_NAMES = (("ud", "vd", "zdd", "phidd", "thetadd", "rd") + tuple(f"trdd_{c}" for
 NP, NS = len(POS_NAMES), len(SPEED_NAMES)          # 9, 14
 I_SPD = NP                                         # first speed in x
 I_UX, I_UY = NP + NS, NP + NS + 4
+I_DL = len(X_NAMES)                                # split-axle states (driveline="halfshafts") after X_NAMES
 EZ = ca.DM([0.0, 0.0, 1.0])
 
 
@@ -87,10 +92,15 @@ class MBChassisModel:
                                    # function-call graph builds in seconds at a fraction of the memory
 
     def __init__(self, veh, corner_model=None, anti=True, gyroscopic=True, friction=1.0, saturate_drive=True,
-                 contact_width=1e-3, **corner_kw):
+                 contact_width=1e-3, driveline="rigid", **corner_kw):
         cm = corner_model if corner_model is not None else CornerChassisModel(
-            veh, saturate_drive=saturate_drive, **corner_kw)
+            veh, saturate_drive=saturate_drive, driveline=driveline, **corner_kw)
         self.cm, self.veh = cm, cm.veh
+        self.driveline = cm.driveline                    # the corner model's (it holds the shaft data)
+        self.split = self.driveline == "halfshafts"
+        if self.split:
+            self.x_names = X_NAMES + X_DRIVELINE
+            self.nx = len(self.x_names)
         self.sm = cm.sm
         self.saturate = bool(saturate_drive) and cm.pt is not None
         self.friction = float(friction)
@@ -161,6 +171,9 @@ class MBChassisModel:
         x[X_NAMES.index("r")] = u0 * kappa
         for i, c in enumerate(CORNERS):
             x[X_NAMES.index(f"omega_{c}")] = u0 / (cm.S.R0 - cm.rr_frac * cm.dz0[i])
+        if self.split:                                    # carrier at the mean rear wheel speed, no twist
+            wl, wr = x[X_NAMES.index("omega_rl")], x[X_NAMES.index("omega_rr")]
+            x[I_DL], x[I_DL + 1] = 0.5 * (wl + wr), 0.5 * (wr - wl)
         return x
 
     def solve_algebraic(self, x, u, kappa=0.0, z0=None, road=ROAD_FLAT):
@@ -256,7 +269,7 @@ class MBChassisModel:
 
         # ---- wheel torques, powertrain limits, diff split
         Tb = [Tb_in * cm.bias / 2, Tb_in * cm.bias / 2, Tb_in * (1 - cm.bias) / 2, Tb_in * (1 - cm.bias) / 2]
-        w_axle = 0.5 * (om[2] + om[3])
+        w_axle = x[I_DL] if self.split else 0.5 * (om[2] + om[3])
         if cm.pt is not None:
             w_pos = _smax(w_axle, 0.0, sm.wheel_speed)
             T_hi = cm.pt.T_max(w_pos)
@@ -267,12 +280,28 @@ class MBChassisModel:
         else:
             T_hi, T_lo, I_dl, T_ax = 1e5, -1e5, 0.0, Td_in
             P_src = T_ax * w_axle
-        if cm.diff is not None:                          # the car's Drexler LSD (smooth form)
-            from fsae_vd.chassis_corner_sym import drexler_torques
+        from fsae_vd.chassis_corner_sym import drexler_torques
+        if self.split:
+            # as the corner model: carrier speed wa, half side-gear difference wd; the Drexler (or an open diff)
+            # splits the carrier torque between the side gears, each drives its wheel through its halfshaft
+            wa, wd = x[I_DL], x[I_DL + 1]
+            wo = (wa - wd, wa + wd)
+            if cm.diff is not None:
+                _, _, TL, TR = drexler_torques(cm.diff, T_ax, wo[0], wo[1], ca.sqrt, ca.tanh)
+            else:
+                TL = TR = 0.5 * T_ax
+            T_hs = [cm.hs_k * x[I_DL + 2 + j] + cm.hs_c * (wo[j] - om[2 + j]) for j in range(2)]
+            Td = [0.0, 0.0, T_hs[0], T_hs[1]]
+            d_dl = [(T_ax - T_hs[0] - T_hs[1]) / (cm.J_carrier + I_dl + 2 * cm.J_gear),
+                    (-(TL - T_hs[0]) + (TR - T_hs[1])) / (2 * cm.J_gear),
+                    wo[0] - om[2], wo[1] - om[3]]
+        elif cm.diff is not None:                        # the car's Drexler LSD (smooth form)
             Td = drexler_torques(cm.diff, T_ax, om[2], om[3], ca.sqrt, ca.tanh)
+            d_dl = []
         else:
             sh = Fz[2] / (Fz[2] + Fz[3] + 1.0) if cm.diff_load else 0.5
             Td = [0.0, 0.0, T_ax * sh, T_ax * (1 - sh)]
+            d_dl = []
 
         ch = {k: [] for k in ("Fx", "Fy", "slip_ratio", "slip_angle", "lean", "util", "vxw", "vyw", "R_loaded",
                               "steer", "travel", "camber", "toe", "rc_height", "F_susp", "F_spring", "F_damper")}
@@ -292,7 +321,7 @@ class MBChassisModel:
             spin = R @ (c["beta"] * trd[i] * ca.DM([0.0, 1.0, 0.0]) + om[i] * yw_b)
             W_w = (W_b + spin) if self.gyroscopic else spin
             add_rot(R @ Iw_b @ R.T, W_w, ca.DM.zeros(3))
-            if not c["front"]:
+            if not c["front"] and not self.split:
                 # driveline reflected inertia acts on the spin only (the crank turns at another speed,
                 # so its gyroscopic moment is not that of a wheel), as in car.MultibodyCar
                 e = ca.DM.zeros(NS); e[10 + i] = 1.0
@@ -347,12 +376,13 @@ class MBChassisModel:
         sdot = (u * ca.cos(xi) - v * ca.sin(xi)) / (1 - n * kc)
         dn = u * ca.sin(xi) + v * ca.cos(xi)
         dxi = r - kc * sdot
-        xdot = ca.vertcat(dn, dxi, zd, phid, thetad, *trd, zacc, *d_ux, *d_uy)
+        xdot = ca.vertcat(dn, dxi, zd, phid, thetad, *trd, zacc, *d_ux, *d_uy, *d_dl)
         ax = zacc[0] - v * r
         ay = zacc[1] + us * r
         out = {"Fz": ca.vertcat(*Fz), **{k_: ca.vertcat(*v_) for k_, v_ in ch.items()},
                "s_dot": sdot, "downforce": Fa, "drag": D, "ax": ax, "ay": ay,
                "roll_deg": phi * 180 / math.pi, "pitch_deg": theta * 180 / math.pi,
                "omega_axle": w_axle, "T_drive": T_ax, "T_drive_max": T_hi, "T_drive_min": T_lo,
-               "I_driveline": I_dl, "P_source": P_src}
+               "I_driveline": I_dl, "P_source": P_src,
+               "T_halfshaft": ca.vertcat(Td[2], Td[3])}           # rear wheel drive torque (the shaft when split)
         return xdot, g, out

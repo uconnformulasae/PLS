@@ -97,6 +97,8 @@ class MBSettings:
     steer_max_deg: float = 25.0
     v0: float = 1.0                  # m/s at the start of an open track
     tire_temp_C: float | None = None # corner model tire temperature (None = optimum: warm tires)
+    driveline: str = "rigid"         # "mbd" / "corner": "halfshafts" = split rear axle (carrier, side gears, two
+                                     # torsional shafts, the Drexler between them); "rigid" = one axle speed
     max_iter: int = 3000
     replay: bool = True              # replay the optimal inputs in the time domain
     mesh_check: bool = False         # re-solve on a mesh twice as fine (doubles the time)
@@ -108,7 +110,7 @@ class MBSettings:
 
     def key(self):
         return (self.model, self.ds, self.half_width, self.centre_line, self.margin, self.steer_rate,
-                self.steer_max_deg, self.v0)
+                self.steer_max_deg, self.v0, self.driveline)
 
 
 @dc.dataclass
@@ -363,7 +365,7 @@ class Study:
 
     # ------------------------------------------------------------------ models and optimisers
     def model(self, settings: MBSettings):
-        k = (settings.model, settings.tire_temp_C, self._setup_key())
+        k = (settings.model, settings.tire_temp_C, settings.driveline, self._setup_key())
         if k not in self._models:
             from .vehicle import for_model
             if settings.model == "mbd":                            # full multibody: its own ratio, else the corner's
@@ -373,10 +375,12 @@ class Study:
                 veh = for_model(self.vehicle(), settings.model)   # the model's own grip scaling
             if settings.model == "mbd":
                 from fsae_mbd.car_sym import MBChassisModel
-                m = MBChassisModel(veh, saturate_drive=False, tire_temp_C=settings.tire_temp_C)
+                m = MBChassisModel(veh, saturate_drive=False, tire_temp_C=settings.tire_temp_C,
+                                   driveline=settings.driveline)
             elif settings.model == "corner":
                 from .chassis_corner_sym import CornerChassisModel
-                m = CornerChassisModel(veh, saturate_drive=False, tire_temp_C=settings.tire_temp_C)
+                m = CornerChassisModel(veh, saturate_drive=False, tire_temp_C=settings.tire_temp_C,
+                                       driveline=settings.driveline)
             elif settings.model == "axle":
                 from .chassis_sym import ChassisModel
                 from .ocp import drive_limit_for

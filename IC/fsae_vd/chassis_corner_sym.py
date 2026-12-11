@@ -673,21 +673,23 @@ class CornerChassisModel:
 
 
 # =========================================================================== time simulation
-def make_stepper(model, dt=0.01, kappa=0.0):
+def make_stepper(model, dt=0.01, kappa=0.0, calc_ic=True):
     """CasADi IDAS integrator over one step dt with the inputs held: call
-    ``step(x0=x, z0=z, p=u)`` -> dict with ``xf``, ``zf``. Stiff-safe (BDF)."""
+    ``step(x0=x, z0=z, p=u)`` -> dict with ``xf``, ``zf``. Stiff-safe (BDF). ``calc_ic=False`` when z0 is
+    already consistent with x0 and u (``simulate`` solves it): IDAS's initial-condition line search can fail
+    on a stiff start (the split axle's carrier spins up at ~5000 rad/s^2 before the shafts twist)."""
     x = ca.SX.sym("x", model.nx)
     z = ca.SX.sym("z", model.nz)
     p = ca.SX.sym("p", model.nu)
     xd, g = model.f_time(x, p, z, kappa)
     return ca.integrator("step", "idas", {"x": x, "z": z, "p": p, "ode": xd, "alg": g}, 0.0, dt,
-                         {"abstol": 1e-6, "reltol": 1e-6})
+                         {"abstol": 1e-6, "reltol": 1e-6, "calc_ic": bool(calc_ic)})
 
 
 def simulate(model, x0, controller, t_end, dt=0.01, kappa=0.0):
     """Integrate the corner model in time. ``controller(t, x, ch) -> u`` is called every dt with
     the current state and the previous step's output channels. Returns (t, X, U, list of channels)."""
-    step = make_stepper(model, dt, kappa)
+    step = make_stepper(model, dt, kappa, calc_ic=False)
     x = np.asarray(x0, float)
     z = model.solve_algebraic(x, [0.0, 0.0, 0.0], kappa)
     ch = model.channels(x, [0.0, 0.0, 0.0], z, kappa)
@@ -695,11 +697,13 @@ def simulate(model, x0, controller, t_end, dt=0.01, kappa=0.0):
     for k in range(int(round(t_end / dt))):
         t = k * dt
         u = np.asarray(controller(t, x, ch), float)
-        try:
+        z = model.solve_algebraic(x, u, kappa, z0=z)       # consistent with the new input: IDAS's own initial-
+        try:                                                # condition search fails on a step in the input
             r = step(x0=x, z0=z, p=u)
         except RuntimeError as e:
+            iu = list(model.x_names).index("u")
             raise RuntimeError(f"integration failed at t = {t:.3f} s (u = {np.round(u, 3).tolist()}, "
-                               f"speed {x[2]:.2f} m/s): {str(e).splitlines()[-1]}") from e
+                               f"speed {x[iu]:.2f} m/s): {str(e).splitlines()[-1]}") from e
         x, z = np.asarray(r["xf"]).ravel(), np.asarray(r["zf"]).ravel()
         ch = model.channels(x, u, z, kappa)
         ts.append(t + dt); xs.append(x); us.append(u); chs.append(ch)

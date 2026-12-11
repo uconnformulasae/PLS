@@ -53,6 +53,8 @@ tires:
                                     # Was 1.126 while the corner model faked camber (-lean * sign(alpha)) and ran right
                                     # tires unmirrored (roadmap A12); with physical camber + mirroring it matches QSS
     axle: 1.008                     # axle multibody OCP (lambda_mu 0.565)
+    mbd: 0.993                      # full-car multibody OCP (fsae_mbd), split halfshafts (lambda_mu 0.593: skidpad
+                                    # 5.168 s vs 5.159, within the 0.2 % calibration tolerance, 2026-12-10)
   rolling_resistance: null          # FIT from coast-down
   pressure_front: 10 psi            # B49 C-Lot AutoX sheet (hot)
   pressure_rear: 9 psi              # B49
