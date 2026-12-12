@@ -5,15 +5,15 @@ title: How the website works
 # How the lap-simulation website works
 
 A static website for the CT-17 IC and CT-17 EV predictive lap simulation, published by GitHub Pages from the
-`web/lapsim-site` branch. It is a second way to use the simulation, next to the notebooks and the `lapsim`
-command on `main`; it runs the same `lapsim` package and the same car files.
+`main` branch of `uconnformulasae/PLS`. It is a second way to use the simulation, next to the notebooks in the lap
+sim repository (`uconnformulasae/PLS-sim`); it runs the same packages and the same car files.
 
-> **Since 2026-12-01** the site is built from the lap sim on `main` (`IC/`, `ev/`, and the bridge's single source in
-> `web/bridge/`), checked out next to this one as `../PLS-main`. It replaced the earlier `lapsim` package.
+> **Since 2026-12-12** the website and the lap sim are separate repositories. The site is built from a clone of
+> PLS-sim (`IC/`, `EV/`, and the bridge's single source in `web/bridge/`) next to this one as `../PLS-main`. It replaced the earlier `lapsim` package.
 > Parts of this page still describe the `lapsim` package layout.
 
 ```bash
-cd PLS                                                       # this branch, next to PLS-main/ (main)
+cd PLS                                                       # the website, next to PLS-main/ (the PLS-sim clone)
 python .github/build.py --lapsim ../PLS-main --serve         # build, then open http://localhost:8000
 ```
 
@@ -33,14 +33,14 @@ or `build.py --serve`); opened straight from disk the browser blocks its files.
 
 ## Publishing
 
-GitHub Pages publishes this branch from its root on every commit (Settings -> Pages -> Deploy from a branch:
-`web/lapsim-site`, `/ (root)`); `_config.yml` holds the site settings. The bundle and the baseline are rebuilt by
-GitHub Actions, never by hand:
+GitHub Pages publishes `main` from its root on every commit (Settings -> Pages -> Deploy from a branch:
+`main`, `/ (root)`); `_config.yml` holds the site settings. The bundle and the baseline are rebuilt only when you
+ask for it, so a change to the lap sim never changes the site by itself:
 
-* after every push to `main` that passes the tests (`website` job in `main`'s `.github/workflows/tests.yml`);
-* after every change to the page, its scripts or the bridge on this branch (`.github/workflows/build.yml`).
+* locally: `python .github/build.py --lapsim ../PLS-main`, then commit `assets/` (the usual way);
+* on GitHub: Actions -> Build site -> Run workflow, with the PLS-sim branch, tag or commit to build from.
 
-Each run commits the rebuilt `assets/` with main's commit in the message.
+`assets/data/meta.json` records which PLS-sim commit the site was built from.
 
 ## What is published
 

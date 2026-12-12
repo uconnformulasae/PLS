@@ -22,7 +22,7 @@ the menu only for that car.
 | `fsae_vd` brakes | balance, rotor temperature, repeated stops | Brakes |
 | sensitivity, optimizer, trackside adjust | which inputs matter, set-up search | Optimize |
 | log import (RaceStudio CSV) | predicted vs measured | Optimize → Predicted against measured: a logged run |
-| `ev/notebooks/ev_lapsim.ipynb` | EV motor, accumulator, energy | EV car: Powertrain; Accumulator; Studies (power limit, reduction ratio) |
+| `EV/notebooks/ev_lapsim.ipynb` | EV motor, accumulator, energy | EV car: Powertrain; Accumulator; Studies (power limit, reduction ratio) |
 
 ## Full-car simulation, scored at Michigan
 
@@ -171,6 +171,6 @@ length (IC and EV endurance) are left out of that race, with a note.
 
 - **`tools/brake_analysis.py` (AiM `.xrk` files)** reads logs with `libxrk`, a compiled package the browser's Python
   (Pyodide) does not have. Export the run as CSV from RaceStudio and use Optimize → logged run.
-- **`IC/fsae_batt` / `ev/fsae_ev_bms` live estimation** needs cell logs from the car. The EV accumulator model itself is
+- **`IC/fsae_batt` / `EV/fsae_ev_bms` live estimation** needs cell logs from the car. The EV accumulator model itself is
   on the site.
 - **The interactive notebook panels** (`*/panel.py`, ipywidgets) are replaced by the site's own controls.

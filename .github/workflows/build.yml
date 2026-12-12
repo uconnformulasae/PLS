@@ -1,12 +1,19 @@
-# Rebuilds the website's simulation bundle and baseline results when the site itself changes
-# (the page, its scripts, the bridge). Changes to the model on main rebuild it from main's own workflow.
-# GitHub Pages publishes this branch on every commit.
+# Rebuilds the website's simulation bundle (assets/py/lapsim.zip, the bridge) and baseline results (assets/data/)
+# from the lap sim repository, uconnformulasae/PLS-sim.
+#
+# Manual only (Actions -> Build site -> Run workflow): the website and the lap sim are separate repositories, and a
+# change to either never rebuilds or commits to the other by itself. Pick the sim version to build from (a branch,
+# tag or commit; default main). The usual way is still a local build, then commit:
+#     python .github/build.py --lapsim ../PLS-main
+# If PLS-sim is private, add a secret SIM_TOKEN (a fine-grained token with read access to PLS-sim's contents).
+# GitHub Pages publishes this repository's main branch on every commit.
 name: Build site
 on:
-  push:
-    branches: [web/lapsim-site]
-    paths-ignore: ["assets/data/**", "assets/py/lapsim.zip", "docs/**", "README.md"]
   workflow_dispatch:
+    inputs:
+      sim_ref:
+        description: "PLS-sim branch, tag or commit to build from"
+        default: main
 permissions:
   contents: write
 concurrency:
@@ -19,19 +26,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: main
-          path: _main
+          repository: uconnformulasae/PLS-sim
+          ref: ${{ inputs.sim_ref }}
+          path: _sim
+          token: ${{ secrets.SIM_TOKEN || github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install numpy scipy pandas pyyaml
-      - run: python .github/build.py --lapsim _main
+      - run: python .github/build.py --lapsim _sim
       - name: Commit the rebuilt site
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add index.html workspace.html data.html drawings.html assets
           git diff --cached --quiet && exit 0
-          git commit -m "Rebuild the site from main $(git -C _main rev-parse --short HEAD)"
-          git pull --rebase origin web/lapsim-site
-          git push origin HEAD:web/lapsim-site
+          git commit -m "Rebuild the site from PLS-sim $(git -C _sim rev-parse --short HEAD)"
+          git pull --rebase origin main
+          git push origin HEAD:main

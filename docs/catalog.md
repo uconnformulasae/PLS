@@ -12,7 +12,7 @@ compared with any other.
 2. **Share a pack file.** Click **Export pack** on your team. You get `<team>.lapsim-pack.json`, or a `.zip` if any
    CAD or other binary files are attached. Anyone can load it with **Import pack**.
 3. **Put it in the shared catalog** so everyone sees it when they open the site:
-   - **Other teams:** open a pull request on `uconnformulasae/PLS`, branch `web/lapsim-site`. It should add
+   - **Other teams:** open a pull request on `uconnformulasae/PLS` (branch `main`). It should add
      `assets/data/catalog/<team-id>.json` (your exported pack) and one line in `assets/data/catalog/index.json`:
      `{ "id": "<team-id>", "file": "<team-id>.json" }`.
    - **People with write access** (signed in on the Team page) can click **Publish** instead. It writes the same two

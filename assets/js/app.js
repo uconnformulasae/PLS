@@ -744,7 +744,7 @@ async function setCar(car) {
   try { await loadCar(car); } catch (e) {
     setStatus("Could not load the results: " + (e.message || e), "err");
     $("#main").replaceChildren(el("div", { class: "card wide prose", html: `<h3>The site's data did not load</h3>
-<p>${String(e.message || e)}</p><p>From a checkout of the <code>web/lapsim-site</code> branch run <code>python .github/build.py --serve</code> and open <code>http://localhost:8000</code>.</p>` }));
+<p>${String(e.message || e)}</p><p>From a checkout of the website repository (uconnformulasae/PLS) run <code>python .github/build.py --serve</code> and open <code>http://localhost:8000</code>.</p>` }));
     return;
   }
   if (typeof teamOnCar === "function") await teamOnCar(car);                    // the team's drivers and adopted car

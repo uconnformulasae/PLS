@@ -1,16 +1,16 @@
 #!/usr/bin/env python
-"""Build the website's simulation bundle and baseline results from the lap simulation on main (IC/, ev/, web/).
+"""Build the website's simulation bundle and baseline results from the lap sim repository, uconnformulasae/PLS-sim (IC/, EV/, web/).
 
     python .github/build.py --lapsim ../PLS-main               # bundle + baseline results
     python .github/build.py --lapsim ../PLS-main --serve       # ... then serve the site at http://localhost:8000
     python .github/build.py --serve                            # serve the site as it is (no rebuild)
 
---lapsim is a checkout of main (IC/ = fsae_vd, fsae_pt, fsae_frame; ev/ = fsae_ev, fsae_ev_bms; web/bridge/ =
+--lapsim is a checkout of PLS-sim (IC/ = fsae_vd, fsae_pt, fsae_frame; EV/ = fsae_ev, fsae_ev_bms; web/bridge/ =
 lapsim_web.py, the JSON bridge). Without it nothing is rebuilt. The bridge's single source is
 main's web/bridge/; the build copies it to assets/py/ so this branch shows what the browser runs.
 
 What it writes (everything under assets/):
-    py/lapsim.zip                 IC/ and ev/ code, configs, hard points, dyno, frame tubes, tracks and the fitted
+    py/lapsim.zip                 IC/ and EV/ code, configs, hard points, dyno, frame tubes, tracks and the fitted
                                   .tir tire file + bridge/ (lapsim_web.py, wing_sections.json): what the browser runs
     data/ic.json, data/ev.json    baseline inputs + results of each car (shown the moment the page opens)
     data/mb/transient_<car>.json  baseline transient check (Multibody page)
@@ -60,11 +60,11 @@ FROM_LAPSIM = [
     ("IC/data/ttc", ["*.tir"]),                   # the fitted MF 6.1 coefficients the IC config uses (not the raw data)
     ("IC/data/tracks/ic_tracks2026", ["*.csv"]),
     ("IC/data/tracks", ["*.csv"]),
-    ("ev/fsae_ev", ["*.py"]),
-    ("ev/configs", ["*.yaml"]),
-    ("ev/configs/tracks", ["*.yaml"]),
-    ("ev/fsae_ev_bms/fsae_ev_bms", ["*.py"]),
-    ("ev/fsae_ev_bms/configs", ["*.yaml"]),
+    ("EV/fsae_ev", ["*.py"]),
+    ("EV/configs", ["*.yaml"]),
+    ("EV/configs/tracks", ["*.yaml"]),
+    ("EV/fsae_ev_bms/fsae_ev_bms", ["*.py"]),
+    ("EV/fsae_ev_bms/configs", ["*.yaml"]),
 ]
 # modules that need packages the browser cannot load (CasADi / IPOPT, ipywidgets): left out of the bundle
 EXCLUDE = {"ocp.py", "chassis_sym.py", "chassis_corner_sym.py", "mf61_sym.py", "powertrain_sym.py", "validate_mb.py",
@@ -74,7 +74,7 @@ BRIDGE_FILES = ["lapsim_web.py", "studios_web.py", "wing_sections.json"]   # mai
 
 def bundle(root: Path, out: Path):
     if not (root / "IC" / "fsae_vd").is_dir():
-        sys.exit(f"{root} has no IC/fsae_vd: pass a checkout of main (IC/, ev/, web/) with --lapsim")
+        sys.exit(f"{root} has no IC/fsae_vd: pass a checkout of PLS-sim (IC/, EV/, web/) with --lapsim")
     for n in BRIDGE_FILES:                        # the bridge's single source is main's web/bridge/
         src = root / "web" / "bridge" / n
         if src.exists():
@@ -200,7 +200,7 @@ def git_commit(repo: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--lapsim", type=Path, help="a checkout of main (IC/, ev/, web/bridge/)")
+    ap.add_argument("--lapsim", type=Path, help="a checkout of PLS-sim (IC/, EV/, web/bridge/)")
     ap.add_argument("--no-studies", action="store_true", help="skip the EV power-limit / gearing studies (faster)")
     ap.add_argument("--bundle-only", action="store_true", help="only rebuild assets/py/lapsim.zip")
     ap.add_argument("--serve", action="store_true", help="serve the site at http://localhost:PORT")

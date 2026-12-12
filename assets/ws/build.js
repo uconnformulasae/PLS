@@ -419,7 +419,7 @@ async function importData(app, f, step) {
 }
 
 /* Bottom panel: the change as config edits, and what it does. */
-const FILES = { vehicle: (c) => (c === "ev" ? "ev/configs/ct17ev_vehicle.yaml" : "IC/configs/ct17_baseline.yaml"), pt: () => "IC/configs/ct17_powertrain.yaml", ev: () => "ev/configs/ct17ev_powertrain.yaml", pack: () => "ev/fsae_ev_bms/configs/ev_accumulator.yaml" };
+const FILES = { vehicle: (c) => (c === "ev" ? "EV/configs/ct17ev_vehicle.yaml" : "IC/configs/ct17_baseline.yaml"), pt: () => "IC/configs/ct17_powertrain.yaml", ev: () => "EV/configs/ct17ev_powertrain.yaml", pack: () => "EV/fsae_ev_bms/configs/ev_accumulator.yaml" };
 function yamlOf(car, ov, B) {
   const byFile = {};
   for (const [k, v] of Object.entries(ov)) {

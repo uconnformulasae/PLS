@@ -1,9 +1,11 @@
 # Predictive LapSim: website
 
-This branch is the lap-simulation website, published by GitHub Pages at
-**https://uconnformulasae.github.io/PLS/**. It holds only the website. The site runs the lap sim on
-[`main`](https://github.com/uconnformulasae/PLS/tree/main) (`IC/` = fsae_vd, fsae_pt, fsae_frame; `ev/` = fsae_ev,
-fsae_ev_bms; `web/bridge/`), checked out next to this one as `../PLS-main` (`git worktree add ../PLS-main main`).
+This repository is the lap-simulation website, published by GitHub Pages from `main` at
+**https://uconnformulasae.github.io/PLS/**. It holds only the website. The lap sim itself is its own repository,
+[`uconnformulasae/PLS-sim`](https://github.com/uconnformulasae/PLS-sim) (`IC/` = fsae_vd, fsae_pt, fsae_frame;
+`EV/` = fsae_ev, fsae_ev_bms; `web/bridge/`), cloned next to this one as `../PLS-main`
+(`git clone https://github.com/uconnformulasae/PLS-sim.git PLS-main`). The two never change each other: the site
+is rebuilt from a sim version only when you build it.
 
 ```
 index.html             the page
@@ -16,26 +18,27 @@ _config.yml            GitHub Pages settings
 docs/website.md        how the site works: build, publishing, every page, pre-computed data
 assets/
   css/  js/  img/      style sheets (app.css = layout, theme.css = look), scripts (shell.js = navigation, Home, Garage, Build, Race), logo
-  py/                  the bridge (lapsim_web.py, copied from main's web/bridge), wing sections, the bundle (lapsim.zip)
+  py/                  the bridge (lapsim_web.py, copied from PLS-sim's web/bridge), wing sections, the bundle (lapsim.zip)
   ws/                  the workspace's modules and style sheet (ws/topo/: the 3-D topology solver, its workers and mesher)
   da/                  the data-analysis page: log.js (parsing, laps, sectors, math, filters), main.js (views), da.css
   dw/                  the drawings page: main.js (the editor), library.js (drawings kept in the browser), dw.css
   data/                baseline results, drivers, pre-computed multibody and CFD runs, team designs (team/),
                        the Garage catalog (catalog/: one team pack per file, see docs/catalog.md)
 .github/
-  build.py             builds assets/py/lapsim.zip and assets/data/ from main
-  workflows/build.yml  automatic rebuild from main (see the note below)
+  build.py             builds assets/py/lapsim.zip and assets/data/ from a PLS-sim checkout
+  workflows/build.yml  the same build on GitHub, started by hand (Actions -> Build site)
 ```
 
 Rebuild the bundle and the baseline results by hand after a change to the model, a config, a track or the bridge,
 and commit them.
 
-> **Note:** since 2026-12-01 `main` holds the lap sim (`IC/`, `ev/`, `web/`), so `workflows/build.yml` (on a push to
-> this branch) builds from the same code as a local build. `main`'s own workflow only runs the tests; it no longer
-> rebuilds the site.
+> **Note:** since 2026-12-12 the website (`uconnformulasae/PLS`, branch `main`) and the lap sim
+> (`uconnformulasae/PLS-sim`) are separate repositories. Nothing rebuilds the site automatically: build locally and
+> commit, or run `workflows/build.yml` by hand and pick the sim version. Work on either one on a branch, then merge
+> it into that repository's `main`.
 
 ```bash
-python .github/build.py --lapsim ../PLS-main --serve        # ../PLS-main: a checkout of main (IC/, ev/, web/bridge/)
+python .github/build.py --lapsim ../PLS-main --serve        # ../PLS-main: a clone of PLS-sim (IC/, EV/, web/bridge/)
 ```
 
 See [docs/website.md](docs/website.md).
@@ -46,7 +49,7 @@ The site is being redesigned in phases (Phase 1: theme, navigation, Home, Build 
 their cars, see [docs/catalog.md](docs/catalog.md); Phase 3: the 3-D builder, `workspace.html#build`, see
 [assets/ws/README.md](assets/ws/README.md); Phase 4: the Analyze menu lists every analysis card by subsystem, with a
 finder and a link to each card, plus dynamic tires, suspension link loads and "which inputs move the lap". See
-[docs/analyses.md](docs/analyses.md) for where each analysis on main lives on the site; Phase 5: the Michigan 2026 scorecard on Full-car sim, which
+[docs/analyses.md](docs/analyses.md) for where each analysis in the lap sim lives on the site; Phase 5: the Michigan 2026 scorecard on Full-car sim, which
 scores the run with the official 2026 best times and ranks it in the real field, plus the EV endurance strategy; Phase 6: whole-car optimization across Garage cars, on Optimize; Phase 7: the Race page, a ghost race of up to four cars on one event; the wing studio on Aero: design sections, angles and mesh, then results, flow and drag; the wing story videos are kept behind ?wingstory).
 
 - **Interface and feature model:** the build → drive/race → compare flow, the car showroom, part picking by subsystem,
