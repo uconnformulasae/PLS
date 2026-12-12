@@ -760,7 +760,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("#run").onclick = $("#run2").onclick = runSim;
   $("#reset").onclick = () => { S.overrides[S.car] = {}; if (typeof FR !== "undefined") delete FR._w[S.car]; render(); pending(); };
   $("#live").onclick = () => { S.live = !S.live; localStorage.setItem("lapsim.live", S.live ? "1" : "0"); pending(); };
-  try { S.meta = await getJSON("assets/data/meta.json"); } catch (e) { /* optional */ }
+  // never from the cache: its build time is the ?v= every other data file and the bundle are fetched with
+  try { const r = await fetch("assets/data/meta.json", { cache: "no-store" }); if (r.ok) S.meta = await r.json(); } catch (e) { /* optional */ }
   try { S.driverFile = await getJSON("assets/data/drivers.json"); } catch (e) { S.driverFile = null; }
   $("#buildinfo").textContent = "© Haley Harper" + (S.meta.built ? `, Built ${S.meta.built}` : "");
   await setCar(S.car);
