@@ -65,7 +65,7 @@ const CATALOG = (() => {
       if (packs[id]) {
         const byId = new Map(packs[id].cars.map((c) => [c.id, c]));
         for (const c of lp.cars) { const sh = byId.get(c.id);
-          if (sh) Object.assign(sh, { files: c.files || sh.files, overrides: c.overrides || sh.overrides, events: c.events || sh.events, _localEdits: true });   // files attached here to a shared car
+          if (sh) Object.assign(sh, { files: c.files || sh.files, overrides: c.overrides || sh.overrides, events: c.events || sh.events, image: c.image || sh.image, final: c.final || sh.final, _localEdits: true });   // files attached here to a shared car
           else packs[id].cars.push(Object.assign({}, c, { _local: true })); }
         packs[id]._localTeam = lp.team; }
       else packs[id] = Object.assign({}, lp, { cars: lp.cars.map((c) => Object.assign({}, c, { _local: true })), _localOnly: true });
@@ -220,6 +220,198 @@ const CATALOG = (() => {
   const carSvg = (color) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 290 70"); s.setAttribute("aria-hidden", "true"); s.innerHTML = `<path d="${CAR_PATH}" style="stroke:${color || "rgba(255,255,255,.55)"}"/>`; return s; };
   const fmtSpec = (v, k) => (v == null ? "—" : Array.isArray(v) ? v.join(", ") : fmt(v * k, 4));
 
+  // ---------------------------------------------------------------- car picture: an uploaded image or a wireframe drawn from the model
+  const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th");
+  function carPicture(c, accent) {
+    const im = c.image;
+    if (im && im.kind === "upload" && im.data) return el("img", { class: "carpic", src: im.data, alt: `${c.name}`, loading: "lazy" });
+    if (im && im.kind === "wireframe") { const w = wireframe(c, accent, true); if (w) return w; }
+    return carSvg(accent);
+  }
+  /* Side and plan view of the car from the model it runs on: frame tubes, suspension links, wheels, body and wings.
+     The car's own inputs are used: wheelbase and track (outboard points and wheels move with them), tire radius, CG,
+     and any frame or hard points attached or edited (geom:frame, geom:hardpoints). Null when the base model is not loaded. */
+  function wireframe(c, accent, small) {
+    const G = S.data[c.base] && S.data[c.base].geometry; if (!G || !G.hardpoints) return null;
+    const ov = (isRecord(c) ? c.specs : c.overrides) || {}, H = G.hardpoints, T = G.tunnel || {};
+    const num = (k, d) => { const v = specVal(c, k); return typeof v === "number" && isFinite(v) ? v : d; };
+    const wb0 = (T.wheels && T.wheels.wheelbase) || -H.rear.wheel.x_offset || 1.55, wb = num("vehicle:geometry.wheelbase", wb0);
+    const R = num("vehicle:tires.tire_radius", H.front.wheel.tire_diameter / 2), cgH = num("vehicle:mass.cg_height", null), fr = num("vehicle:mass.front_weight_fraction", null);
+    const half = { front: num("vehicle:geometry.track_front", 2 * H.front.wheel.half_track) / 2, rear: num("vehicle:geometry.track_rear", 2 * H.rear.wheel.half_track) / 2 };
+    const ax = { front: 0, rear: -wb }, side = [], plan = [];
+    const P = (x, z) => `${(-x * 1000).toFixed(1)},${(-z * 1000).toFixed(1)}`, Q = (x, y) => `${(-x * 1000).toFixed(1)},${(-y * 1000).toFixed(1)}`;
+    const line = (arr, a, b, cls) => arr.push(`<polyline class="${cls}" points="${a} ${b}"/>`);
+    // frame (frame axes: x back from the front axle, y right) -> car axes (x forward, y left)
+    const F = ov["geom:frame"] || G.frame;
+    if (F && F.tubes && typeof frameEnds === "function") for (const e of frameEnds(F)) if (e[0] && e[1]) {
+      const [a, b] = e.map((q) => [-q[0], -q[1], q[2]]); line(side, P(a[0], a[2]), P(b[0], b[2]), "fr"); line(plan, Q(a[0], a[1]), Q(b[0], b[1]), "fr"); }
+    // suspension, both sides
+    for (const axle of ["front", "rear"]) {
+      const A = H[axle]; if (!A) continue;
+      const pts = Object.assign({}, A.points, ((ov["geom:hardpoints"] || {})[axle]) || {});
+      const dx = ax[axle] - A.wheel.x_offset, dy = half[axle] - A.wheel.half_track;
+      const at = (n) => { const q = pts[n]; if (!q) return null; return [q[0] + dx, q[1] + (/^(UPRI|NSMA)_/.test(n) ? dy : 0), q[2]]; };
+      for (const [n1, n2, kind] of H.links || []) { const a = at(n1), b = at(n2); if (!a || !b) continue;
+        for (const s of [1, -1]) { line(side, P(a[0], a[2]), P(b[0], b[2]), "su " + kind); line(plan, Q(a[0], s * a[1]), Q(b[0], s * b[1]), "su " + kind); } }
+      const x = ax[axle], tw = A.wheel.tire_width || 0.19;
+      side.push(`<circle class="wh" cx="${(-x * 1000).toFixed(1)}" cy="${(-R * 1000).toFixed(1)}" r="${(R * 1000).toFixed(1)}"/><circle class="rim" cx="${(-x * 1000).toFixed(1)}" cy="${(-R * 1000).toFixed(1)}" r="${(A.wheel.rim_diameter / 2 * 1000).toFixed(1)}"/>`);
+      for (const s of [1, -1]) plan.push(`<rect class="wh" x="${(-(x + R) * 1000).toFixed(1)}" y="${(-(s * half[axle] + tw / 2) * 1000).toFixed(1)}" width="${(2 * R * 1000).toFixed(1)}" height="${(tw * 1000).toFixed(1)}" rx="12"/>`);
+    }
+    // body and wings (tunnel profiles: x back from the front axle)
+    const stretch = (xb) => (xb > wb0 * 0.5 ? xb + (wb - wb0) : xb);
+    if (T.body) side.push(`<polygon class="bd" points="${T.body.map(([xb, z]) => P(-stretch(xb), z)).join(" ")}"/>`);
+    if (T.body_half_width) { const hw = T.body_half_width; plan.push(`<polygon class="bd" points="${hw.map(([xb, y]) => Q(-stretch(xb), y)).concat(hw.slice().reverse().map(([xb, y]) => Q(-stretch(xb), -y))).join(" ")}"/>`); }
+    if (T.elements) for (const [w, els] of Object.entries(T.elements)) for (const poly of els) {
+      const sh = /rear/.test(w) ? wb - wb0 : 0; side.push(`<polygon class="wg" points="${poly.map(([xb, z]) => P(-(xb + sh), z)).join(" ")}"/>`);
+      if (/front/.test(w) || /rear/.test(w)) { const xs = poly.map((q) => q[0] + sh), span = /rear/.test(w) ? (+T.rear_half_span || 0.43) : Math.max(half.front + 0.06, 0.66);
+        plan.push(`<rect class="wg" x="${(Math.min(...xs) * 1000).toFixed(1)}" y="${(-span * 1000).toFixed(1)}" width="${((Math.max(...xs) - Math.min(...xs)) * 1000).toFixed(1)}" height="${(2 * span * 1000).toFixed(1)}"/>`); } }
+    if (cgH != null && fr != null) { const cx = -(1 - fr) * wb; side.push(`<circle class="cg" cx="${(-cx * 1000).toFixed(1)}" cy="${(-cgH * 1000).toFixed(1)}" r="22"/>`); }
+    // layout: side view on top, plan view below, front of the car on the left
+    const x0 = -1000, x1 = Math.max(2100, wb * 1000 + 600), zTop = -1250, yH = 900, ty = 40 + 120 + yH, yEnd = ty + yH + (small ? 0 : 120);
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", small ? `${x0 - 40} ${zTop - 40} ${x1 - x0 + 80} ${-zTop + 80}` : `${x0 - 40} ${zTop - 40} ${x1 - x0 + 80} ${yEnd - zTop + 80}`);   // cards: side view only
+    s.setAttribute("class", "wire" + (small ? " small" : ""));
+    s.setAttribute("role", "img"); s.setAttribute("aria-label", `${c.name}: side and plan view from the model`);
+    const acc = accent || "#ee6921";
+    const css = `.wire *{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}.wire .fr{stroke:#9fb0cf;stroke-width:.8}.wire .su{stroke:${acc};stroke-width:1.2}.wire .su.upright,.wire .su.rocker{stroke:#ffffff}.wire .su.damper{stroke:#eda100}
+      .wire .wh{stroke:#ffffff;stroke-width:1.3}.wire .rim{stroke:#7f8db0;stroke-width:.8}.wire .bd{stroke:#5f6f93;stroke-width:.8;stroke-dasharray:6 4}.wire .wg{stroke:#2dd4bf;stroke-width:1}.wire .cg{stroke:#ee6921;stroke-width:1.5}.wire .gd{stroke:#5f6f93;stroke-width:.8}
+      .wire .lb{fill:#9fb0cf;stroke:none;font:600 64px ui-monospace,monospace;letter-spacing:4px}`;
+    const lbl = small ? "" : `<text x="${x0}" y="${zTop + 50}" class="lb">SIDE</text><text x="${x0}" y="${ty - yH + 50}" class="lb">PLAN</text>
+      <text x="${x1}" y="${yEnd}" class="lb" text-anchor="end">wheelbase ${(wb * 1000).toFixed(0)} mm · track ${(2 * half.front * 1000).toFixed(0)} / ${(2 * half.rear * 1000).toFixed(0)} mm · tire ${(2 * R * 1000).toFixed(0)} mm</text>`;
+    s.innerHTML = `<style>${css}</style><line class="gd" x1="${x0}" x2="${x1}" y1="0" y2="0"/><g>${side.join("")}</g>${small ? "" : `<g transform="translate(0 ${ty})">${plan.join("")}</g>`}${lbl}`;
+    return s;
+  }
+  async function readPicture(file) {
+    if (file.size > 25e6) throw new Error("that image is over 25 MB");
+    if (/svg/.test(file.type) || /\.svg$/i.test(file.name)) {
+      if (file.size > 600e3) throw new Error("SVG over 600 kB: export a simpler drawing or a PNG");
+      return "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(await file.text())));
+    }
+    const url = URL.createObjectURL(file), img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("not an image the browser can read")); i.src = url; });
+    const k = Math.min(1, 1200 / img.naturalWidth, 800 / img.naturalHeight), cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+    const png = cv.toDataURL("image/png"); return png.length < 700e3 ? png : cv.toDataURL("image/jpeg", 0.85);
+  }
+  async function saveCarField(teamId, car, field, value, msg) {   // a change kept with the car (a shared car gets a local copy of the change)
+    const p = localPack(teamId), c = p.cars.find((x) => x.id === car.id) || (p.cars.push(clean(car)), p.cars[p.cars.length - 1]);
+    if (value == null) delete c[field]; else c[field] = value;
+    await saveLocal(p); await load(true); st.msg = msg; render();
+    return c;
+  }
+  function pictureForm() {
+    const f = st.form, p = st.packs[f.team], c = p && p.cars.find((x) => x.id === f.car); if (!c) { st.form = null; return null; }
+    const accent = (p.team.colors && p.team.colors.accent) || null, wf = wireframe(c, accent, false);
+    const file = el("input", { type: "file", accept: "image/*,.svg", hidden: true, onchange: async (e) => { const x = e.target.files[0]; if (!x) return;
+      try { const data = await readPicture(x); st.form = null; await saveCarField(f.team, c, "image", { kind: "upload", data, name: x.name }, `${x.name} is now ${c.name}'s picture.`); }
+      catch (er) { st.msg = "Picture not used: " + (er.message || er); render(); } } });
+    const box = el("section", { class: "panel bp form" }, ...frame(), el("span", { class: "kicker" }, "Picture"), el("h2", {}, `${c.name}: the car's picture`),
+      el("p", {}, "Upload a wireframe, render or photo of the real car (PNG, JPG, SVG; resized to fit), or use a wireframe drawn from the model: the frame tubes, suspension links, wheels, body and wings of the ", BASES[c.base],
+        ", moved to this car's wheelbase, track and tire size, with any frame or hard points attached to it. The picture is kept with the car and goes with it when the pack is exported or published."),
+      el("div", { class: "picrow" },
+        el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Drawn from the model"), wf || el("div", { class: "muted" }, "The base model is still loading…"),
+          el("button", { class: "btn primary small", disabled: !wf, onclick: async () => { st.form = null; await saveCarField(f.team, c, "image", { kind: "wireframe" }, `${c.name} now shows its model wireframe (it follows the car's specs when they change).`); } }, "Use this wireframe"),
+          wf ? el("button", { class: "btn ghost-light small", onclick: () => { const t = new XMLSerializer().serializeToString(wf); download(`${slug(c.name)}-wireframe.svg`, `<?xml version="1.0"?>\n` + (t.includes("xmlns=") ? t : t.replace("<svg", `<svg xmlns="http://www.w3.org/2000/svg"`)).replace("</style>", `</style><rect x="-1e5" y="-1e5" width="2e5" height="2e5" style="fill:#000e2f"/>`), "image/svg+xml"); } }, "Download SVG") : null),
+        el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Your own"), c.image && c.image.kind === "upload" ? el("img", { class: "carpic big", src: c.image.data, alt: c.name }) : el("div", { class: "muted small" }, "No picture uploaded."),
+          el("label", { class: "btn primary small" }, "Upload a picture", file))),
+      el("div", { class: "acts" }, c.image ? el("button", { class: "btn ghost-light small", onclick: async () => { st.form = null; await saveCarField(f.team, c, "image", null, `${c.name}'s picture removed.`); } }, "Back to the plain outline") : null,
+        el("button", { class: "btn ghost-light", onclick: () => { st.form = null; render(); } }, "Close")));
+    return box;
+  }
+
+  // ---------------------------------------------------------------- final results: what the car scored at a competition, penalties included
+  let MI = null, miP = null;
+  const mich = () => miP || (miP = getJSON("assets/data/competition/michigan2026.json").then((d) => (MI = d), () => null));
+  const FIN_EVENTS = ["acceleration", "skidpad", "autocross", "endurance"], FIN_STATIC = ["cost", "presentation", "design"];
+  const parseLaps = (txt) => String(txt || "").split(/[\s,;]+/).filter(Boolean).map((x) => { const m = /^(\d+):(\d+(?:\.\d+)?)$/.exec(x); return m ? +m[1] * 60 + +m[2] : +x; }).filter((x) => isFinite(x) && x > 0);
+  function scoreFinal(w) {
+    const E = w.events || {}, val = (e, k) => (E[e] && E[e][k] != null && E[e][k] !== "" ? +E[e][k] : null);
+    const times = {}, tmin = {}, given = {}, other = {};
+    for (const e of FIN_EVENTS) { times[e] = val(e, "time_s"); tmin[e] = val(e, "tmin_s"); if (val(e, "points") != null && (times[e] == null || tmin[e] == null)) given[e] = val(e, "points"); }
+    if (val("efficiency", "points") != null) other.efficiency = val("efficiency", "points");
+    for (const e of FIN_STATIC) if (w.statics && w.statics[e] != null && w.statics[e] !== "") other[e] = +w.statics[e];
+    return PEN.apply(times, w.penalties || [], tmin, other, given);
+  }
+  function placeIn(w, base, team, total) {
+    if (!MI || !MI[base] || !/michigan/i.test(w.comp || "") || !/2026/.test(w.comp || "")) return null;
+    // this team's own row in the field: the most specific word of its school or name (not "University", "College"…)
+    const word = `${team.school || ""} ${team.name || ""}`.split(/[^A-Za-z]+/).filter((x) => x.length > 4 && !/^(univ|university|college|institute|technology|state|formula|racing|motorsports?)$/i.test(x)).sort((a, b) => b.length - a.length)[0];
+    const me = word ? new RegExp(`\\b${word}\\b`, "i") : /^$/;
+    const others = MI[base].teams.filter((t) => !me.test(t.team));
+    return { place: 1 + others.filter((t) => (t.total || 0) > total).length, field: others.length + 1 };
+  }
+  function finalStrip(p, c) {
+    const L = c.final || []; if (!L.length) return null;
+    const f = L[L.length - 1];
+    return el("div", { class: "final", title: "Final results kept with this car. Open Final results to see or edit them." },
+      el("span", { class: "k" }, "Final"), el("span", {}, f.comp || "Competition"),
+      f.place ? el("b", {}, ord(f.place) + (f.field ? `/${f.field}` : "")) : null,
+      f.total != null ? el("b", {}, f.total.toFixed(1) + " pts") : null,
+      (f.penalties || []).length ? el("span", { class: "pen" }, `${f.penalties.length} penalt${f.penalties.length === 1 ? "y" : "ies"}`) : null,
+      L.length > 1 ? el("span", { class: "muted" }, `+${L.length - 1} more`) : null);
+  }
+  function finalForm() {
+    const f = st.form, p = st.packs[f.team], c = p && p.cars.find((x) => x.id === f.car); if (!c) { st.form = null; return null; }
+    if (!MI) mich().then(() => S.page === "garage" && st.form === f && render());
+    const list = c.final || [];
+    if (f.idx === undefined) f.idx = list.length ? list.length - 1 : null;
+    if (!f.work) f.work = f.idx != null ? JSON.parse(JSON.stringify(list[f.idx])) : { comp: `FSAE Michigan ${c.year || new Date().getFullYear()}`, date: "", events: {}, statics: {}, penalties: [], laps: [], notes: "" };
+    const w = f.work; w.events = w.events || {}; w.statics = w.statics || {}; w.penalties = w.penalties || [];
+    const sum = el("div", { class: "fin-sum" });
+    const recompute = () => {
+      const r = scoreFinal(w), pl = placeIn(w, c.base, p.team, r.total), laps = parseLaps(w.lapsText != null ? w.lapsText : (w.laps || []).join(", "));
+      const cell = (e) => { const t = r.times[e], a = r.added[e]; return t === undefined ? "—" : t === null ? "DNF" : (e === "endurance" ? mmss(t) : t.toFixed(3) + " s") + (a ? ` (+${fmt(a, 3)} s)` : ""); };
+      sum.replaceChildren(el("div", { class: "kpis" },
+        el("div", { class: "kpi" }, el("div", { class: "k" }, "Total"), el("div", { class: "v" }, r.total.toFixed(1)), el("div", { class: "d" }, Object.keys(r.deducted).length ? `after ${Object.values(r.deducted).reduce((a, b) => a + b, 0).toFixed(1)} penalty pts` : "points")),
+        el("div", { class: "kpi" }, el("div", { class: "k" }, "Place"), el("div", { class: "v" }, pl ? ord(pl.place) : w.place ? ord(+w.place) : "—"), el("div", { class: "d" }, pl ? `of ${pl.field} (Michigan 2026 ${c.base.toUpperCase()} field)` : w.field ? `of ${w.field}` : "type it below")),
+        laps.length ? el("div", { class: "kpi" }, el("div", { class: "k" }, "Endurance laps"), el("div", { class: "v" }, String(laps.length)), el("div", { class: "d" }, `fastest ${fmt(Math.min(...laps), 5)} s · sum ${mmss(laps.reduce((a, b) => a + b, 0))}`)) : null),
+        el("div", { class: "sub" }, FIN_EVENTS.map((e) => `${EVENT_NAMES[e]}: ${cell(e)} → ${r.points[e] != null ? r.points[e].toFixed(1) : "—"} pts`).join(" · ")),
+        FIN_EVENTS.some((e) => w.penalties.some((q) => q.event === e && PEN.KINDS[q.kind] && PEN.KINDS[q.kind][1]) && !(w.events[e] && w.events[e].tmin_s)) ? el("div", { class: "muted small" }, "A time penalty changes the points only when the event's best time is filled in (it sets the scoring).") : null);
+      return { r, pl, laps };
+    };
+    const inp = (obj, key, attrs = {}) => el("input", Object.assign({ type: "number", step: "any", min: 0, value: obj[key] ?? "", oninput: (e) => { obj[key] = e.target.value === "" ? null : +e.target.value; recompute(); } }, attrs));
+    const evRow = (e) => { const d = w.events[e] = w.events[e] || {};
+      return el("div", { class: "fin-ev" }, el("b", {}, EVENT_NAMES[e]), el("label", {}, "Raw time [s]", inp(d, "time_s")), el("label", {}, "Best time at the event [s]", inp(d, "tmin_s")),
+        el("label", {}, "Points (if no times)", inp(d, "points"))); };
+    const useMich = async () => { await mich(); const C = MI && MI[c.base]; if (!C) return alert("The Michigan 2026 results could not be loaded.");
+      for (const e of FIN_EVENTS) { w.events[e] = w.events[e] || {}; w.events[e].tmin_s = C.events[e].tmin_s; }
+      if (p.team.id === "uconn") { for (const e of FIN_EVENTS) if (w.events[e].time_s == null) w.events[e].time_s = C.events[e].uconn_s;
+        const uc = C.teams.find((t) => /Connecticut/.test(t.team)); if (uc) { for (const e of FIN_STATIC) if (w.statics[e] == null) w.statics[e] = uc[e]; w.events.efficiency = w.events.efficiency || {}; if (w.events.efficiency.points == null) w.events.efficiency.points = uc.efficiency; } }
+      w.comp = w.comp || "FSAE Michigan 2026"; render(); };
+    const save = async () => {
+      const { r, pl, laps } = recompute(), out = JSON.parse(JSON.stringify(w)); delete out.lapsText;
+      Object.assign(out, { laps, total: +r.total.toFixed(2), result: { times: r.times, points: Object.fromEntries(Object.entries(r.points).map(([k, v]) => [k, +(+v).toFixed(3)])) }, saved: new Date().toISOString().slice(0, 10) });
+      if (pl) Object.assign(out, pl); else { out.place = w.place ? +w.place : null; out.field = w.field ? +w.field : null; }
+      const L = JSON.parse(JSON.stringify(c.final || [])); if (f.idx != null) L[f.idx] = out; else L.push(out);
+      st.form = null;
+      const saved = await saveCarField(f.team, c, "final", L, `Final results for ${c.name} saved: ${out.comp}, ${out.total.toFixed(1)} pts` + (out.place ? `, ${ord(out.place)}` : "") + ((out.penalties || []).length ? `, ${out.penalties.length} penalt${out.penalties.length === 1 ? "y" : "ies"} included.` : "."));
+      if (isRecord(saved)) {                                 // a record's card times and points are its competition results
+        saved.events = Object.fromEntries(FIN_EVENTS.concat("efficiency").filter((e) => r.points[e] != null).map((e) => [e, { time_s: r.times[e] ?? null, points: +r.points[e].toFixed(3) }]));
+        await saveLocal(localPack(f.team)); await load(true); render(); }
+    };
+    const pick = list.length ? el("div", { class: "seg fin-tabs" }, list.map((x, i) => el("button", { type: "button", class: f.idx === i ? "on" : "", onclick: () => { st.form = { kind: "final", team: f.team, car: f.car, idx: i }; render(); } }, x.comp || `Result ${i + 1}`)),
+      el("button", { type: "button", class: f.idx == null ? "on" : "", onclick: () => { st.form = { kind: "final", team: f.team, car: f.car, idx: null }; render(); } }, "+ New competition")) : null;
+    const text = (key, ph, attrs = {}) => el("input", Object.assign({ value: w[key] ?? "", placeholder: ph, oninput: (e) => { w[key] = e.target.value; recompute(); } }, attrs));
+    const box = el("section", { class: "panel bp form fin" }, ...frame(), el("span", { class: "kicker" }, "Final results"), el("h2", {}, `${c.name} at competition`),
+      el("p", {}, "What the car actually did, kept with the car: raw times off the timing sheet, the penalties the officials gave (they add to the times, or take points), static scores, endurance laps and what the team remembers. With the event's best time filled in, the points are scored the FSAE way, so the penalties show in the final score."),
+      pick,
+      el("div", { class: "fgrid" }, el("label", {}, "Competition", text("comp", "e.g. FSAE Michigan 2026", { list: "fin-comps" }), el("datalist", { id: "fin-comps" }, el("option", { value: "FSAE Michigan 2026" }), el("option", { value: "FSAE Michigan 2027" }), el("option", { value: "FSAE California" }), el("option", { value: "Formula Student Germany" }))),
+        el("label", {}, "Date", text("date", "", { type: "date" })), el("label", {}, "Place (if not Michigan 2026)", inp(w, "place", { step: 1, min: 1 })), el("label", {}, "Teams in the class", inp(w, "field", { step: 1, min: 1 }))),
+      el("div", { class: "acts" }, el("button", { class: "btn ghost-light small", type: "button", onclick: useMich, title: p.team.id === "uconn" ? "Fills the best times, and the CT-17's times and static scores where blank" : "Fills the best time of each event" }, `Use Michigan 2026 best times (${c.base.toUpperCase()})`)),
+      el("h4", { class: "kicker" }, "Dynamic events"), ...FIN_EVENTS.map(evRow),
+      el("div", { class: "fgrid specs" }, el("label", {}, "Efficiency points", inp(w.events.efficiency = w.events.efficiency || {}, "points")), ...FIN_STATIC.map((e) => el("label", {}, `${e[0].toUpperCase() + e.slice(1)} points`, inp(w.statics, e)))),
+      el("h4", { class: "kicker" }, "Penalties"), PEN.editor(w.penalties, recompute),
+      el("h4", { class: "kicker" }, "Endurance laps"),
+      el("textarea", { rows: 2, placeholder: "Lap times, one per line or comma separated (63.2 or 1:03.2)", oninput: (e) => { w.lapsText = e.target.value; recompute(); } }, w.lapsText != null ? w.lapsText : (w.laps || []).join(", ")),
+      el("h4", { class: "kicker" }, "Notes for the record"),
+      el("textarea", { rows: 3, placeholder: "What happened, what we learnt, who drove", oninput: (e) => { w.notes = e.target.value; } }, w.notes || ""),
+      sum,
+      el("div", { class: "acts" }, el("button", { class: "btn primary", type: "button", onclick: () => save().catch((e) => alert(e.message || e)) }, "Save with the car"),
+        f.idx != null ? el("button", { class: "btn ghost-light", type: "button", onclick: async () => { if (!confirm(`Delete the ${list[f.idx].comp || "selected"} results from ${c.name}?`)) return; const L = list.filter((_, i) => i !== f.idx); st.form = null; await saveCarField(f.team, c, "final", L.length ? L : null, "Results deleted."); } }, "Delete these results") : null,
+        el("button", { class: "btn ghost-light", type: "button", onclick: () => { st.form = null; render(); } }, "Cancel")));
+    recompute();
+    return box;
+  }
+
   function filtered() {
     const q = st.q.trim().toLowerCase(), out = [];
     for (const p of Object.values(st.packs)) {
@@ -240,10 +432,11 @@ const CATALOG = (() => {
         isRecord(c) ? el("span", { class: "tag na", title: "A record: its own specs and competition results, not run on the CT-17 model" }, "Record") : null,
         c._local ? el("span", { class: "tag na", title: "Only in this browser until it is exported or published" }, "Local") : null),
       el("h3", {}, c.name), el("div", { class: "muted small" }, [c.year, c.by ? `by ${c.by}` : null].filter(Boolean).join(" · ")),
-      carSvg(accent),
+      carPicture(c, accent),
       el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, fmtT(ev, "autocross"))), el("div", {}, el("dt", {}, "Accel"), el("dd", {}, fmtT(ev, "acceleration"))),
         el("div", {}, el("dt", {}, "Mass, no driver"), el("dd", {}, fmtSpec(specVal(c, "vehicle:mass.mass_no_driver"), 1) + " kg")),
         el("div", {}, el("dt", {}, isRecord(c) ? "Comp. points" : "Dyn. points"), el("dd", {}, ev ? pts(ev).toFixed(0) : isRecord(c) ? "—" : "run it"))),
+      finalStrip(p, c),
       c.files && c.files.length ? el("div", { class: "files" }, c.files.map((f) => el("button", { class: "file", title: `Download ${f.name}`, onclick: () => getAttachment(f) }, f.kind.toUpperCase(), " ", f.name))) : null,
       el("div", { class: "acts" },
         el("button", { class: "btn primary small", title: isRecord(c) ? "Put this car's specs on the CT-17 model and simulate it (the record is kept as it is)" : "", onclick: () => open(p.team, c) }, isRecord(c) ? "Simulate" : "Open"),
@@ -251,6 +444,8 @@ const CATALOG = (() => {
         !c._teamDesign ? el("label", { class: "btn ghost-light small", title: "Attach CAD, hard points (OptimumK CSV), frame tubes, dyno CSV, .tir or YAML" }, "Attach", el("input", { type: "file", hidden: true, onchange: (e) => { const f = e.target.files[0]; if (f) attach(p.team.id, c, f).catch((er) => alert(er.message || er)); } })) : null,
         isCur && !c._teamDesign && S.data[c.base] && same(c.overrides || {}, S.applied[c.base]) && same(S.overrides[c.base], S.applied[c.base]) && Object.keys(S.applied[c.base]).length && !c.events
           ? el("button", { class: "btn ghost-light small", title: "Keep the times and points of the run you just made with this car", onclick: () => saveResults(p.team.id, c) }, "Save results") : null,
+        !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Type in the times, points and penalties this car scored at a competition, kept with the car", onclick: () => { st.form = { kind: "final", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Final results") : null,
+        !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Upload a picture or wireframe of the car, or draw one from its model geometry", onclick: () => { st.form = { kind: "picture", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Picture") : null,
         c._local && !c._teamDesign ? el("button", { class: "btn ghost-light small", onclick: () => { st.form = { kind: "car", team: p.team.id, edit: c }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Edit") : null,
         c._local ? el("button", { class: "btn ghost-light small", onclick: () => confirm(`Delete ${c.name} from this browser?`) && removeCar(p.team.id, c.id) }, "Delete") : null),
       c.notes ? el("p", { class: "note-line" }, c.notes) : null);
@@ -263,6 +458,13 @@ const CATALOG = (() => {
     const rows = [["Team", ...cars.map(([p]) => p.team.name)], ["Class", ...cars.map(([, c]) => c.base.toUpperCase())], ["Year", ...cars.map(([, c]) => c.year || "—")]];
     for (const e of ["acceleration", "skidpad", "autocross", "endurance"]) rows.push([EVENT_NAMES[e] + " [s]", ...cars.map(([, c]) => fmtT(eventsOf(c), e).replace(" s", ""))]);
     rows.push(["Dynamic points", ...cars.map(([, c]) => { const e = eventsOf(c); return e ? pts(e).toFixed(1) : "—"; })]);
+    const fin = (c) => (c.final && c.final.length ? c.final[c.final.length - 1] : null);
+    if (cars.some(([, c]) => fin(c))) {
+      rows.push(["Final: competition", ...cars.map(([, c]) => (fin(c) ? fin(c).comp : "—"))]);
+      rows.push(["Final: total points", ...cars.map(([, c]) => (fin(c) && fin(c).total != null ? fin(c).total.toFixed(1) : "—"))]);
+      rows.push(["Final: place", ...cars.map(([, c]) => (fin(c) && fin(c).place ? ord(fin(c).place) + (fin(c).field ? ` of ${fin(c).field}` : "") : "—"))]);
+      rows.push(["Final: penalties", ...cars.map(([, c]) => (fin(c) ? String((fin(c).penalties || []).length) : "—"))]);
+    }
     rows.push(["Results from", ...cars.map(([, c]) => (isRecord(c) ? (eventsOf(c) ? "Competition" : "—") : eventsOf(c) ? "Simulation" : "—"))]);
     const keys = SPECS.concat(SPECS_BASE.ic, SPECS_BASE.ev).filter(([, , , k]) => cars.some(([, c]) => specsFor(c.base).some((s) => s[3] === k)));
     for (const [, label, unit, k, m] of keys) rows.push([`${label} [${unit}]`, ...cars.map(([, c]) => (specsFor(c.base).some((s) => s[3] === k) ? fmtSpec(specVal(c, k), m) : "—"))]);
@@ -368,7 +570,8 @@ const CATALOG = (() => {
             el("b", {}, "Older UConn cars"), el("span", {}, "Add CT-14 to CT-16 as records: their own specs and results, the baseline untouched.")) : null,
           el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: t.id }; render(); } }, el("b", {}, "+ Add a car"), el("span", {}, `to ${t.name}`))));
     });
-    return [head, st.form ? teamForm() : null, compareTable(), ...sections].filter(Boolean);
+    const form = !st.form ? null : st.form.kind === "final" ? finalForm() : st.form.kind === "picture" ? pictureForm() : teamForm();
+    return [head, form, compareTable(), ...sections].filter(Boolean);
   }
 
   return { page, load, open, addCar, exportPack, importFile, state: st };

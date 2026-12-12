@@ -478,3 +478,30 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   .stu-head { grid-template-columns: 1fr auto; }
   .stu-view, .stu-logo { display: none; }
 }
+
+/* Garage: car pictures (upload or model wireframe), final results, penalties */
+.carcard img.carpic { width: 100%; height: 110px; object-fit: contain; border-radius: 6px; background: rgba(0, 0, 0, .18); }
+.carcard svg.wire { width: 100%; height: 110px; }
+.picrow { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin: 10px 0; }
+.picopt { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.picopt svg.wire { width: 100%; height: auto; max-height: 420px; background: rgba(0, 0, 0, .2); border-radius: 8px; }
+img.carpic.big { width: 100%; max-height: 300px; object-fit: contain; background: rgba(0, 0, 0, .2); border-radius: 8px; }
+@media (max-width: 760px) { .picrow { grid-template-columns: 1fr; } }
+.carcard .final { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font: 500 11.5px/1.3 var(--mono); color: var(--on-navy); border-top: 1px dashed rgba(255, 255, 255, .18); padding-top: 6px; }
+.carcard .final .k { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--orange); }
+.carcard .final b { color: #fff; } .carcard .final .pen { color: #f6a08a; }
+.fin .fin-ev { display: grid; grid-template-columns: 120px repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-items: end; margin: 6px 0; }
+.fin .fin-ev > b { font: 700 13px var(--head); text-transform: uppercase; color: #fff; padding-bottom: 8px; }
+.fin textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 6px; }
+.fin .fin-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 8px; margin: 8px 0; }
+.fin .fin-tabs button { border: 0; background: none; color: var(--on-navy); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.fin .fin-tabs button.on { background: var(--orange); color: #fff; }
+.fin-sum { margin: 12px 0; }
+@media (max-width: 760px) { .fin .fin-ev { grid-template-columns: 1fr 1fr; } }
+.pen-ed { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pen-row { display: grid; grid-template-columns: 140px 190px 70px 120px minmax(160px, 1fr) auto; gap: 6px; align-items: center; width: 100%; }
+.pen-row .pen-n { display: flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 12px; }
+.pen-row .pen-n input { width: 64px; }
+.pen-row .pen-why { width: 100%; }
+@media (max-width: 900px) { .pen-row { grid-template-columns: 1fr 1fr; } }
+.fin .fin-ev label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }

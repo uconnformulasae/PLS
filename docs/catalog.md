@@ -81,6 +81,26 @@ record keeps its competition results). **Edit** changes a local car later.
 The ghost race and the whole-car optimizer list only simulated cars. Only `"baseline": true` cars (CT-17 IC and EV)
 show the pre-computed baseline results without a run.
 
+## Pictures and final results
+
+Every car can carry two more optional fields (Picture and Final results on its card):
+
+```jsonc
+"image": { "kind": "wireframe" },                        // drawn live from the model: frame, suspension, wheels, body, wings
+"image": { "kind": "upload", "name": "ct17.png", "data": "data:image/png;base64,..." },   // resized to 1200 x 800 at most
+"final": [ {                                             // one entry per competition, newest last
+  "comp": "FSAE Michigan 2026", "date": "2026-05-16", "place": 4, "field": 111, "total": 793.3,
+  "events": { "autocross": { "time_s": 40.508, "tmin_s": 39.031 }, "efficiency": { "points": 35.8 } },   // raw times + best time
+  "statics": { "cost": 84.4, "presentation": 69.6, "design": 80 },
+  "penalties": [ { "event": "autocross", "kind": "cone", "count": 2, "seconds": null, "reason": "slalom" } ],
+  "laps": [63.2, 62.8], "notes": "…", "result": { "times": {…}, "points": {…} } } ]
+```
+
+Penalty kinds: `cone`, `off_course`, `missed_slalom`, `time` (seconds added), `points` (deducted from an event or
+`"overall"`) and `dnf`. `seconds` empty uses the FSAE default (cone 2 s, skidpad cone 0.25 s, off course / missed
+slalom 20 s). The same rules are in `assets/js/penalties.js` and the lap sim's `IC/fsae_vd/penalties.py`: change both
+together. A record's card shows its latest final results.
+
 ## Limits to know
 
 - Every car runs on UConn's vehicle model. A different engine, tire or aero concept counts only as far as these inputs
