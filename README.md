@@ -3,8 +3,8 @@
 This repository is the lap-simulation website, published by GitHub Pages from `main` at
 **https://uconnformulasae.github.io/PLS/**. It holds only the website. The lap sim itself is its own repository,
 [`uconnformulasae/PLS-sim`](https://github.com/uconnformulasae/PLS-sim) (`IC/` = fsae_vd, fsae_pt, fsae_frame;
-`EV/` = fsae_ev, fsae_ev_bms; `web/bridge/`), cloned next to this one as `../PLS-main`
-(`git clone https://github.com/uconnformulasae/PLS-sim.git PLS-main`). The two never change each other: the site
+`EV/` = fsae_ev, fsae_ev_bms; `web/bridge/`), cloned next to this one as `../PLS-sim`
+(`git clone https://github.com/uconnformulasae/PLS-sim.git`). The two never change each other: the site
 is rebuilt from a sim version only when you build it.
 
 ```
@@ -38,7 +38,7 @@ and commit them.
 > it into that repository's `main`.
 
 ```bash
-python .github/build.py --lapsim ../PLS-main --serve        # ../PLS-main: a clone of PLS-sim (IC/, EV/, web/bridge/)
+python .github/build.py --lapsim ../PLS-sim --serve         # ../PLS-sim: a clone of PLS-sim (IC/, EV/, web/bridge/)
 ```
 
 See [docs/website.md](docs/website.md).

@@ -9,12 +9,12 @@ A static website for the CT-17 IC and CT-17 EV predictive lap simulation, publis
 sim repository (`uconnformulasae/PLS-sim`); it runs the same packages and the same car files.
 
 > **Since 2026-12-12** the website and the lap sim are separate repositories. The site is built from a clone of
-> PLS-sim (`IC/`, `EV/`, and the bridge's single source in `web/bridge/`) next to this one as `../PLS-main`. It replaced the earlier `lapsim` package.
+> PLS-sim (`IC/`, `EV/`, and the bridge's single source in `web/bridge/`) next to this one as `../PLS-sim`. It replaced the earlier `lapsim` package.
 > Parts of this page still describe the `lapsim` package layout.
 
 ```bash
-cd PLS                                                       # the website, next to PLS-main/ (the PLS-sim clone)
-python .github/build.py --lapsim ../PLS-main --serve         # build, then open http://localhost:8000
+cd PLS                                                       # the website, next to PLS-sim/ (the lap sim clone)
+python .github/build.py --lapsim ../PLS-sim --serve          # build, then open http://localhost:8000
 ```
 
 ## How it works
@@ -37,7 +37,7 @@ GitHub Pages publishes `main` from its root on every commit (Settings -> Pages -
 `main`, `/ (root)`); `_config.yml` holds the site settings. The bundle and the baseline are rebuilt only when you
 ask for it, so a change to the lap sim never changes the site by itself:
 
-* locally: `python .github/build.py --lapsim ../PLS-main`, then commit `assets/` (the usual way);
+* locally: `python .github/build.py --lapsim ../PLS-sim`, then commit `assets/` (the usual way);
 * on GitHub: Actions -> Build site -> Run workflow, with the PLS-sim branch, tag or commit to build from.
 
 `assets/data/meta.json` records which PLS-sim commit the site was built from.

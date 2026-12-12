@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Build the website's simulation bundle and baseline results from the lap sim repository, uconnformulasae/PLS-sim (IC/, EV/, web/).
 
-    python .github/build.py --lapsim ../PLS-main               # bundle + baseline results
-    python .github/build.py --lapsim ../PLS-main --serve       # ... then serve the site at http://localhost:8000
+    python .github/build.py --lapsim ../PLS-sim                # bundle + baseline results
+    python .github/build.py --lapsim ../PLS-sim --serve        # ... then serve the site at http://localhost:8000
     python .github/build.py --serve                            # serve the site as it is (no rebuild)
 
 --lapsim is a checkout of PLS-sim (IC/ = fsae_vd, fsae_pt, fsae_frame; EV/ = fsae_ev, fsae_ev_bms; web/bridge/ =
