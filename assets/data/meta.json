@@ -1,7 +1,7 @@
 {
- "built": "2026-12-10 02:40",
- "commit": "6d3bbb1",
- "bundle_kB": 733,
+ "built": "2026-12-12 22:39",
+ "commit": "c90d6c6",
+ "bundle_kB": 751,
  "files": [
   "IC/fsae_vd/__init__.py",
   "IC/fsae_vd/adjust.py",
@@ -12,6 +12,8 @@
   "IC/fsae_vd/axlemodel.py",
   "IC/fsae_vd/brakes.py",
   "IC/fsae_vd/config.py",
+  "IC/fsae_vd/driver_guess.py",
+  "IC/fsae_vd/golden.py",
   "IC/fsae_vd/hardpoints.py",
   "IC/fsae_vd/identification.py",
   "IC/fsae_vd/io_data.py",
@@ -25,6 +27,7 @@
   "IC/fsae_vd/plots.py",
   "IC/fsae_vd/plots_aero.py",
   "IC/fsae_vd/processing.py",
+  "IC/fsae_vd/replay_log.py",
   "IC/fsae_vd/reports.py",
   "IC/fsae_vd/scoring.py",
   "IC/fsae_vd/suspension.py",
