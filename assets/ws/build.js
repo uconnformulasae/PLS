@@ -18,6 +18,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { panels, workspaces } from "./core/layout.js";
 import { cornerId, allCorners, toLocal, rigidC, pointEdit, cornersCmd } from "./geomedit.js";
 import { commands } from "./core/commands.js";
+import { laminate, plateMats } from "./core/composite.js";
 import { setInput, prefs } from "./core/store.js";
 import { Viewport3D } from "./views/viewport3d.js";
 import { el, fmt, pretty } from "./ui/dom.js";
@@ -42,7 +43,13 @@ const STEP = Object.fromEntries(STEPS.map((s) => [s.id, s]));
 const val = (v, car) => (typeof v === "function" ? v(car) : v);
 const STATUS_ICON = { edit: "●", skip: "⤼", done: "✓" };
 const BASE_NAME = { ic: "CT-17 IC", ev: "CT-17 EV" };
-const DENSITY = { "Steel (7850)": 7850, "Aluminium (2700)": 2700, "Titanium (4430)": 4430, "CFRP (1550)": 1550, "Carbon 2x2 twill laminate (1550)": 1550, "Carbon UD T700 laminate (1570)": 1570, "Forged carbon (1500)": 1500, "Carbon / foam sandwich (600)": 600, "Nylon / PA12 (1010)": 1010, "ABS (1050)": 1050, "Custom": null };
+/* Part densities [kg/m³]; the carbon laminates and sandwiches follow the resin chosen on the site (./core/composite.js). */
+const DENSITY_FIXED = { "Steel (7850)": 7850, "Aluminium (2700)": 2700, "Titanium (4430)": 4430, "CFRP (1550)": 1550, "Nylon / PA12 (1010)": 1010, "ABS (1050)": 1050, "Custom": null };
+function densities() {
+  const lam = laminate(), pm = plateMats(lam), out = {};
+  for (const [k, v] of Object.entries(DENSITY_FIXED)) { if (k === "Nylon / PA12 (1010)") { out[`Carbon laminate, ${lam.label} (${lam.rho})`] = lam.rho; out[`Carbon / Nomex 1/4" sandwich (${pm['Carbon on Nomex 1/4" honeycomb']})`] = pm['Carbon on Nomex 1/4" honeycomb']; out[`Carbon / Soric XF sandwich (${pm["Carbon on Soric XF 3 mm"]})`] = pm["Carbon on Soric XF 3 mm"]; } out[k] = v; }
+  return out;
+}
 
 const stepState = (app) => prefs.get("build.steps." + app.store.s.car, {});
 const setStep = (app, id, v) => { const s = stepState(app); if (v == null) delete s[id]; else s[id] = v; prefs.put("build.steps." + app.store.s.car, s); app.store.set({ buildSteps: Date.now() }); };
@@ -376,7 +383,7 @@ function carSummary(app) {
 function partEditor(app, p) {
   const save = (patch, rebuild = true) => { Object.assign(p, patch); savePart(p); if (rebuild) app.store.set({ parts: Date.now() }); else app.store.set({ selection: app.store.s.selection }); };
   const num = (value, on, step = "any") => el("input", { type: "number", step, value, onchange: (e) => on(+e.target.value) });
-  const mass = p.volume * p.density, dens = Object.entries(DENSITY).find(([, d]) => d === p.density)?.[0] || "Custom";
+  const mass = p.volume * p.density, dens = Object.entries(densities()).find(([, d]) => d === p.density)?.[0] || "Custom";
   return el("div", { class: "props part-ed" },
     el("h3", {}, "⬡ ", p.name), el("div", { class: "muted small" }, `${p.file} · ${STEP[p.step]?.label || p.step}`),
     el("div", { class: "prop" }, el("label", {}, "Units of the file"), el("div", { class: "prop-ctl" }, el("select", { onchange: (e) => { const r = UNIT[e.target.value] / UNIT[p.units]; save({ units: e.target.value, volume: p.volume * r ** 3, centroid: p.centroid.map((c) => c * r) }); } }, Object.keys(UNIT).map((u) => el("option", { value: u, selected: u === p.units }, u))))),
@@ -384,7 +391,7 @@ function partEditor(app, p) {
     el("div", { class: "prop" }, el("label", {}, "Rotation about x / y / z"), el("div", { class: "prop-ctl" }, ...[0, 1, 2].map((i) => num(p.rot[i], (v) => { const q = p.rot.slice(); q[i] = v; save({ rot: q }); }, "1")), el("span", { class: "unit" }, "deg"))),
     el("label", { class: "check" }, el("input", { type: "checkbox", checked: p.cadAxes, onchange: (e) => save({ cadAxes: e.target.checked }) }), " Part is in the car CAD's axes (x rearward, y right)"),
     el("label", { class: "check" }, el("input", { type: "checkbox", checked: p.mirror, onchange: (e) => save({ mirror: e.target.checked }) }), " Mirror left / right"),
-    el("div", { class: "prop" }, el("label", {}, "Material"), el("div", { class: "prop-ctl" }, el("select", { onchange: (e) => { const d = DENSITY[e.target.value]; if (d) save({ density: d }, false); } }, Object.keys(DENSITY).map((k) => el("option", { selected: k === dens }, k))),
+    el("div", { class: "prop" }, el("label", {}, "Material"), el("div", { class: "prop-ctl" }, el("select", { onchange: (e) => { const d = densities()[e.target.value]; if (d) save({ density: d }, false); } }, Object.keys(densities()).map((k) => el("option", { selected: k === dens }, k))),
       num(p.density, (v) => save({ density: v }, false)), el("span", { class: "unit" }, "kg/m³"))),
     el("div", { class: "mp" }, el("b", {}, "Mass properties"), el("span", {}, `Volume ${(p.volume * 1e6).toFixed(1)} cm³`), el("span", {}, `Mass ${mass.toFixed(3)} kg`),
       el("span", {}, `Centroid (part axes) ${p.centroid.map((c) => (c * 1000).toFixed(1)).join(", ")} mm`), el("span", { class: "muted" }, "From the closed surfaces of the file; open surface models give a wrong volume.")),

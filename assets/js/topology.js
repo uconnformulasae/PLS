@@ -46,6 +46,7 @@ const topoPart = () => {
   return p;
 };
 const topoProblem = () => TOPO.core.makeProblem(TOPO.loads[S.car], TOPO.opt, TOPO.custom, TOPO.cad, S.car);
+window.addEventListener("lapsim:resin", () => { if (TOPO.core && CARDS.get("topo_run")) render(); });
 const topoSet = (k, v) => { TOPO.core.setOpt(TOPO.opt, k, v); TOPO.save(); render(); };
 const topoMsg = () => document.querySelectorAll(".topo-msg").forEach((m) => { m.textContent = TOPO.msg; });
 
@@ -192,6 +193,9 @@ function topoTraces() {
 function topoDrawShape() {
   const p = TOPO.shape; if (!p || !p.isConnected || typeof Plotly === "undefined") return;
   const ax = (t) => ({ title: { text: t, font: { color: "#93a4c6", size: 11 } }, color: "#93a4c6", gridcolor: "rgba(147,164,198,.16)", zerolinecolor: "rgba(147,164,198,.3)", showbackground: false, tickfont: { size: 10 } });
+  // the camera stands back further in a tall, narrow plot (a phone, a shrunk window) so the whole part stays in it
+  const box = p.getBoundingClientRect(), back = Math.max(1.15, Math.min(2.4, (box.height || 1) / Math.max(1, box.width || 1) * 1.15));
+  const far = (c) => (c.eye ? Object.assign({}, c, { eye: { x: c.eye.x * back, y: c.eye.y * back, z: c.eye.z * back } }) : c);
   // the camera: kept while turning it within the setup steps; the finished part is first seen face on (along the plate's normal)
   const r = TOPO.res, onPart = (TOPO.step || 0) >= 3 && r, inCar = !!TOPO.opt.view?.car, want = (onPart ? `part ${r.part.name} ${r.out.seconds}` : "setup") + (inCar ? " car" : " part");
   if (TOPO.camKey !== want) {
@@ -201,9 +205,6 @@ function topoDrawShape() {
     else if (onPart && A) { const e = [0, 1, 2].map((k) => 2.0 * A[2][k] + 0.55 * A[0][k] + 0.45 * A[1][k]), up = Math.abs(A[2][2]) > 0.8 ? A[1] : [0, 0, 1];
       TOPO.cam = far({ eye: { x: e[0], y: e[1], z: e[2] }, up: { x: up[0], y: up[1], z: up[2] } }); }
   }
-  // the camera stands back further in a tall, narrow plot (a phone, a shrunk window) so the whole part stays in it
-  const box = p.getBoundingClientRect(), back = Math.max(1.15, Math.min(2.4, (box.height || 1) / Math.max(1, box.width || 1) * 1.15));
-  const far = (c) => (c.eye ? Object.assign({}, c, { eye: { x: c.eye.x * back, y: c.eye.y * back, z: c.eye.z * back } }) : c);
   /* true proportions with the longest side 1: Plotly's "data" mode scales a flat part (a plate) so its volume is a
      unit cube, which blows its plan up past the edges of the plot */
   const traces = topoTraces(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -241,7 +242,7 @@ function topoHead(part, o, P, space_g) {
 }
 
 V("topology", "topo_run", "Topology studio", "Pick the part, its design space and material, optimize it in your browser, and take the machine-ready part (STL) and its mass into the car.", (b) => withTopo(b, () => {
-  const C = TOPO.core, car = S.car, part = topoPart(), mats = TOPO.loads[car].materials || C.DEFAULT_MATS, o = C.optFor(TOPO.opt, part, mats), busy = !!TOPO.run, r = TOPO.res, step = (TOPO.step = TOPO.step || 0);
+  const C = TOPO.core, car = S.car, part = topoPart(), mats = C.matsOf(TOPO.loads[car]), o = C.optFor(TOPO.opt, part, mats), busy = !!TOPO.run, r = TOPO.res, step = (TOPO.step = TOPO.step || 0);
   let P = null; try { P = topoProblem(); } catch (e) { /* shown in the headline */ }
   const space_g = P ? P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3 : null;
   const head = el("div", { class: "stu-head" }, el("span", { class: "stu-tag" }, `CT-17 ${car.toUpperCase()} · TOPOLOGY`),
@@ -288,7 +289,8 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
   } else if (step === 2) {
     kids.push(el("h4", {}, "Material and goal"),
       stuRow("Material", tSel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, `${m.name}`])), o.material, (v) => topoSet("material", v), "Material")),
-      el("p", { class: "stu-note" }, `${mats[o.material]?.yield_MPa} MPa, ${mats[o.material]?.rho} kg/m³.` + (C.isComposite(o.material) ? " A quasi-isotropic laminate (in-plane stiffness, a design allowable): cut it from carbon sheet with the loads in the plate. Use your supplier's values." : "")),
+      el("p", { class: "stu-note" }, `${mats[o.material]?.yield_MPa} MPa, ${mats[o.material]?.rho} kg/m³.` + (C.isComposite(o.material) ? ` A quasi-isotropic laminate (in-plane stiffness, a design allowable), ${mats[o.material]?.resin || ""}: cut it from carbon sheet with the loads in the plate. Use your supplier's values.` : "")),
+      C.isComposite(o.material) && typeof resinCtl === "function" ? resinCtl() : null,
       stuRow("Goal", tSel({ stiff: "Stiffest for the material", light: "Lightest at a safety factor" }, o.goal, (v) => topoSet("goal", v), "Goal")),
       o.goal === "light" ? stuRow("Safety factor", tNum(o.sf, (v) => topoSet("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), "on yield") : null,
       stuRow(o.goal === "light" ? "Start from" : "Material kept", tNum(o.volfrac, (v) => topoSet("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), space_g ? `${fmt(o.volfrac * space_g, 3)} g` : ""),
@@ -368,7 +370,7 @@ V("topology", "topo_about", "What the model is", "", (b) => withTopo(b, () => {
 <ul>
 <li><b>Loads</b>: the lap solver gives every wheel's vertical load along every lap; lateral and longitudinal forces are split from m·a<sub>y</sub> and m·a<sub>x</sub> (yaw balance, brake bias, rear-wheel drive, wheel load within an axle). The load cases are the envelope (peak wheel load, hardest cornering, braking, combined) plus a bump case. Each is carried through the corner's six links at ride height to the part's pickups as 3-D forces and moments.</li>
 <li><b>Design space</b>: your CAD body voxelised (the part as it is, or the room it may fill), or a box along the part's own axes around its pickups. A CAD body is fitted to the pickups by its own round holes (turned, moved, mirrored if need be), and each matched pickup's boss, support or load sits on that bore. Every pickup's boss is kept solid; held pickups are fixed.</li>
-<li><b>Optimizer</b>: SIMP (penalty 3) on 8-node hexahedra, a density filter (the smallest member), optimality-criteria updates, conjugate-gradient solves in parallel Web Workers. "Stiffest" minimises the summed compliance for the material kept; "lightest" settles the shape, checks the 99th-percentile von Mises stress against the safety factor and removes material until the next step would fail it.</li>
+<li><b>Optimizer</b>: SIMP (penalty 3) on 8-node hexahedra with incompatible modes (they bend without the stiffening of a plain brick, so a member two or three elements thick is within a few per cent of beam theory), stresses taken at the element corners and averaged at the nodes, a density filter (the smallest member), optimality-criteria updates, conjugate-gradient solves in parallel Web Workers. "Stiffest" minimises the summed compliance for the material kept; "lightest" settles the shape, checks the 99th-percentile von Mises stress against the safety factor and removes material until the next step would fail it.</li>
 <li><b>Limits</b>: linear, static, isotropic; no fatigue, buckling or machining constraints. Use the STL as the start for the CAD part and check that in FEA before machining. The same optimizer is the Workspace's Topology tab, with a 3-D view and STEP / IGES import.</li>
 </ul>` }));
   if (part?.notes?.length) b.append(el("ul", { class: "prose muted", style: "font-size:12.5px" }, part.notes.map((n) => el("li", {}, n))));

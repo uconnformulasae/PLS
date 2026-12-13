@@ -14,15 +14,17 @@ const WD = {
   set(design) { if (!this._d) this._d = {}; this._d[S.car] = design || { els: {}, plates: {} }; this.save(); },
   edited() { const d = this.load(); return Object.keys(d.els).length + Object.keys(d.plates).length > 0; },
 };
-// kg per m² of skin: typical figures, change them to yours. Carbon weaves: cured prepreg at about 40 % resin by weight
-// (a 200 g/m² fabric ply weighs about 0.33 kg/m² cured), foam core 3 mm at 52 kg/m³.
-const SKINS = { "Carbon, 2 plies on foam": 1.0, "Carbon, 3 plies": 1.3, "Carbon, 4 plies": 1.7,
-  "Carbon 2x2 twill 200 g/m², 2 plies on foam": 0.82, "Carbon 2x2 twill 200 g/m², 3 plies": 0.99, "Carbon plain weave 200 g/m², 3 plies": 0.98,
-  "Carbon 5-harness satin 370 g/m², 2 plies": 1.22, "Carbon UD 150 g/m², 4 plies (0/45/90/-45)": 0.92, "Carbon spread-tow 80 g/m², 4 plies": 0.54,
-  "Carbon spread-tow 80 g/m², 2 plies on foam": 0.43, "Forged carbon 1.5 mm": 2.25,
-  "Fibreglass, 3 plies": 1.9, "Aluminium sheet 0.8 mm": 2.2 };
-const PLATE_MATS = { "Carbon plate": 1550, "Carbon 2x2 twill plate": 1550, "Carbon plain weave plate": 1550, "Carbon UD quasi-isotropic plate": 1570,
-  "Carbon spread-tow plate": 1520, "Forged carbon": 1500, "Carbon on foam core": 600, "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 };   // kg/m³
+// Skins, plate materials and the resin they are laid up with come from assets/ws/core/composite.js (window.COMPOSITE,
+// loaded by index.html): the team's carbon fabrics and cores, with masses that follow the resin and process chosen.
+const CMP = () => window.COMPOSITE;
+/* The resin and process the carbon is laid up with: one choice for the whole site, kept in this browser. */
+function resinCtl() {
+  const C = CMP(), r = C.getResin(), lam = C.laminate(r);
+  const pick = (opts, v, k, label) => { const s = el("select", { "aria-label": label, onchange: () => C.setResin({ [k]: s.value }) }, Object.entries(opts).map(([id, o]) => el("option", { value: id }, o.name))); s.value = v; return s; };
+  return el("div", { class: "ctl" }, el("label", {}, "Resin ", pick(C.RESINS, r.resin, "resin", "Resin")), el("label", {}, "Process ", pick(C.PROCESSES, r.process, "process", "Process")),
+    el("span", { class: "muted" }, `${(100 * lam.Vf).toFixed(0)} % fibre by volume, laminate ${lam.rho} kg/m³. ${lam.resin.note}`));
+}
+window.addEventListener("lapsim:resin", () => { WD.cache = {}; for (const id of ["wingdesign", "endplates"]) { const c = CARDS.get(id); if (c && c.ctx.local) c.ctx.local(); } });
 const wdBaseEls = () => { const e = GEO().wing_elements; return Array.isArray(e) ? e : []; };
 const wdBase = (name) => wdBaseEls().find((e) => e.name === name);
 const interp = (x, xs, ys) => { if (x <= xs[0]) return ys[0]; for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1] || 1); return ys[ys.length - 1]; };
@@ -56,7 +58,7 @@ function scaleUnit(u, kt, kc) {
 function wdEl(name) {
   const b = wdBase(name), d = WD.load().els[name] || {};
   const e = { name, wing: b.wing, chord: d.chord ?? b.chord, angle: d.angle ?? b.angle_deg, le: [b.le[0] + (d.dx || 0), b.le[1] + (d.dz || 0)], thick: d.thick ?? 1, camber: d.camber ?? 1,
-    naca: d.naca || "", coords: d.coords || "", skin: d.skin ?? 1.0, inverted: b.inverted !== false, span: b.span, y: b.y, base: b, edited: Object.keys(d).length > 0 };
+    naca: d.naca || "", coords: d.coords || "", skin: CMP().skinKg(d), skinId: d.skinId || (typeof d.skin === "number" ? "custom" : "base"), inverted: b.inverted !== false, span: b.span, y: b.y, base: b, edited: Object.keys(d).length > 0 };
   let u; try { u = e.coords ? pastedUnit(e.coords) : e.naca ? nacaUnit(e.naca) : b.unit; } catch (err) { u = b.unit; e.error = err.message; }
   e.unit = scaleUnit(u, e.thick, e.camber);
   const a = e.angle * Math.PI / 180, ex = [Math.cos(a), Math.sin(a)], ez = [-Math.sin(a), Math.cos(a)], s = e.inverted ? -1 : 1;
@@ -69,7 +71,7 @@ function wdEl(name) {
 const wdWingEls = (wing) => wdBaseEls().filter((e) => e.wing === wing).map((e) => wdEl(e.name));
 function wdPatch(name, patch) {
   const d = WD.load(), b = wdBase(name), cur = Object.assign({}, d.els[name] || {}, patch);
-  const same = { chord: b.chord, angle: b.angle_deg, dx: 0, dz: 0, thick: 1, camber: 1, naca: "", coords: "", skin: 1.0 };
+  const same = { chord: b.chord, angle: b.angle_deg, dx: 0, dz: 0, thick: 1, camber: 1, naca: "", coords: "", skin: 1.0, skinId: "base" };
   for (const k of Object.keys(cur)) if (cur[k] == null || cur[k] === same[k] || (typeof cur[k] === "number" && Math.abs(cur[k] - same[k]) < 1e-9)) delete cur[k];
   d.els[name] = cur; WD.save(); WD.cache = {};
 }
@@ -83,8 +85,8 @@ const wdZones = (wing) => ((GEO().wing_stacks || {}).zones || []).filter((z) => 
 function wdPlates(wing) {
   const base = (((GEO().wing_stacks || {}).endplates || {})[wing] || []), d = WD.load().plates;
   return base.map((p, i) => { const e = d[p.name] || {}; const o = { name: p.name, label: wing === "rear_wing" ? "Endplate" : ["Inner endplate (by the nose)", "Middle endplate", "Outer endplate"][i] || p.name, base: p, y: p.y,
-    height: e.height ?? p.height, length: e.length ?? p.length, thickness: e.thickness ?? p.thickness, material: e.material || "Carbon plate", density: e.density ?? PLATE_MATS[e.material || "Carbon plate"], outer: i === base.length - 1, edited: Object.keys(e).length > 0 };
-    o.area = p.area * (o.height / p.height) * (o.length / p.length); o.mass = 2 * o.area * o.thickness * o.density; o.baseMass = 2 * p.area * p.thickness * PLATE_MATS["Carbon plate"]; return o; });
+    height: e.height ?? p.height, length: e.length ?? p.length, thickness: e.thickness ?? p.thickness, material: e.material || "Carbon plate", density: CMP().plateDensity(e), outer: i === base.length - 1, edited: Object.keys(e).length > 0 };
+    o.area = p.area * (o.height / p.height) * (o.length / p.length); o.mass = 2 * o.area * o.thickness * o.density; o.baseMass = 2 * p.area * p.thickness * CMP().plateMats()["Carbon plate"]; return o; });
 }
 function wdFinite(wing, design = true) {
   const els = design ? wdWingEls(wing) : wdBaseEls().filter((e) => e.wing === wing).map((b) => ({ chord: b.chord, y: b.y, span: b.span }));
@@ -132,7 +134,8 @@ V("aero", "wingdesign", "Wing designer", "Every element where it sits on the car
     const e = wdEl(WD.el), all = wdWingEls(WD.wing), k = all.findIndex((x) => x.name === WD.el), prev = k > 0 ? all[k - 1] : null, bs = e.base;
     const f = (label, value, unit, on, attrs = {}) => el("label", {}, label, numIn(value, on, Object.assign({ style: "width:100%" }, attrs)), el("span", { class: "u" }, unit));
     const sec = el("input", { type: "text", value: e.naca, placeholder: "CAD section", "aria-label": "NACA code", style: "text-align:left" }); sec.addEventListener("change", () => { try { if (sec.value.trim()) nacaUnit(sec.value); wdPatch(e.name, { naca: sec.value.trim(), coords: "" }); after(); } catch (err) { alert(err.message); sec.value = e.naca; } });
-    const skin = el("select", { "aria-label": "Skin", onchange: () => { wdPatch(e.name, { skin: +skin.value }); after(); } }, Object.entries(SKINS).map(([n, v]) => el("option", { value: v }, `${n} (${v} kg/m²)`))); skin.value = String(Object.values(SKINS).includes(e.skin) ? e.skin : 1.0);
+    const sk = CMP().skins(), skin = el("select", { "aria-label": "Skin", onchange: () => { wdPatch(e.name, { skinId: skin.value, skin: null }); after(); } },
+      (e.skinId === "custom" ? [el("option", { value: "custom" }, `Saved earlier (${e.skin} kg/m²)`)] : []).concat(Object.entries(sk).map(([id, s]) => el("option", { value: id, title: s.check || "" }, `${s.name} (${s.kg} kg/m²)` + (s.check ? " *" : ""))))); skin.value = e.skinId;
     const paste = el("textarea", { rows: 3, placeholder: "Or paste a section's coordinates: x y on each line, from the trailing edge over the upper surface, round the leading edge and back (a Selig .dat file).", style: "width:100%;font:12px var(--mono)" }); paste.value = e.coords;
     form.replaceChildren(el("div", { class: "sub", style: "margin-top:8px" }, el("b", {}, `${e.name}`), ` · ${e.wing === "front_wing" ? "front wing" : "rear wing"} · runs ${(e.y[0] * 1e3).toFixed(0)} to ${(e.y[1] * 1e3).toFixed(0)} mm from the centre line, each side` + (e.edited ? " · changed from the CAD (dashed outline)" : "") + (e.error ? " · " + e.error : "")),
       el("div", { class: "dform wform" },
@@ -144,7 +147,7 @@ V("aero", "wingdesign", "Wing designer", "Every element where it sits on the car
         f("Leading edge, above the ground", +(e.le[1] * 1e3).toFixed(1), "mm", (v) => { wdPatch(e.name, { dz: v / 1e3 - bs.le[1] }); after(); }, { min: 5 }),
         prev ? f(`Leading edge ahead of ${prev.name}'s trailing edge (overlap)`, +((prev.te[0] - e.le[0]) * 1e3).toFixed(1), "mm", (v) => { wdPatch(e.name, { dx: prev.te[0] - v / 1e3 - bs.le[0] }); after(); }) : null,
         prev ? f(`Leading edge above ${prev.name}'s trailing edge`, +((e.le[1] - prev.te[1]) * 1e3).toFixed(1), "mm", (v) => { wdPatch(e.name, { dz: prev.te[1] + v / 1e3 - bs.le[1] }); after(); }) : null,
-        el("label", {}, "Section: NACA code", sec, el("span", { class: "u" }, "")), el("label", {}, "Skin", skin, el("span", { class: "u" }, ""))),
+        el("label", {}, "Section: NACA code", sec, el("span", { class: "u" }, "")), el("label", {}, "Skin", skin, el("span", { class: "u" }, sk[e.skinId]?.check ? "* " + sk[e.skinId].check : ""))), resinCtl(),
       el("details", {}, el("summary", { class: "muted", style: "cursor:pointer" }, "Use another section's coordinates"), paste, el("div", { class: "ctl" }, el("button", { class: "btn small", onclick: () => { try { if (paste.value.trim()) pastedUnit(paste.value); wdPatch(e.name, { coords: paste.value.trim(), naca: "" }); after(); } catch (err) { alert(err.message); } } }, "Use these coordinates"))),
       el("div", { class: "kpis", style: "margin-top:8px" }, prev ? tile(`Slot between ${prev.name} and ${e.name}`, (wdSlot(prev, e) * 1e3).toFixed(1), "mm", "narrowest gap at the forward element's trailing edge") : null,
         tile("Skin mass, both sides of the car", e.mass.toFixed(2), "kg", `${(e.perimeter * 1e3).toFixed(0)} mm round the section × ${(e.span * 1e3).toFixed(0)} mm of span`),
@@ -216,7 +219,7 @@ V("aero", "endplates", "Endplates", "Size and material of each plate. The outer 
     const blocks = [];
     for (const wing of ["front_wing", "rear_wing"]) {
       const plates = wdPlates(wing), f1 = wdFinite(wing, true), f0 = wdFinite(wing, false);
-      const rows = plates.map((p) => { const mat = el("select", { onchange: () => patch(p.name, { material: mat.value, density: PLATE_MATS[mat.value] }) }, Object.keys(PLATE_MATS).map((m) => el("option", { value: m }, m))); mat.value = p.material;
+      const rows = plates.map((p) => { const pm = CMP().plateMats(), mat = el("select", { onchange: () => patch(p.name, { material: mat.value, density: undefined }) }, Object.keys(pm).map((m) => el("option", { value: m }, m))); mat.value = p.material;
         return el("tr", { class: p.edited ? "changed" : "" }, el("td", {}, p.label), el("td", {}, (p.y * 1e3).toFixed(0)),
           el("td", {}, numIn(+(p.height * 1e3).toFixed(1), (v) => v > 5 && patch(p.name, { height: v / 1e3 }), { min: 10, style: "width:80px", "aria-label": p.label + " height mm" })),
           el("td", {}, numIn(+(p.length * 1e3).toFixed(1), (v) => v > 5 && patch(p.name, { length: v / 1e3 }), { min: 10, style: "width:80px", "aria-label": p.label + " length mm" })),
@@ -228,7 +231,7 @@ V("aero", "endplates", "Endplates", "Size and material of each plate. The outer 
         el("div", { class: "kpis", style: "margin-top:8px" }, tile("Aspect ratio", f1.AR.toFixed(2), "", "span² ÷ planform area"), tile("Effective aspect ratio with the outer plate", f1.ARe.toFixed(2), "", delta(f1.ARe, f0.ARe, 2, "")),
           tile("Section downforce the wing keeps", (100 * f1.keep).toFixed(0), "%", delta(100 * f1.keep, 100 * f0.keep, 1, " points")), tile("Plates' mass", plates.reduce((t, p) => t + p.mass, 0).toFixed(2), "kg", delta(plates.reduce((t, p) => t + p.mass, 0), plates.reduce((t, p) => t + p.baseMass, 0), 2, " kg"))));
     }
-    wrap.replaceChildren(...blocks, el("div", { class: "note warn" }, "Sizes are the plates' outlines in the CAD; change a height or length and the area scales with it. The aerodynamic effect is an estimate: the outer plate raises the wing's effective aspect ratio to AR × (1 + 1.9 × plate height ÷ span) (Hoerner), and lifting-line theory gives the share of the two-dimensional downforce a wing of that aspect ratio keeps. Inner and middle plates are counted for mass only; plate shape, cut-outs and the ground are not in the estimate. Densities are typical values: put in your layup's."));
+    wrap.replaceChildren(resinCtl(), ...blocks, el("div", { class: "note warn" }, "Sizes are the plates' outlines in the CAD; change a height or length and the area scales with it. The aerodynamic effect is an estimate: the outer plate raises the wing's effective aspect ratio to AR × (1 + 1.9 × plate height ÷ span) (Hoerner), and lifting-line theory gives the share of the two-dimensional downforce a wing of that aspect ratio keeps. Inner and middle plates are counted for mass only; plate shape, cut-outs and the ground are not in the estimate. Densities are typical values: put in your layup's."));
   };
   ctx.local();
 }, { wide: true });

@@ -2,7 +2,7 @@
 
    Grid: nx x ny x nz cubic elements of side h [m] along the part's local frame. mask[e] = 1 where the design space is
    (a CAD body or a box around the pickups); only those elements exist in the finite-element model.
-   Elements: 8-node hexahedra, linear elastic, isotropic. Element e = i + nx (j + ny k); grid node (i, j, k) =
+   Elements: 8-node hexahedra with incompatible modes (no shear locking), linear elastic, isotropic. Element e = i + nx (j + ny k); grid node (i, j, k) =
    i + (nx+1) (j + (ny+1) k). Only the nodes of the design space get degrees of freedom (3 per node, compact numbering).
    Optimizer: minimum summed compliance of every load case at a volume fraction of the design space; modified SIMP
    (E = Emin + x^p (E0 - Emin)), density filter of radius rmin elements, Heaviside projection with continuation (beta
@@ -19,7 +19,8 @@
    design(model, ces)      design half: compliance, sensitivities, OC update, projection continuation
    settled(model, history) the run has converged (final beta reached and the design stopped changing)
    step(model)             both halves in one thread
-   stress(model)           per load case von Mises at element centres [Pa] for the current displacements
+   stress(model)           per load case von Mises [Pa] per element: the highest at its corners, from Gauss-point
+                           stresses extrapolated to the corners and averaged at each node over the elements there
    evaluate(model, xs)     a given (usually 0/1) design: compliance per case and stresses, tightly solved */
 
 // ---------------------------------------------------------------- element matrices
@@ -45,14 +46,61 @@ function Bmat(x, y, z) {
   }
   return B;
 }
-/* Stiffness of a unit-E unit cube (24 x 24, row-major), 2 x 2 x 2 Gauss points. A cube of side h: h * KE. */
-export function hexKE(nu) {
-  const D = Dmat(nu), g = 1 / Math.sqrt(3), KE = new Float64Array(576), detJ = 1 / 8;
-  for (const x of [-g, g]) for (const y of [-g, g]) for (const z of [-g, g]) {
-    const B = Bmat(x, y, z), DB = D.map((row) => { const r = new Float64Array(24); for (let q = 0; q < 24; q++) { let s = 0; for (let k = 0; k < 6; k++) s += row[k] * B[k][q]; r[q] = s; } return r; });
-    for (let p = 0; p < 24; p++) for (let q = 0; q < 24; q++) { let s = 0; for (let k = 0; k < 6; k++) s += B[k][p] * DB[k][q]; KE[p * 24 + q] += s * detJ; }
+/* The element: an 8-node hexahedron with Wilson-Taylor incompatible modes. Nine extra displacement modes inside each
+   element ((1 - xi^2), (1 - eta^2), (1 - zeta^2) on each of u, v, w) let it bend without the shear locking of the plain
+   trilinear brick, then are condensed out, so the element still has 24 dofs and the solver is unchanged. A plain brick
+   2 elements thick is about 15 % too stiff in bending and reads well under half the peak stress; this one is within
+   about 2 % at 1 to 2 elements thick (check.mjs). On a uniform grid of cubes its Jacobian is constant, so it passes
+   the patch test as is. */
+const GP = 1 / Math.sqrt(3), GAUSS = OFF.map(([a, b, c]) => [(2 * a - 1) * GP, (2 * b - 1) * GP, (2 * c - 1) * GP]);
+/* Strain-displacement rows of the 9 incompatible modes (6 x 9) at natural point (x, y, z) of the unit cube. */
+function Bbub(x, y, z) {
+  const B = Array.from({ length: 6 }, () => new Float64Array(9)), d = [-4 * x, -4 * y, -4 * z];   // d(1 - xi^2)/dx on [0, 1]
+  for (let m = 0; m < 3; m++) {
+    const c = 3 * m, gx = m === 0 ? d[0] : 0, gy = m === 1 ? d[1] : 0, gz = m === 2 ? d[2] : 0;
+    B[0][c] = gx; B[1][c + 1] = gy; B[2][c + 2] = gz;
+    B[3][c] = gy; B[3][c + 1] = gx;
+    B[4][c + 1] = gz; B[4][c + 2] = gy;
+    B[5][c] = gz; B[5][c + 2] = gx;
   }
-  return KE;
+  return B;
+}
+const btdb = (Bp, Bq, D, np, nq, out, w) => {   // out (np x nq) += w Bp^T D Bq
+  for (let q = 0; q < nq; q++) { const db = [0, 0, 0, 0, 0, 0]; for (let r = 0; r < 6; r++) { let s = 0; for (let k = 0; k < 6; k++) s += D[r][k] * Bq[k][q]; db[r] = s; }
+    for (let p = 0; p < np; p++) { let s = 0; for (let k = 0; k < 6; k++) s += Bp[k][p] * db[k]; out[p * nq + q] += w * s; } }
+};
+function invert(A, n) {   // Gauss-Jordan, small symmetric positive definite
+  const M = Array.from({ length: n }, (_, i) => { const r = new Float64Array(2 * n); for (let j = 0; j < n; j++) r[j] = A[i * n + j]; r[n + i] = 1; return r; });
+  for (let i = 0; i < n; i++) { const pv = M[i][i]; for (let j = 0; j < 2 * n; j++) M[i][j] /= pv; for (let r = 0; r < n; r++) if (r !== i) { const f = M[r][i]; if (f) for (let j = 0; j < 2 * n; j++) M[r][j] -= f * M[i][j]; } }
+  const out = new Float64Array(n * n); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) out[i * n + j] = M[i][n + j]; return out;
+}
+/* {KE (24 x 24, unit E, unit cube: a cube of side h is h * KE), T (9 x 24: bubble amplitudes = T u)}. compatible: the
+   plain trilinear brick (no bubbles), for comparison only. */
+export function hexElement(nu, compatible = false) {
+  const D = Dmat(nu), w = 1 / 8, Kcc = new Float64Array(576), Kci = new Float64Array(24 * 9), Kii = new Float64Array(81);
+  for (const [x, y, z] of GAUSS) { const Bc = Bmat(x, y, z), Bi = Bbub(x, y, z); btdb(Bc, Bc, D, 24, 24, Kcc, w); btdb(Bc, Bi, D, 24, 9, Kci, w); btdb(Bi, Bi, D, 9, 9, Kii, w); }
+  const T = new Float64Array(9 * 24);
+  if (compatible) return { KE: Kcc, T };
+  const Kinv = invert(Kii, 9);
+  for (let i = 0; i < 9; i++) for (let q = 0; q < 24; q++) { let s = 0; for (let j = 0; j < 9; j++) s -= Kinv[i * 9 + j] * Kci[q * 9 + j]; T[i * 24 + q] = s; }
+  const KE = Float64Array.from(Kcc);
+  for (let p = 0; p < 24; p++) for (let q = 0; q < 24; q++) { let s = 0; for (let i = 0; i < 9; i++) s += Kci[p * 9 + i] * T[i * 24 + q]; KE[p * 24 + q] += s; }
+  return { KE, T };
+}
+export const hexKE = (nu, compatible = false) => hexElement(nu, compatible).KE;
+/* Corner strain operators (8 corners x 6 x 24, per unit h): the strains at the 2 x 2 x 2 Gauss points (where this
+   element's strains are most accurate, bubbles included), extrapolated trilinearly to the element's corners. */
+function cornerOps(nu, compatible = false) {
+  const { T } = hexElement(nu, compatible), Bg = GAUSS.map(([x, y, z]) => {
+    const Bc = Bmat(x, y, z), Bi = Bbub(x, y, z);
+    return Bc.map((row, k) => { const r = Float64Array.from(row); for (let q = 0; q < 24; q++) { let s = 0; for (let i = 0; i < 9; i++) s += Bi[k][i] * T[i * 24 + q]; r[q] += s; } return r; });
+  });
+  return OFF.map(([a, b, c]) => {
+    const X = (2 * a - 1) * Math.sqrt(3), Y = (2 * b - 1) * Math.sqrt(3), Z = (2 * c - 1) * Math.sqrt(3), E = new Float64Array(144);
+    GAUSS.forEach(([gx, gy, gz], g) => { const N = 0.125 * (1 + Math.sign(gx) * X) * (1 + Math.sign(gy) * Y) * (1 + Math.sign(gz) * Z);
+      for (let k = 0; k < 6; k++) for (let q = 0; q < 24; q++) E[24 * k + q] += N * Bg[g][k][q]; });
+    return E;
+  });
 }
 // stencil slot of node q seen from node p of the same element (27 = 3 x 3 x 3 neighbour offsets, 13 = itself)
 const PQ = new Int8Array(64);
@@ -127,7 +175,7 @@ export function setup(spec) {
   const vf = Math.min(0.95, Math.max(0.02, (spec.volfrac * nact - nsolid) / Math.max(1, nfree)));
   const x = new Float64Array(nvar).fill(vf), xT = new Float64Array(nvar), xPhys = new Float64Array(nact);
   const m = {
-    nx, ny, nz, h, nact, act, nodes, nN, ndof, coords, enode, edof, fixed, KE: hexKE(spec.nu), nvar, vof, fptr, fidx: Int32Array.from(fidx), fw: Float64Array.from(fw), Hs, passive, vfree,
+    nx, ny, nz, h, nact, act, nodes, nN, ndof, coords, enode, edof, fixed, KE: hexKE(spec.nu, !!spec.compatible), compatible: !!spec.compatible, nvar, vof, fptr, fidx: Int32Array.from(fidx), fw: Float64Array.from(fw), Hs, passive, vfree,
     E0: spec.E, Emin: spec.E * 1e-6, nu: spec.nu, penal: spec.penal || 3, move: spec.move || 0.2, volfrac: spec.volfrac, x, xT, xPhys, extrude: ext,
     beta: spec.project === false ? 0 : 1, betaMax: spec.project === false ? 0 : (spec.betaMax || 16), eta: 0.5, stage: 0, tol: spec.tol || 0.01,
     loads, U: loads.map(() => new Float64Array(ndof)), it: 0, cgIters: 0, cgLast: 0, mg: null,
@@ -215,18 +263,20 @@ function assembleFine(m) {
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) if (!free[3 * n + r] || !free[3 * j + c]) A[b + 3 * r + c] = o === 13 && r === c && !free[3 * n + r] ? 1 : 0;
   }
 }
-function buildHierarchy(m) {
+/* The multigrid levels: node tables and transfers. gpu: the matrices live on the GPU (gpu.js), so none are allocated
+   here, and the coarsest level is kept small enough to invert densely. */
+export function buildHierarchy(m, gpu = false) {
   const levels = [];
   let coords = m.coords, nN = m.nN, free = new Float64Array(m.ndof);
   for (let d = 0; d < m.ndof; d++) free[d] = m.fixed[d] ? 0 : 1;
   for (;;) {
     const { nb, size } = neighbours(nN, coords);
-    const L = { nN, ndof: 3 * nN, coords, nb, size, A: new Float64Array(243 * nN), free, invD: new Float64Array(3 * nN),
-      r: new Float64Array(3 * nN), x: new Float64Array(3 * nN), t: new Float64Array(3 * nN) };
+    const L = { nN, ndof: 3 * nN, coords, nb, size, A: gpu ? null : new Float64Array(243 * nN), free, invD: gpu ? null : new Float64Array(3 * nN),
+      r: gpu ? null : new Float64Array(3 * nN), x: gpu ? null : new Float64Array(3 * nN), t: gpu ? null : new Float64Array(3 * nN) };
     levels.push(L);
     // semi-coarsening: a direction one element across (a thin plate's thickness) is kept, the others halved
     const cf = size.map((sz) => sz > 2);
-    if (nN <= 400 || !cf.some(Boolean) || levels.length >= 8) break;
+    if (nN <= (gpu ? 160 : 400) || !cf.some(Boolean) || levels.length >= (gpu ? 10 : 8)) break;
     L.cf = cf;
     // coarse nodes: the even grid nodes that some fine node interpolates from (trilinear)
     const cmap = new Map(), ccoords = [], par = new Int32Array(8 * nN).fill(-1), pw = new Float64Array(8 * nN);
@@ -247,7 +297,7 @@ function buildHierarchy(m) {
   const C = levels[levels.length - 1];
   let bw = 0;
   for (let n = 0; n < C.nN; n++) for (let o = 0; o < 27; o++) { const j = C.nb[27 * n + o]; if (j >= 0) bw = Math.max(bw, Math.abs(j - n)); }
-  C.bw = 3 * bw + 2; C.band = new Float64Array(C.ndof * (C.bw + 1));
+  C.bw = 3 * bw + 2; if (!gpu) C.band = new Float64Array(C.ndof * (C.bw + 1));
   m.mg = levels;
 }
 /* Coarse operators P^T A P down the hierarchy, then the coarsest factorisation. */
@@ -347,6 +397,7 @@ function solveCoarse(C, b, x) {
    [rho / 30, rho] of D^-1 A, and a W-cycle (two coarse corrections per level). Damped Jacobi needs 3-10x more CG
    iterations there; a fixed Jacobi damping diverges on the stiff edge nodes. */
 let NU = 2, OMEGA = 4 / 3, SMOOTH = "cheb", CHEB = 3, CHEB_LO = 30, GAMMA = 2;
+export const mgSettings = () => ({ CHEB, CHEB_LO, GAMMA });
 export function _tune(o) { if (o.nu) NU = o.nu; if (o.smooth) SMOOTH = o.smooth; if (o.deg) CHEB = o.deg; if (o.lo) CHEB_LO = o.lo; if (o.gamma) GAMMA = o.gamma; }   // benchmarks
 /* Smoother on level L: x += S (b - A x). Chebyshev polynomial in D^-1 A over [rho / CHEB_LO, rho] (or damped Jacobi). */
 function smooth(L, b, x, zero) {
@@ -522,19 +573,32 @@ export function step(m) {
   return Object.assign(design(m, r.map((x) => x.ce)), { cg: m.cgIters });
 }
 
-/* von Mises at the element centres [Pa] of the design (solid material, E0) for each displacement field (default: the
-   load cases' current ones). */
+/* von Mises [Pa] of the design (solid material, E0) for each displacement field (default: the load cases' current ones):
+   each element's stresses at its Gauss points, extrapolated to its corners, averaged at every node over the elements
+   there (weighted by density, so void contributes nothing), and per element the highest of its eight corners. Within
+   a few per cent of the exact peak on a beam 2 to 4 elements deep (check.mjs); the cubes' staircase at a curved edge
+   reads a little high, on the safe side. */
 export function stress(m, Us = m.U) {
-  const D = Dmat(m.nu), B = Bmat(0, 0, 0), ue = new Float64Array(24), eps = new Float64Array(6), sg = new Float64Array(6);
+  const D = Dmat(m.nu), ops = m.cornerOps || (m.cornerOps = cornerOps(m.nu, m.compatible)), { nact, nN, enode, edof, xPhys } = m;
+  const ue = new Float64Array(24), eps = new Float64Array(6);
+  const vm = (s) => Math.sqrt(0.5 * ((s[0] - s[1]) ** 2 + (s[1] - s[2]) ** 2 + (s[2] - s[0]) ** 2) + 3 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]));
   return Us.map((u) => {
-    const out = new Float32Array(m.nact);
-    for (let a = 0; a < m.nact; a++) {
-      const o = 24 * a; for (let q = 0; q < 24; q++) ue[q] = u[m.edof[o + q]];
-      for (let k = 0; k < 6; k++) { let s = 0; for (let q = 0; q < 24; q++) s += B[k][q] * ue[q]; eps[k] = s / m.h; }
-      for (let r = 0; r < 6; r++) { let s = 0; for (let k = 0; k < 6; k++) s += D[r][k] * eps[k]; sg[r] = m.E0 * s; }
-      const [sx, sy, sz, txy, tyz, tzx] = sg;
-      out[a] = Math.sqrt(0.5 * ((sx - sy) ** 2 + (sy - sz) ** 2 + (sz - sx) ** 2) + 3 * (txy * txy + tyz * tyz + tzx * tzx));
+    // corner stresses of every element, averaged at each node over the elements there, weighted by their density
+    const acc = new Float64Array(6 * nN), wt = new Float64Array(nN);
+    for (let a = 0; a < nact; a++) {
+      const w = Math.min(1, Math.max(0, xPhys[a])); if (w < 1e-3) continue;
+      const o = 24 * a; for (let q = 0; q < 24; q++) ue[q] = u[edof[o + q]];
+      for (let c = 0; c < 8; c++) {
+        const E = ops[c]; for (let k = 0; k < 6; k++) { let s = 0; for (let q = 0; q < 24; q++) s += E[24 * k + q] * ue[q]; eps[k] = s / m.h; }
+        const n = enode[8 * a + c]; wt[n] += w;
+        for (let r = 0; r < 6; r++) { let s = 0; for (let k = 0; k < 6; k++) s += D[r][k] * eps[k]; acc[6 * n + r] += w * m.E0 * s; }
+      }
     }
+    const node = new Float64Array(nN), s6 = new Float64Array(6);
+    for (let n = 0; n < nN; n++) if (wt[n] > 0) { for (let r = 0; r < 6; r++) s6[r] = acc[6 * n + r] / wt[n]; node[n] = vm(s6); }
+    // an element's value: the highest of its corners
+    const out = new Float32Array(nact);
+    for (let a = 0; a < nact; a++) { let v = 0; for (let c = 0; c < 8; c++) v = Math.max(v, node[enode[8 * a + c]]); out[a] = v; }
     return out;
   });
 }

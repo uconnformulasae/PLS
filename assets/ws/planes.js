@@ -22,6 +22,7 @@ import { panels } from "./core/layout.js";
 import { commands } from "./core/commands.js";
 import { setInput, prefs } from "./core/store.js";
 import { el } from "./ui/dom.js";
+import { skinKg, plateMats, plateDensity } from "./core/composite.js";
 import { CORNERS, cornerId, cornerOf, toLocal, toCar, allCorners, writeCorners, targetsOf, targetsText, targetChips, BODIES, rigidMode, bodyOfName, PIVOT_TXT, rigidC, pointEdit, groupEdit,
   cornersCmd, paramTable, PLANE_SUBS, rotAbout, applyParam } from "./geomedit.js";
 
@@ -66,7 +67,7 @@ const perim = (poly) => poly.reduce((t, p, i) => t + Math.hypot(p[0] - poly[(i +
 export function wingEl(G, d, name) {
   const b = (G.wing_elements || []).find((e) => e.name === name); if (!b || !b.le) return null;
   const x = (d.els || {})[name] || {};
-  const e = { name, wing: b.wing, chord: x.chord ?? b.chord, angle: x.angle ?? b.angle_deg, le: [b.le[0] + (x.dx || 0), b.le[1] + (x.dz || 0)], thick: x.thick ?? 1, camber: x.camber ?? 1, skin: x.skin ?? 1, span: b.span, y: b.y, base: b, edited: Object.keys(x).length > 0 };
+  const e = { name, wing: b.wing, chord: x.chord ?? b.chord, angle: x.angle ?? b.angle_deg, le: [b.le[0] + (x.dx || 0), b.le[1] + (x.dz || 0)], thick: x.thick ?? 1, camber: x.camber ?? 1, skin: skinKg(x), span: b.span, y: b.y, base: b, edited: Object.keys(x).length > 0 };
   let u; try { u = x.coords ? pastedUnit(x.coords) : x.naca ? nacaUnit(x.naca) : b.unit; } catch { u = b.unit; }
   u = scaleUnit(u, e.thick, e.camber);
   const a = e.angle / DEG, ex = [Math.cos(a), Math.sin(a)], ez = [-Math.sin(a), Math.cos(a)], s = b.inverted !== false ? -1 : 1;
@@ -77,12 +78,11 @@ export function wingEl(G, d, name) {
   e.baseMass = perim(b.unit.map(([px, py]) => [b.le[0] + b.chord * (px * bx[0] + s * py * bz[0]), b.le[1] + b.chord * (px * bx[1] + s * py * bz[1])])) * b.span;
   return e;
 }
-const PLATE_MATS = { "Carbon plate": 1550, "Carbon 2x2 twill plate": 1550, "Carbon plain weave plate": 1550, "Carbon UD quasi-isotropic plate": 1570,
-  "Carbon spread-tow plate": 1520, "Forged carbon": 1500, "Carbon on foam core": 600, "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 };   // as wings.js
+// plate materials and wing skins: ./core/composite.js, as wings.js
 function wingPlates(G, d, wing) {
   return (((G.wing_stacks || {}).endplates || {})[wing] || []).map((p) => { const e = (d.plates || {})[p.name] || {};
-    const o = { base: p, edited: Object.keys(e).length > 0, height: e.height ?? p.height, length: e.length ?? p.length, thickness: e.thickness ?? p.thickness, density: e.density ?? PLATE_MATS[e.material || "Carbon plate"] };
-    o.area = p.area * (o.height / p.height) * (o.length / p.length); o.mass = 2 * o.area * o.thickness * o.density; o.baseMass = 2 * p.area * p.thickness * PLATE_MATS["Carbon plate"]; return o; });
+    const o = { base: p, edited: Object.keys(e).length > 0, height: e.height ?? p.height, length: e.length ?? p.length, thickness: e.thickness ?? p.thickness, density: plateDensity(e) };
+    o.area = p.area * (o.height / p.height) * (o.length / p.length); o.mass = 2 * o.area * o.thickness * o.density; o.baseMass = 2 * p.area * p.thickness * plateMats()["Carbon plate"]; return o; });
 }
 function wingFinite(G, d, wing, design) {
   const els = (G.wing_elements || []).filter((e) => e.wing === wing).map((b) => (design ? wingEl(G, d, b.name) : { chord: b.chord, y: b.y, span: b.span }));

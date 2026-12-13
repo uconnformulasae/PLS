@@ -3,6 +3,7 @@
    or the bridge's topology_loads() with the inputs as they stand), the design space (a box around the pickups or a
    CAD body), the problem, the run, and its summary. No UI, no state of its own: every function takes the options. */
 import { buildProblem } from "./problem.js";
+import { resinMats } from "../core/composite.js";
 import { TopoRun } from "./run.js";
 export { TopoRun };
 import { isoSurface, smooth, machined, volume } from "./mesh.js";
@@ -24,10 +25,12 @@ export const MAKE_NOTE = "Machined from plate: every column of elements along th
 export const ROLES = { support: "held", load: "loaded", boss: "kept solid", off: "ignored" };
 export const UNITS = { mm: 1, m: 1000, in: 25.4 };
 export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 },
-  "cf-twill-qi": { name: "Carbon 2x2 twill 3K T300, quasi-isotropic", E_GPa: 47, nu: 0.3, rho: 1550, yield_MPa: 380 } };
+  "cf-twill-qi": { name: "Carbon 2x2 twill 3K 193 g/m², 50 in (Soller Composites), wet layup, quasi-isotropic", E_GPa: 39, nu: 0.3, rho: 1430, yield_MPa: 280 } };
 /* Carbon laminates (keys cf-*): in-plane properties of a quasi-isotropic layup, so a plate part (Machined from plate)
    cut from carbon sheet; the "yield" is a design allowable. Through the thickness a laminate is much weaker. */
 export const isComposite = (key) => /^cf-/.test(key || "");
+/* The material library for a loads file, with the carbon laminates set for the resin and process chosen (../core/composite.js). */
+export const matsOf = (loads) => resinMats(loads?.materials || DEFAULT_MATS);
 export const OPT_VERSION = 2;
 export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, extrude: true,
   off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, byPart: {}, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
@@ -171,7 +174,7 @@ export function centreOffset(part, cad, o) {
 /* {part, mat, spec, meta}: the voxel problem for the options. */
 export function makeProblem(loads, o0, custom, cad, car) {
   const part = partOf(loads, o0, custom, car, cad); if (!part) throw new Error("no loads for this part yet");
-  const mats = loads?.materials || DEFAULT_MATS, o = optFor(o0, part, mats), mat = mats[o.material] || Object.values(mats)[0];
+  const mats = matsOf(loads), o = optFor(o0, part, mats), mat = mats[o.material] || Object.values(mats)[0];
   if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
   return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad, thick_mm: +o.thick || 0 }, caseIdx: caseList(part, o),
     targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin, extrude: !!o.extrude }) };

@@ -21,7 +21,7 @@ import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
 import { openDrawing, fromTopology, topologyMeta } from "./topo/drawing.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -42,7 +42,7 @@ async function loadsFor(app, car) {
   if (!T.loads[car]) { T.loads[car] = await getJSON(`assets/data/topology3d_${car}.json`, app.meta); T.loadsFrom[car] = "baseline"; }
   return T.loads[car];
 }
-const MATS = (app) => T.loads[app.store.s.car]?.materials || { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 } };
+const MATS = (app) => matsOf(T.loads[app.store.s.car]);   // carbon laminates follow the resin chosen on the site's Wings / Topology pages
 
 /* The part, with a CAD body placed on it (fitted by its holes) the first time it is shown with that part. */
 const currentPart = (app) => {
@@ -128,7 +128,7 @@ function mountSetup(host, app) {
     // ---- optimization
     const optSec = sec("Optimization", true,
       row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, m.name])), oe.material, (v) => set("material", v)), null,
-        `${mats[oe.material]?.yield_MPa} MPa ${isComposite(oe.material) ? "allowable" : "yield"}, ${mats[oe.material]?.rho} kg/m³.` + (isComposite(oe.material) ? ` A quasi-isotropic laminate: its in-plane stiffness, and a design allowable in place of the yield. Cut the part from carbon sheet (Made by: plate) with the loads in the plate; through the thickness a laminate is far weaker than this. Typical values: put in your supplier's.` : "")),
+        `${mats[oe.material]?.yield_MPa} MPa ${isComposite(oe.material) ? "allowable" : "yield"}, ${mats[oe.material]?.rho} kg/m³.` + (isComposite(oe.material) ? ` Laid up in ${mats[oe.material]?.resin} (set on the site's Wings or Topology page). A quasi-isotropic laminate: its in-plane stiffness, and a design allowable in place of the yield. Cut the part from carbon sheet (Made by: plate) with the loads in the plate; through the thickness a laminate is far weaker than this. Typical values: put in your supplier's.` : "")),
       row("Goal", sel({ stiff: "Stiffest part for the material kept", light: "Lightest part that keeps a safety factor" }, o.goal, (v) => set("goal", v)), null,
         o.goal === "light" ? "Starts from the material below, settles the shape, checks the stress, and takes material away again until the next step would fall under the safety factor." : "Minimum compliance (the most stiffness) for the share of the design space kept."),
       o.goal === "light" ? row("Safety factor on yield", num(o.sf, (v) => set("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), null, "On the 99th-percentile von Mises stress of the worst load case.") : null,
