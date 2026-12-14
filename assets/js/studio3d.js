@@ -105,7 +105,10 @@ export function mount(host, o) {
   const hud = document.createElement("div"); hud.className = "v3-hud";
   const bar = document.createElement("div"); bar.className = "v3-bar";
   const tools = document.createElement("div"); tools.className = "v3-tools";
-  wrap.append(pins, hud, tools, bar); host.append(wrap);
+  const hint = document.createElement("div"); hint.className = "v3-touchhint"; hint.textContent = "Drag sideways to turn · pinch to zoom · swipe up/down to scroll";
+  wrap.append(pins, hud, tools, bar, hint); host.append(wrap);
+  ["pointerdown", "wheel"].forEach((ev) => wrap.addEventListener(ev, () => hint.classList.add("gone"), { once: true, passive: true }));
+  setTimeout(() => hint.classList.add("gone"), 6000);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.localClippingEnabled = true;                            // the fuel tank's level is a clipping plane
@@ -145,7 +148,9 @@ export function mount(host, o) {
     t.onclick = () => api.focus(p.id);
     const x = document.createElement("button"); x.className = "v3-pin-x"; x.textContent = "×"; x.title = "Remove this label"; x.setAttribute("aria-label", `Remove the ${p.label} label`);
     x.onclick = (e) => { e.stopPropagation(); api.setLabel(p.id, false); };
-    d.append(t, x); pins.append(d); pinOf.set(p.id, d);
+    const num = document.createElement("i"); num.className = "v3-num"; num.textContent = i + 1;      // shown on a narrow model
+    d.onclick = (e) => { if (e.target === d || e.target === num) api.focus(p.id); };
+    d.append(num, t, x); pins.append(d); pinOf.set(p.id, d);
   });
   const anchorOf = (p) => (typeof p.anchor === "function" ? p.anchor() : p.anchor);
 
@@ -198,7 +203,7 @@ export function mount(host, o) {
     const b = new THREE.Box3(); (model.focus || parts.map((p) => p.obj)).forEach((x) => b.expandByObject(x));
     if (b.isEmpty()) b.set(v3(-2, -0.7, 0), v3(0.6, 0.7, 1));
     const c = b.getCenter(v3()), size = b.getSize(v3()).length(), dir = v3(...(model.view || [1, 0.9, 0.55])).normalize();
-    const dist = (size / 2) / Math.tan((camera.fov * D2R) / 2) * (model.zoom || 1.05);
+    const dist = (size / 2) / Math.tan((camera.fov * D2R) / 2) * (model.zoom || 1.05) * Math.max(1, 1.15 / (camera.aspect || 1.6));   // a tall, narrow view (a phone) backs off to fit the width
     controls.target.copy(c); camera.position.copy(c).addScaledVector(dir, Math.max(0.35, dist));
     camera.near = Math.max(0.005, dist / 200); camera.updateProjectionMatrix(); controls.update();
   }
@@ -233,6 +238,10 @@ export function mount(host, o) {
       shown.push({ p, d, x: ((tmp.x + 1) / 2) * W, y: ((1 - tmp.y) / 2) * H });
       d.classList.toggle("on", focused === p.id);
     }
+    /* a narrow model (a phone) has no room for two columns of names: numbered dots on the parts instead, a tap names one */
+    const dots = W < 560;
+    if (dots !== pins.classList.contains("dots")) { pins.classList.toggle("dots", dots); pinOf.forEach((d) => { d._w = 0; }); }
+    if (dots) { for (const q of shown) q.d.style.transform = `translate(${(q.x - 11).toFixed(1)}px, ${(q.y - 11).toFixed(1)}px)`; lines.innerHTML = ""; return; }
     const top_ = 74, bot = H - 58, gap = 27, segs = [];
     for (const left of [true, false]) {
       const col = shown.filter((q) => (q.x < W / 2) === left).sort((a, b) => a.y - b.y);

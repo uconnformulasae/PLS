@@ -1,0 +1,85 @@
+/* Phones and tablets: iPhone, iPad, Android, and the in-app browser of the GitHub mobile app.
+   Loaded last, so these rules win over app.css, theme.css and studios.css at the sizes they name. */
+
+/* ---------- full-height things use the visible height (iOS Safari's toolbars come and go) */
+@supports (height: 100dvh) {
+  .sx-nav, .sx-panel { max-height: calc(100dvh - var(--hdr-h, 64px) - 24px); }
+  .ddpanel.mega { max-height: calc(100dvh - var(--hdr-h, 64px) - 24px); }
+}
+
+/* ---------- the Workspace / Data / Drawings links, put in the Menu when the header has no room for them */
+.mainnav .mnav-x { display: none; }
+.top.compact .mainnav .mnav-x { display: flex; }
+@media (max-width: 900px) { .mainnav .mnav-x { display: flex; } }
+/* a closed Analyze panel takes no room in the folded menu (.ddpanel.mega's display: block out-ranked the fold) */
+@media (max-width: 900px) { .mainnav .dd:not(.open) .ddpanel.mega { display: none; } }
+.top.compact .mainnav .dd:not(.open) .ddpanel.mega { display: none; }
+.mainnav .mnav-x.first { border-top: 1px solid rgba(255, 255, 255, .12); margin-top: 4px; }
+
+/* ---------- phones: the header on one row (logo · car · Menu), the status line scrolls away with the page */
+@media (max-width: 600px) {
+  .top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px;
+    padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 6px; }
+  .top .brand { grid-column: 1; grid-row: 1; }
+  .top .logo { height: 28px; }
+  .top .top-controls { grid-column: 2; grid-row: 1; width: auto; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; }
+  .top .seg { width: auto; max-width: 100%; }
+  .top .seg button { flex: 1 1 auto; padding: 8px 9px; font-size: 12.5px; }
+  .top .navtoggle { grid-column: 3; grid-row: 1; min-height: 36px; }
+  .top .mainnav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain; }
+  .statusbar { position: static; }
+  .v3-tools { left: 10px; right: 10px; justify-content: flex-end; }
+  .v3-hud { top: 54px; right: 10px; left: 10px; }
+  .v3-hud b { font-size: 11px; padding: 5px 8px; } .v3-hud span { font-size: 10.5px; }
+  .v3-bar .v3-tn { display: none; }
+  .sx-3d { aspect-ratio: auto; min-height: 0; height: min(64vh, 400px); }   /* 16:9 with a 380 px floor would be wider than the phone */
+  .runbar { bottom: max(10px, env(safe-area-inset-bottom)); }
+  .optgroup { overflow-x: auto; }
+  .opttab td { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 360px) { .top .logo { height: 24px; } .top .seg button { padding: 7px 6px; font-size: 11.5px; } }
+
+/* ---------- studios on narrow screens: the studio list folds to the one you are on */
+.sx-navtoggle { display: none; }
+@media (max-width: 820px) {
+  .sx-nav { max-height: none; }
+  .sx-3d { min-height: 300px; }
+  .sx-navhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .sx-navtoggle { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line, #d9dee8); background: #fff; color: var(--navy);
+    border-radius: 999px; padding: 7px 12px; font: 600 12.5px/1 var(--font); cursor: pointer; min-height: 34px; }
+  .sx-navtoggle::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+  .sx-nav.open .sx-navtoggle::after { transform: translateY(1px) rotate(225deg); }
+  .sx-nav:not(.open) > h5, .sx-nav:not(.open) > .sx-link:not(.on) { display: none; }
+  /* the graphs of the studio you are on: a row of chips that scrolls sideways */
+  .sx-nav:not(.open) .sx-sub { display: flex; flex-direction: row; gap: 6px; overflow-x: auto; padding: 8px 0 2px; margin: 0; border: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .sx-nav:not(.open) .sx-sub::-webkit-scrollbar { display: none; }
+  .sx-nav:not(.open) .sx-sub h6 { display: none; }
+  .sx-nav:not(.open) .sx-sub a { flex: none; white-space: nowrap; border: 1px solid var(--line, #d9dee8); border-radius: 999px; padding: 6px 11px; }
+}
+
+/* ---------- touch screens: bigger targets, and the 3-D model lets the page scroll */
+@media (pointer: coarse) {
+  .v3 canvas { touch-action: pan-y; }          /* swipe up/down scrolls the page; sideways turns the model; pinch zooms it */
+  .v3-tools button, .v3-bar button, .v3-bar select { min-height: 36px; }
+  .v3-bar input[type=range] { height: 30px; }
+  .sx-tabs button { min-height: 42px; }
+  .sx-picon { width: 34px; height: 34px; }
+  .sx-sub a, .sx-link { min-height: 40px; }
+  .v3-touchhint { display: block; }
+}
+.v3-touchhint { display: none; position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 2; pointer-events: none;
+  font: 500 11px/1.3 var(--mono); letter-spacing: .06em; color: var(--on-navy); background: rgba(0, 14, 47, .78); padding: 5px 10px; border-radius: 999px;
+  white-space: nowrap; transition: opacity .6s; }
+.v3-touchhint.gone { opacity: 0; }
+
+/* ---------- 3-D labels on a narrow model: numbered dots on the parts; a tap shows the name (Parts lists the numbers) */
+.v3-pin .v3-num { display: none; }
+.v3-pins.dots .v3-pin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--c, #fff); justify-content: center; padding: 0; }
+.v3-pins.dots .v3-pin .v3-num { display: block; font: 700 10.5px/1 var(--mono); color: #fff; }
+.v3-pins.dots .v3-pin .v3-pin-t, .v3-pins.dots .v3-pin .v3-pin-x { display: none; }
+.v3-pins.dots .v3-pin.on { width: auto; height: auto; border-radius: 6px; padding: 0 2px 0 0; z-index: 3; }
+.v3-pins.dots .v3-pin.on .v3-num { padding-left: 7px; }
+.v3-pins.dots .v3-pin.on .v3-pin-t, .v3-pins.dots .v3-pin.on .v3-pin-x { display: block; }
+.sx-partlist { counter-reset: part; }
+.sx-partlist li { counter-increment: part; }
+.sx-partlist .sx-pname span::before { content: counter(part) ". "; font: 700 11px var(--mono); color: var(--on-navy-2); }

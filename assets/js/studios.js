@@ -94,8 +94,12 @@ const firstSentence = (t) => { t = String(t || ""); const i = t.indexOf(". "); r
 /* left: the studios of this car by group (numbered like a course index), and under the open one its graphs */
 function sideNav(list, cur, graphs, graph) {
   const groups = [...new Set(list.map((s) => s.group))];
-  const kids = [el("div", { class: "sx-navhead" }, el("span", { class: "kicker" }, `${S.car === "ev" ? "CT-17 EV" : "CT-17 IC"} · Studios`),
-    el("small", {}, `${list.length} studios for the parts on this car`))];
+  /* on a phone or a portrait tablet the list folds to the studio you are on; the button opens all of them */
+  const fold = el("button", { type: "button", class: "sx-navtoggle", "aria-expanded": "false",
+    onclick: (e) => { const nav = e.currentTarget.closest(".sx-nav"), o = nav.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", o); e.currentTarget.firstChild.textContent = o ? "Fold the list" : `All ${list.length} studios`; } },
+    `All ${list.length} studios`);
+  const kids = [el("div", { class: "sx-navhead" }, el("div", {}, el("span", { class: "kicker" }, `${S.car === "ev" ? "CT-17 EV" : "CT-17 IC"} · Studios`),
+    el("small", {}, `${list.length} studios for the parts on this car`)), fold)];
   for (const g of groups) {
     kids.push(el("h5", {}, g));
     for (const s of list.filter((x) => x.group === g)) {

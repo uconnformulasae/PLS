@@ -102,7 +102,7 @@ function drawNav() {
       top.classList.remove("compact");
       const c = $(".top-controls"), over = nav.scrollWidth > nav.clientWidth + 1 || (c && c.getBoundingClientRect().right > top.getBoundingClientRect().right + 1);
       top.classList.toggle("compact", over);
-      if (!over) top.classList.remove("navopen");
+      if (!over && window.innerWidth > 900) top.classList.remove("navopen");   // a phone keeps its menu open through redraws and toolbar resizes
     };
     const fit = () => { compact(); document.documentElement.style.setProperty("--hdr-h", top.offsetHeight + "px"); };
     window.addEventListener("resize", fit); setTimeout(fit, 0); document.fonts?.ready.then(fit);
@@ -116,7 +116,9 @@ function drawNav() {
     el("button", { "aria-haspopup": "true", "aria-expanded": wasOpen, onclick: (e) => { e.stopPropagation(); const d = e.currentTarget.parentNode; const o = !d.classList.contains("open"); closeMenus(); d.classList.toggle("open", o); e.currentTarget.setAttribute("aria-expanded", o); } },
       "Analyze", el("i", { class: "caret" })),
     analyzePanel(groups));
-  nav.replaceChildren(...NAV_TOP.map((id) => (id === "@analyze" ? dd : link(id))).filter(Boolean));
+  /* the other pages, in the Menu on phones (the header links to them are hidden there) */
+  const extra = [["workspace.html", "Workspace"], ["data.html", "Data"], ["drawings.html", "Drawings"]].map(([h, t], i) => el("a", { class: "mnav-x" + (i ? "" : " first"), href: h }, t + " ↗"));
+  nav.replaceChildren(...NAV_TOP.map((id) => (id === "@analyze" ? dd : link(id))).filter(Boolean), ...extra);
   if (TOPNAV_FIT) requestAnimationFrame(TOPNAV_FIT);
 }
 
