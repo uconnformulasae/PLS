@@ -172,3 +172,42 @@
   .sx-nav { position: static; max-height: 260px; }
   .sx-head { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---------- endplate editor (aero page): three small views, plate chips, grouped features */
+.ep-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; align-items: center; }
+.ep-chip { display: grid; text-align: left; gap: 1px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line, rgba(127,176,255,.3)); background: transparent; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.ep-chip small { font-size: 11px; opacity: .7; }
+.ep-chip.on { border-color: #ee6921; box-shadow: inset 0 0 0 1px #ee6921; }
+.ep-chip.ed:not(.on) { border-color: rgba(238,105,33,.55); }
+.ep-chip.off { opacity: .5; text-decoration: line-through; }
+.ep-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin: 6px 0 4px; }
+.ep-view { width: 100%; height: auto; background: #000e2f; border-radius: 12px; border: 1px solid rgba(127,176,255,.18); }
+.ep-view .ep-title, .ep-view .ep-note { fill: #93a4c6; font: 600 9.5px var(--mono, monospace); letter-spacing: .06em; }
+.ep-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 4px 14px; }
+.ep-group { border: 1px solid rgba(127,176,255,.18); border-radius: 12px; padding: 4px 12px 2px; margin: 6px 0; min-width: 0; }
+.ep-group legend { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #ee6921; padding: 0 6px; }
+.ep-group .dform { grid-template-columns: 1fr; margin: 4px 0; }
+
+/* ---------- suspension bump: the Bump tool and its panel over the 3-D model */
+.v3-tools .v3-bumpbtn { background: #ee6921; border-color: #ee6921; color: #fff; font-weight: 700; }
+.v3-tools .v3-bumpbtn.on { box-shadow: 0 0 0 2px rgba(238,105,33,.35); }
+.v3-bump { margin: 10px 0 0; padding: 10px 14px 12px; border-radius: 14px; display: grid; grid-template-columns: minmax(230px, 1fr) minmax(260px, 1.25fr); gap: 4px 18px;
+  background: rgba(0,14,47,.93); border: 1px solid rgba(127,176,255,.3); color: #e6ecf7; font-size: 12.5px; }
+.v3-bump-h { grid-column: 1 / -1; }
+@media (max-width: 720px) { .v3-bump { grid-template-columns: 1fr; } }
+.v3-bump[hidden] { display: none; }
+.v3-bump-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.v3-bump-h b { font-size: 14px; color: #ee6921; } .v3-bump-h span { color: #93a4c6; font-size: 11.5px; flex: 1; }
+.v3-bump-x { background: none; border: 0; color: #93a4c6; font-size: 18px; cursor: pointer; line-height: 1; }
+.v3-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 8px; }
+.v3-seg button { padding: 6px 0; border-radius: 9px; border: 1px solid rgba(127,176,255,.3); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.v3-seg button.on { background: #ee6921; border-color: #ee6921; color: #fff; font-weight: 700; }
+.v3-bump label { display: grid; grid-template-columns: 56px 1fr 62px; align-items: center; gap: 6px; margin: 3px 0; color: #c9d6ee; }
+.v3-bump label span { text-align: right; font-family: var(--mono, monospace); font-size: 11.5px; }
+.v3-bump input[type=range] { width: 100%; accent-color: #ee6921; }
+.v3-bump-go { width: 100%; margin: 8px 0; padding: 7px 0; border-radius: 10px; border: 0; background: #ee6921; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.v3-bump canvas { width: 100%; height: auto; border-radius: 10px; display: block; }
+.v3-bump-leg { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 5px 0; color: #93a4c6; font-size: 11px; align-items: center; }
+.v3-bump-leg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+.v3-bump-s { margin: 4px 0; } .v3-bump-s b { color: #fff; }
+.v3-bump-n { margin: 4px 0 0; color: #93a4c6; font-size: 11px; line-height: 1.4; }

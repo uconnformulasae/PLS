@@ -83,3 +83,12 @@
 .sx-partlist { counter-reset: part; }
 .sx-partlist li { counter-increment: part; }
 .sx-partlist .sx-pname span::before { content: counter(part) ". "; font: 700 11px var(--mono); color: var(--on-navy-2); }
+
+/* the endplate editor's three views, one under another on a phone */
+@media (max-width: 600px) {
+  .ep-views { grid-template-columns: 1fr; }
+}
+
+/* installed as an app (pwa.js sets html.is-app): the page runs under the iPhone's status bar and home indicator */
+html.is-app .top { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+html.is-app body { padding-bottom: env(safe-area-inset-bottom, 0px); }

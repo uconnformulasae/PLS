@@ -1,0 +1,19 @@
+{
+  "name": "fsae-lapsim-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Native iOS / Android shells around the UConn FSAE lap-simulation website (see README.md). Nothing here runs on GitHub Pages.",
+  "scripts": {
+    "copy": "node copy-site.mjs",
+    "ios": "npm run copy && npx cap sync ios && npx cap open ios",
+    "android": "npm run copy && npx cap sync android && npx cap open android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.0"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.0",
+    "@capacitor/ios": "^6.1.0",
+    "@capacitor/android": "^6.1.0"
+  }
+}

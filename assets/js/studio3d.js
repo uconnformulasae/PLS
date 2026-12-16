@@ -4,7 +4,9 @@
      { parts: [{ id, label, desc, color }], setLabels(b), setContext(b), setPart(id, shown), setLabel(id, shown),
        focus(id), dispose() }
    o = { id, car, geo (the car's geometry), cur(key) (an input's current value), R (the run's results), ev (event),
-         wingEls(wing) (the wing elements with the wing designer's edits), state (kept by studios.js), save(), changed() }
+         wingEls(wing) (the wing elements with the wing designer's edits), wingPlates(wing), plateOutline(plate), plateBend(plate, u)
+         (the endplates with the endplate editor's edits), state (kept by studios.js), save(), changed() }
+   A model may return ui({ tools, wrap, play }) to add its own buttons and panels (the suspension's Bump).
 
    Everything is built from the car's own data: the frame tubes and suspension hard points, the wing sections, the
    engine, gearbox, sprocket, brake, pack inputs. The motion replays the simulated lap (or the endurance for
@@ -258,6 +260,7 @@ export function mount(host, o) {
     scene.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach((x) => x.dispose()); });
     renderer.dispose(); rodGeo.clear(); wrap.remove();
   }
+  if (model.ui) model.ui({ tools, wrap, btn, play: () => { playing = true; drawBar(); } });
   drawBar(); applyParts(); requestAnimationFrame(() => { W = wrap.clientWidth; H = wrap.clientHeight; renderer.setSize(W, H, false); camera.aspect = W / H || 1.6; frame(); });
   raf = requestAnimationFrame(tick);
   return api;
@@ -293,8 +296,9 @@ function frameNodes(K) {
   return { tubes: T.map((t, i) => [car(end(i, 0)), car(end(i, 1)), t]).filter(([a, b]) => a && b), nodes: N.map(car), sizes: F.sizes || [] };
 }
 /* the car around the part: frame as lines, suspension as lines, wheels faint. Returns the wheels to turn. */
-function carAround(K, { frame = true, susp = true, wheels = true, solidWheels = false } = {}) {
+function carAround(K, { frame = true, susp = true, wheels = true, solidWheels = false, body = true } = {}) {
   const g = K.context, out = { wheels: {} };
+  if (body) { const B = bodyShell(K); g.add(B.nose, B.pod); out.body = B; }
   const line = (pairs, color, op) => { const geo = new THREE.BufferGeometry().setFromPoints(pairs.flat()); return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: op })); };
   if (frame) { const F = frameNodes(K); if (F) g.add(line(F.tubes.map(([a, b]) => [a, b]), C.ghost, 0.35)); }
   const cs = corners(K);
@@ -312,6 +316,42 @@ function carAround(K, { frame = true, susp = true, wheels = true, solidWheels = 
   out.cs = cs;
   out.spin = (ang) => { for (const w of Object.values(out.wheels)) w.userData.spin.rotation.y = ang; };
   return out;
+}
+/* Which side the radiator's side pod is on: +1 the car's left, as in the team's CFD model (sidepod_l, radiator at
+   y = -0.43 m in its x-rearward, y-right axes). The muffler and its exhaust run down the other side. */
+const LAYOUT = { radiatorSide: 1 };
+/* a loft through cross-sections { x, y (centre), w (half width), zb, zt }: rounded-box rings (superellipse ex),
+   the last one closed to a point tip metres ahead of it (or behind, tip < 0) */
+function loftGeo(secs, n = 32, ex = 2.8, tip = 0) {
+  const pos = [], idx = [], sp = (c) => Math.sign(c) * Math.abs(c) ** (2 / ex);
+  for (const s of secs) for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2; pos.push(s.x, s.y + s.w * sp(Math.cos(a)), (s.zb + s.zt) / 2 + ((s.zt - s.zb) / 2) * sp(Math.sin(a))); }
+  for (let i = 0; i < secs.length - 1; i++) for (let j = 0; j < n; j++) { const a = i * n + j, b = i * n + ((j + 1) % n); idx.push(a, a + n, b, b, a + n, b + n); }
+  if (tip) { const L = secs[secs.length - 1], c = pos.length / 3, b0 = (secs.length - 1) * n; pos.push(L.x + tip, L.y, (L.zb + L.zt) / 2 + (L.zt - L.zb) * 0.1); for (let j = 0; j < n; j++) idx.push(b0 + j, c, b0 + ((j + 1) % n)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+/* The bodywork: the nose cone and hood ("nood") from the front hoop to the tip of the impact attenuator, sized from
+   the frame (front hoop and front bulkhead) so it follows the chassis, and the side pod round the radiator.
+   Rough shapes until the team's body CAD is in. */
+function bodyShell(K, m = null) {
+  const F = frameNodes(K), N = F ? F.nodes.filter(Boolean) : [];
+  const near = (x, d) => N.filter((p) => Math.abs(p.x - x) < d);
+  const ext = (x, d, dflt) => { const s = near(x, d); return s.length ? { w: Math.max(...s.map((p) => Math.abs(p.y))), zb: Math.min(...s.map((p) => p.z)), zt: Math.max(...s.map((p) => p.z)) } : dflt; };
+  const xb = N.length ? Math.max(...N.map((p) => p.x)) : 0.62, top = N.length ? N.reduce((a, p) => (p.z > a.z ? p : a)) : v3(-1, 0, 1.07);
+  const fhs = N.filter((p) => p.x > top.x + 0.25), fh = fhs.length ? fhs.reduce((a, p) => (p.z > a.z ? p : a)) : v3(-0.1, 0, 0.69);
+  const Bk = ext(xb, 0.06, { w: 0.18, zb: 0.13, zt: 0.47 }), Hp = ext(fh.x, 0.1, { w: 0.23, zb: 0.08, zt: 0.69 }), mg = 0.025;
+  const secs = [0, 0.3, 0.65, 1].map((f) => ({ x: lerp(fh.x, xb, f), y: 0, w: lerp(Hp.w, Bk.w, f) + mg, zb: lerp(Hp.zb, Bk.zb, f) - mg * 0.6, zt: lerp(fh.z - 0.07, Bk.zt, Math.pow(f, 0.85)) + mg }));
+  secs.push({ x: xb + 0.11, y: 0, w: Bk.w * 0.82, zb: Bk.zb + 0.03, zt: Bk.zt - 0.06 }, { x: xb + 0.2, y: 0, w: Bk.w * 0.55, zb: Bk.zb + 0.06, zt: Bk.zt - 0.13 });
+  const s = LAYOUT.radiatorSide, pod = [[-0.1, 0.12, 0.12, 0.4], [-0.3, 0.155, 0.08, 0.45], [-0.82, 0.16, 0.08, 0.46], [-1.05, 0.11, 0.1, 0.36]].map(([x, w, zb, zt]) => ({ x, y: s * 0.42, w, zb, zt }));
+  const M = m || (() => mat(0xdfe6f3, { transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, metalness: 0.1, roughness: 0.3 }));
+  return { nose: mesh(loftGeo(secs, 36, 2.8, 0.035), M()), pod: mesh(loftGeo(pod, 28, 3, -0.1), M()), tip: v3(xb + 0.235, 0, (secs[5].zb + secs[5].zt) / 2), hoop: fh, podAt: v3(-0.5, s * 0.58, 0.42) };
+}
+/* the bodywork as labelled parts (chassis, aero and cooling studios) */
+function bodyLabels(K, op, { nose = true } = {}) {
+  const M = () => mat(0xdfe6f3, { transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, metalness: 0.15, roughness: 0.35 }), B = bodyShell(K, M);
+  if (nose) K.add("nose", "Nose cone and hood", "The bodywork from the front hoop to the tip of the impact attenuator, round the driver's legs and the pedal box. Sized from the frame's front hoop and bulkhead; a rough shape until the team's body CAD is in.", B.nose, () => B.tip.clone(), C.white);
+  else K.context.add(B.nose);
+  K.add("sidepod", "Side pod", `On the car's ${LAYOUT.radiatorSide > 0 ? "left" : "right"}: it ducts air through the radiator. The muffler is on the other side. Rough shape until the body CAD is in.`, B.pod, () => B.podAt.clone(), C.sky);
+  return B;
 }
 /* a chain around two sprockets in the x-z plane at y; returns update(offset) */
 function chain(K, P1, r1, P2, r2, y, m) {
@@ -477,15 +517,20 @@ function engineParts(K, { detail = true, label = true } = {}) {
   add("runners", "Intake runners", "From the bottom of the plenum down into each intake port." + PH, runnerG, () => runners[n - 1].geometry.parameters.path.getPointAt(0.5), C.sky);
   add("injectors", "Fuel injectors", "Spray fuel into each runner from the rail." + PH, injG, () => E.railAt(ys[0] + 0.03), C.teal);
 
-  // exhaust: four primaries into one collector, then the muffler
-  const exG = new THREE.Group(), prim = [], col = v3(O.x - 0.18, -0.08, 0.06), mufA = v3(O.x - 0.42, -0.2, 0.2), mufB = v3(O.x - 0.66, -0.22, 0.28);
-  ys.forEach((y, i) => { const port = W(0.034, y, deck + 0.03), p1 = port.clone().add(v3(0.07, 0, -0.01)), p2 = v3(O.x + 0.13, y * 0.8, 0.1), p3 = v3(O.x - 0.02, y * 0.5 - 0.04, 0.05);
-    const m = pipe([port, p1, p2, p3, col], 0.016, mat(0xb0b7c3, { metalness: 0.7, roughness: 0.3, emissive: C.orange, emissiveIntensity: 0 }), 48); exG.add(m); prim.push(m); });
-  const collG = new THREE.Group(); collG.add(pipe([col, col.clone().add(v3(-0.1, -0.04, 0.03)), mufA], 0.022, mat(0xb0b7c3, { metalness: 0.7, roughness: 0.3 }), 24));
-  const muf = rod(mufA, mufB, 0.055, mat(0x9ca3af, { metalness: 0.6, roughness: 0.35 }));
+  // exhaust, 4-2-1: a primary from each port, cylinders 1+4 and 2+3 paired (they fire 360° apart), the pairs into one
+  // collector, then the muffler down the car's right side: the side away from the radiator's side pod
+  const ms = -LAYOUT.radiatorSide, exG = new THREE.Group(), prim = [], exM = () => mat(0xb0b7c3, { metalness: 0.7, roughness: 0.3, emissive: C.orange, emissiveIntensity: 0 });
+  const J = [v3(O.x - 0.15, ms * 0.13, 0.07), v3(O.x - 0.15, ms * 0.2, 0.085)], col = v3(O.x - 0.25, ms * 0.25, 0.12);
+  const mufA = v3(O.x - 0.31, ms * 0.3, 0.17), mufB = v3(O.x - 0.66, ms * 0.33, 0.33);
+  ys.forEach((y, i) => { const port = W(0.034, y, deck + 0.03), p1 = port.clone().add(v3(0.07, 0, -0.01)), p2 = v3(O.x + 0.13, y * 0.8, 0.1), p3 = v3(O.x + 0.01, ms * 0.05 + y * 0.35, 0.05);
+    const m = pipe([port, p1, p2, p3, J[i === 0 || i === n - 1 ? 0 : 1]], 0.016, exM(), 48); exG.add(m); prim.push(m); });
+  const collG = new THREE.Group();
+  J.forEach((j) => collG.add(pipe([j, j.clone().lerp(col, 0.5).add(v3(0, 0, -0.01)), col], 0.02, mat(0xb0b7c3, { metalness: 0.7, roughness: 0.3 }), 20)));
+  collG.add(pipe([col, col.clone().lerp(mufA, 0.5).add(v3(0, ms * 0.01, -0.01)), mufA], 0.024, mat(0xb0b7c3, { metalness: 0.7, roughness: 0.3 }), 16));
+  const muf = new THREE.Group(); muf.add(rod(mufA, mufB, 0.055, mat(0x9ca3af, { metalness: 0.6, roughness: 0.35 })), rod(mufB, mufB.clone().add(mufB.clone().sub(mufA).setLength(0.07)), 0.02, mat(0x4b5563, { metalness: 0.6 })));
   add("exhaust", "Exhaust primaries", "One pipe from each exhaust port; the pipe glows while its cylinder exhausts.", exG, () => prim[0].geometry.parameters.path.getPointAt(0.35), C.orange);
-  add("collector", "Collector", "The four primaries join here.", collG, () => col.clone(), C.steel);
-  add("muffler", "Muffler", "Keeps the car under the sound limit.", muf, () => mufB.clone(), C.steel);
+  add("collector", "Pairs and collector (4-2-1)", "Cylinders 1 and 4, and 2 and 3, share a pipe (they exhaust 360° apart); the two pairs join in the collector.", collG, () => col.clone(), C.steel);
+  add("muffler", "Muffler", `Keeps the car under the sound limit. It runs down the car's ${ms > 0 ? "left" : "right"} side, opposite the radiator's side pod.`, muf, () => mufB.clone(), C.steel);
 
   // timing: firing order 1-2-4-3, 180° apart; phase 0 = top dead centre at ignition
   const fire = [0, 180, 540, 360].slice(0, n);
@@ -533,61 +578,131 @@ MODELS.enginestudio = (K) => {
   };
 };
 
+/* The Yamaha YZF-R6 gearbox: six-speed close-ratio constant-mesh box with the shafts stacked in a triangle behind the
+   crank (input/main shaft above, output/drive shaft behind and below it), sliding dog gears moved by three forks on a
+   shift drum, a 1-down 5-up pattern (1-N-2-3-4-5-6), a wet multi-plate slipper clutch on the primary drive, and the
+   chain final drive. No reverse. Teeth are the R6's when the ratios are its own. */
 MODELS.gearstudio = (K) => {
   const car = carAround(K), E = engineParts(K, { detail: false, label: false }), lap = lapOf(K);
   const ratios = K.cur("pt:gearbox.gear_ratios", [2.583, 2, 1.667, 1.444, 1.286, 1.15]), prim = K.cur("pt:gearbox.primary_ratio", 2.073);
-  const Nf = K.cur("pt:final_drive.front_sprocket", 11), Nr = K.cur("pt:final_drive.rear_sprocket", 32), final = Nr / Nf;
-  const O = E.O, Pin = v3(O.x - 0.11, 0, O.z + 0.045), Pout = v3(O.x - 0.2, 0, O.z - 0.005), Cd = Math.hypot(Pin.x - Pout.x, Pin.z - Pout.z);
-  const steel = mat(0xc4ccd6, { metalness: 0.6, roughness: 0.35 }), w = 0.011, n = ratios.length, y0 = -0.09, dy = 0.18 / Math.max(1, n - 1);
-  const inShaft = new THREE.Group(); inShaft.position.copy(Pin);
-  inShaft.add(mesh(cylY(0.009, 0.3, 12), steel));
-  const outGears = [], inGears = [];
-  ratios.forEach((ra, i) => {
-    const ri = Cd / (1 + ra), rO = Cd - ri, y = y0 + i * dy;
-    const gi = mesh(gearGeo(ri, Math.round(ri / 0.0028), w), mat(C.steel, { metalness: 0.6, emissive: C.orange, emissiveIntensity: 0 })); gi.position.y = y; inShaft.add(gi); inGears.push(gi);
-    const go = mesh(gearGeo(rO, Math.round(rO / 0.0028), w), mat(C.steel, { metalness: 0.6, emissive: C.orange, emissiveIntensity: 0 })); go.position.copy(Pout).setY(y); outGears.push(go);
-  });
-  const outG = new THREE.Group(); outGears.forEach((g) => outG.add(g));
-  const outShaft = mesh(cylY(0.009, 0.34, 12), steel); outShaft.position.copy(Pout).setY(-0.02); outG.add(outShaft);
-  const dog = mesh(cylY(0.02, 0.012, 16), mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.5 })); dog.position.copy(Pout); outG.add(dog);
-  K.add("inshaft", "Input shaft gears", "Driven by the clutch; every gear on it turns with it.", inShaft, () => Pin.clone().add(v3(0, y0, 0.05)), C.steel);
-  K.add("outshaft", "Output shaft gears", "Each turns at its own speed until the dog ring locks the chosen gear to the shaft (orange).", outG, () => Pout.clone().add(v3(0, y0 + dy * (n - 1), -0.07)), C.steel);
-  K.add("dog", "Dog ring (selected gear)", "Slides along the output shaft to lock one gear to it; it moves when the lap shifts.", dog, () => dog.position.clone(), C.orange);
-  // primary drive and clutch, on the right side
+  const Nf = K.cur("pt:final_drive.front_sprocket", 11), Nr = K.cur("pt:final_drive.rear_sprocket", 32), final = Nr / Nf, n = ratios.length;
+  const R6 = [[31, 12], [32, 16], [30, 18], [26, 18], [27, 21], [23, 20]];                 // [output, input] teeth
+  const teeth = ratios.map((ra, i) => (R6[i] && Math.abs(R6[i][0] / R6[i][1] - ra) < 0.01 ? R6[i] : [Math.round((40 * ra) / (1 + ra)), Math.round(40 / (1 + ra))]));
+  const O = E.O, Pin = v3(O.x - 0.085, 0, O.z + 0.075), Pout = v3(O.x - 0.19, 0, O.z + 0.015), Cd = Math.hypot(Pin.x - Pout.x, Pin.z - Pout.z);
+  const steel = mat(0xc4ccd6, { metalness: 0.6, roughness: 0.35 }), w = 0.011, D_ = 0.006;
+  // gears along the shafts in pairs, a sliding dog between the two of each pair: 1|5 and 6|2 on the output shaft, 3|4 on the input
+  const order = n === 6 ? [1, 5, 3, 4, 6, 2] : ratios.map((_, i) => i + 1), slot = [], sliders = [];
+  let y = -0.1;
+  for (let k = 0; k < order.length; k += 2) {
+    const a = order[k], b = order[k + 1], shaft = (k / 2) % 2 ? "in" : "out";
+    slot[a] = { y, shaft }; const sy = y + w / 2 + 0.01;
+    if (b) { slot[b] = { y: sy + 0.01 + w / 2, shaft }; sliders.push({ a, b, shaft, y: sy, cur: 0 }); y = slot[b].y + w + 0.012; }
+    else { sliders.push({ a, b: null, shaft, y: sy, cur: 0 }); y = sy + 0.03; }
+  }
+  const gm = () => mat(C.steel, { metalness: 0.6, emissive: C.orange, emissiveIntensity: 0 });
+  const inG = new THREE.Group(), outG = new THREE.Group(), inFree = new THREE.Group(), outFree = new THREE.Group();
+  inG.position.copy(Pin); inFree.position.copy(Pin); outG.position.copy(Pout); outFree.position.copy(Pout);
+  inG.add(mesh(cylY(0.009, 0.3, 12), steel)); outG.add(mesh(cylY(0.0095, 0.34, 12), steel).translateY(-0.03));
+  const gi = [], go = [], gr = [];
+  ratios.forEach((ra, i) => { const [No, Ni] = teeth[i], ri = (Cd * Ni) / (Ni + No), ro = Cd - ri, s = slot[i + 1];
+    const a = mesh(gearGeo(ri, Ni, w), gm()), b = mesh(gearGeo(ro, No, w), gm()); a.position.y = b.position.y = s.y; gi.push(a); go.push(b); gr.push([ri, ro]);
+    // the gear on the dog's shaft turns free on it until the dog locks it; its mate is splined to the other shaft
+    if (s.shaft === "out") { inG.add(a); outFree.add(b); } else { inFree.add(a); outG.add(b); } });
+  const inAll = new THREE.Group(), outAll = new THREE.Group(); inAll.add(inG, inFree); outAll.add(outG, outFree);
+  // the dogs: a ring with dog teeth on both faces, on its shaft, slid by its fork
+  const dogIn = new THREE.Group(), dogOut = new THREE.Group(); dogIn.position.copy(Pin); dogOut.position.copy(Pout);
+  sliders.forEach((sl) => { const sh = sl.shaft === "in" ? dogIn : dogOut, rs = Math.min(...[sl.a, sl.b].filter(Boolean).map((g) => gr[g - 1][sl.shaft === "in" ? 0 : 1])) * 0.62 + 0.006;
+    const g = new THREE.Group(); g.add(mesh(cylY(rs, 0.01, 24), mat(C.orange, { metalness: 0.5, emissive: C.orange, emissiveIntensity: 0.35 })));
+    for (let k = 0; k < 6; k++) for (const f of [1, -1]) { const t = box(0.006, 0.006, 0.006, mat(C.orange, { metalness: 0.5 })), an = (k / 6) * Math.PI * 2; t.position.set(Math.cos(an) * rs * 0.75, f * 0.007, Math.sin(an) * rs * 0.75); g.add(t); }
+    g.position.y = sl.y; sh.add(g); sl.g = g; sl.r = rs; });
+  const dogs = new THREE.Group(); dogs.add(dogIn, dogOut);
+  // shift drum under the shafts, a fork from each of its grooves to a dog
+  const Pd = v3(O.x - 0.15, 0, O.z - 0.045), y0 = Math.min(...sliders.map((s) => s.y)) - 0.02, y1 = Math.max(...sliders.map((s) => s.y)) + 0.02;
+  const drum = new THREE.Group(); drum.position.set(Pd.x, (y0 + y1) / 2, Pd.z); drum.add(mesh(cylY(0.019, y1 - y0, 24), mat(0x9ca3af, { metalness: 0.6 })));
+  sliders.forEach((sl) => { const gv = mesh(new THREE.TorusGeometry(0.019, 0.003, 6, 24).rotateX(Math.PI / 2), mat(0x374151)); gv.position.y = sl.y - (y0 + y1) / 2; drum.add(gv); });
+  const stripe = box(0.004, y1 - y0, 0.004, mat(C.white)); stripe.position.set(0, 0, 0.02); drum.add(stripe);
+  const forks = new THREE.Group(), forkMat = mat(C.yellow, { metalness: 0.5 });
+  sliders.forEach((sl) => { sl.fork = rod(v3(), v3(0, 0, 1), 0.004, forkMat); forks.add(sl.fork); });
+  const drumG = new THREE.Group(); drumG.add(drum, forks);
+  // shift lever on the left of the case and its pattern: 1 down, neutral and 2-6 up
+  const Pl = v3(O.x - 0.04, 0.2, O.z - 0.07), lever = new THREE.Group(); lever.position.copy(Pl);
+  lever.add(rod(v3(), v3(0.13, 0, 0.01), 0.005, mat(0xd1d5db, { metalness: 0.6 }))); const peg = mesh(cylY(0.007, 0.04, 12), mat(0x111827)); peg.position.set(0.13, 0.02, 0.01); lever.add(peg);
+  const pc = document.createElement("canvas"); pc.width = 96; pc.height = 300; const pctx = pc.getContext("2d"), ptex = new THREE.CanvasTexture(pc);
+  const PAT = [...Array(n)].map((_, i) => String(n - i)).slice(0, n - 1).concat(["N", "1"]);   // top to bottom: 6 5 4 3 2 N 1
+  const drawPat = (g) => { pctx.clearRect(0, 0, 96, 300); pctx.fillStyle = "rgba(0,14,47,.85)"; pctx.beginPath(); pctx.roundRect(4, 4, 88, 292, 14); pctx.fill();
+    pctx.strokeStyle = "#93a4c6"; pctx.lineWidth = 2; pctx.beginPath(); pctx.moveTo(30, 30); pctx.lineTo(30, 270); pctx.stroke();
+    PAT.forEach((t, k) => { const yy = 30 + (k * 240) / (PAT.length - 1), on = t === String(g); pctx.fillStyle = on ? "#ee6921" : t === "N" ? "#2dd4bf" : "#c9d6ee";
+      pctx.beginPath(); pctx.arc(30, yy, on ? 9 : 5, 0, 7); pctx.fill(); pctx.font = `${on ? 700 : 500} ${on ? 30 : 24}px system-ui, sans-serif`; pctx.fillText(t, 50, yy + 9); });
+    pctx.fillStyle = "#93a4c6"; pctx.font = "600 12px monospace"; pctx.fillText("UP", 60, 290); ptex.needsUpdate = true; };
+  drawPat(1);
+  const pat = new THREE.Sprite(new THREE.SpriteMaterial({ map: ptex, depthTest: false, transparent: true })); pat.scale.set(0.045, 0.14, 1); pat.position.copy(Pl).add(v3(0.16, 0.04, 0.09)); lever.parent || K.context;
+  const leverG = new THREE.Group(); leverG.add(lever, pat);
+  // primary drive and the wet multi-plate slipper clutch
   const yp = 0.135, dP = Math.hypot(Pin.x - O.x, Pin.z - O.z), rc = dP / (1 + prim), rb = dP - rc;
   const crankG = mesh(gearGeo(rc, Math.round(rc / 0.0028), 0.014), steel.clone()); crankG.position.copy(O).setY(yp);
   const basket = new THREE.Group(); basket.position.copy(Pin).setY(yp);
   basket.add(mesh(gearGeo(rb, Math.round(rb / 0.0028), 0.014), steel.clone()));
-  const plates = new THREE.Group(); for (let i = 0; i < 7; i++) { const p = mesh(cylY(rb * 0.8, 0.0025, 28), mat(i % 2 ? 0x9aa3ae : 0x7c4a2d)); p.position.y = 0.012 + i * 0.005; plates.add(p); } basket.add(plates);
-  basket.add(mesh(cylY(rb * 0.86, 0.05, 32, true), glass(0xc9d6ee, 0.25)).translateY(0.022));
-  K.add("primary", "Primary drive", `Crank gear to clutch basket, ${fmt(prim, 3)}:1.`, crankG, () => crankG.position.clone().add(v3(0.0, 0.01, rc)), C.steel);
-  K.add("clutch", "Clutch", "Friction and steel plates; it slips only at the launch.", basket, () => Pin.clone().setY(yp + 0.05).add(v3(0, 0, rb)), C.yellow);
+  basket.add(mesh(cylY(rb * 0.86, 0.055, 32, true), glass(0xc9d6ee, 0.25)).translateY(0.024));
+  const pack = new THREE.Group(), fric = []; for (let i = 0; i < 8; i++) { const fp = i % 2 === 0, p = mesh(cylY(rb * (fp ? 0.8 : 0.74), 0.0025, 28), mat(fp ? 0x7c4a2d : 0x9aa3ae, { emissive: C.orange, emissiveIntensity: 0 })); p.position.y = 0.012 + i * 0.0048; p.userData.y0 = p.position.y; pack.add(p); if (fp) fric.push(p); }
+  const hub = new THREE.Group(); hub.position.copy(Pin).setY(yp); hub.add(mesh(cylY(rb * 0.42, 0.05, 20), mat(0x6b7280, { metalness: 0.5 })).translateY(0.025));
+  const cams = new THREE.Group(); for (let k = 0; k < 3; k++) { const c = box(0.016, 0.012, 0.01, mat(C.yellow, { metalness: 0.5, emissive: C.yellow, emissiveIntensity: 0.2 })), an = (k / 3) * Math.PI * 2; c.position.set(Math.cos(an) * rb * 0.5, 0.058, Math.sin(an) * rb * 0.5); c.rotation.y = -an; c.rotation.x = 0.4; cams.add(c); } hub.add(cams);
+  const press = new THREE.Group(); press.add(mesh(cylY(rb * 0.82, 0.005, 32), mat(0xd1d5db, { metalness: 0.6 })));
+  for (let k = 0; k < 6; k++) { const an = (k / 6) * Math.PI * 2, sp = mesh(cylY(0.005, 0.016, 8), mat(C.yellow)); sp.position.set(Math.cos(an) * rb * 0.3, 0.01, Math.sin(an) * rb * 0.3); press.add(sp); }
+  press.position.copy(Pin).setY(yp + 0.052);
+  basket.add(pack); const clutch = new THREE.Group(); clutch.add(basket, hub, press);
+  const oil = box(0.34, 0.32, 0.045, glass(0xd97706, 0.18)); oil.position.set(O.x - 0.1, 0.02, O.z - 0.1);
+  K.add("primary", "Primary drive", `Crank gear to clutch basket, ${fmt(prim, 3)}:1${R6 && Math.abs(prim - 2.073) < 0.005 ? " (85/41)" : ""}.`, crankG, () => crankG.position.clone().add(v3(0, 0.01, rc)), C.steel);
+  K.add("clutch", "Slipper clutch (wet, multi-plate)", "Friction (brown) and steel plates clamped by the springs and pressure plate, running in the engine oil. On a hard downshift the rear wheel drives the engine: the yellow ramp cams push the pressure plate back and the plates slip, so the rear wheel doesn't hop (back-torque limiting).", clutch, () => Pin.clone().setY(yp + 0.06).add(v3(0, 0, rb)), C.yellow);
+  K.add("oil", "Oil bath", "Wet clutch and gearbox: both run in the engine's oil, which cools and lubricates the plates and gears.", oil, () => oil.position.clone().add(v3(-0.12, 0.1, 0.02)), C.orange);
+  K.add("inshaft", "Input (main) shaft", "Driven by the clutch hub. The upper shaft of the stacked, triangular layout: crank, then main shaft above and behind it, drive shaft behind that.", inAll, () => Pin.clone().add(v3(0, y0, 0.05)), C.steel);
+  K.add("outshaft", "Output (drive) shaft", "Every pair of gears is always in mesh; a gear free on its shaft turns at its own speed until a dog locks it. The pair carrying the drive glows.", outAll, () => Pout.clone().add(v3(0, y1, -0.07)), C.steel);
+  K.add("dogs", "Sliding dogs", `Three of them: ${sliders.map((s) => `${s.a}|${s.b ?? "–"} on the ${s.shaft === "in" ? "input" : "output"} shaft`).join(", ")}. A dog slides into the gear beside it to lock it to the shaft.`, dogs, () => sliders[0].g.getWorldPosition(v3()).add(v3(0, 0, 0.04)), C.orange);
+  K.add("drum", "Shift drum and forks", "Each click of the lever turns the drum one step; its grooves move the three forks, and the forks slide the dogs.", drumG, () => Pd.clone().setY(y0), C.yellow);
+  K.add("lever", "Shift lever · 1 down, 5 up", `Press down for first; neutral and second to sixth are up (1-N-2-3-4-5-6). It is sequential: one gear per click, no skipping. On this car the shaft is turned by the ${String(K.cur("pt:gearbox.shifter", "foot lever"))} shifter.`, leverG, () => Pl.clone().add(v3(0.13, 0.02, 0.02)), C.white);
   // sprockets, chain, the differential and halfshafts
-  const ys = -0.14, rf = sprocketR(Nf), rr = sprocketR(Nr), Rax = car.cs.rear.R, Pd = v3(car.cs.rear.x, ys, Rax);
+  const ys = -0.14, rf = sprocketR(Nf), rr = sprocketR(Nr), Rax = car.cs.rear.R, Pdf = v3(car.cs.rear.x, ys, Rax);
   const sf = mesh(gearGeo(rf, Nf, 0.008, true), mat(0x9ca3af, { metalness: 0.7 })); sf.position.copy(Pout).setY(ys);
-  const sr = mesh(gearGeo(rr, Nr, 0.008, true), mat(0x9ca3af, { metalness: 0.7 })); sr.position.copy(Pd);
-  const ch = chain(K, Pout, rf, Pd, rr, ys, mat(0x52525b, { metalness: 0.7 }));
+  const sr = mesh(gearGeo(rr, Nr, 0.008, true), mat(0x9ca3af, { metalness: 0.7 })); sr.position.copy(Pdf);
+  const ch = chain(K, Pout, rf, Pdf, rr, ys, mat(0x52525b, { metalness: 0.7 }));
   K.add("sprocket_f", `Front sprocket (${Nf}T)`, "On the gearbox output shaft.", sf, () => sf.position.clone().add(v3(0, 0, rf)), C.steel);
-  K.add("chain", "Chain", `Final drive ${Nr}/${Nf} = ${fmt(final, 2)}:1.`, ch, () => Pout.clone().lerp(Pd, 0.5).setY(ys).add(v3(0, 0, (rf + rr) / 2)), C.grey);
-  K.add("sprocket_r", `Rear sprocket (${Nr}T)`, "Bolted to the differential.", sr, () => Pd.clone().add(v3(0, 0, rr)), C.steel);
-  const half = new THREE.Group(); for (const s of [1, -1]) half.add(rod(v3(Pd.x, s * 0.08, Rax), v3(Pd.x, s * (car.cs.rear.w.half_track - 0.07), Rax), 0.011, mat(0x9aa3ae, { metalness: 0.6 })));
-  half.add(mesh(cylY(0.06, 0.12, 24), glass(0xc9d6ee, 0.3)).translateX(Pd.x).translateZ(Rax));
-  K.add("halfshafts", "Differential and halfshafts", "Take the drive to the rear wheels.", half, () => v3(Pd.x, 0.3, Rax + 0.02), C.steel);
-  let ac = 0, ai = 0, ao = 0, gangle = ratios.map(() => 0), aw = 0, off = 0, curGear = 1;
+  K.add("chain", "Chain final drive", `${Nr}/${Nf} = ${fmt(final, 2)}:1. No reverse gear and no overdrive.`, ch, () => Pout.clone().lerp(Pdf, 0.5).setY(ys).add(v3(0, 0, (rf + rr) / 2)), C.grey);
+  K.add("sprocket_r", `Rear sprocket (${Nr}T)`, "Bolted to the differential.", sr, () => Pdf.clone().add(v3(0, 0, rr)), C.steel);
+  const half = new THREE.Group(); for (const s of [1, -1]) half.add(rod(v3(Pdf.x, s * 0.08, Rax), v3(Pdf.x, s * (car.cs.rear.w.half_track - 0.07), Rax), 0.011, mat(0x9aa3ae, { metalness: 0.6 })));
+  half.add(mesh(cylY(0.06, 0.12, 24), glass(0xc9d6ee, 0.3)).translateX(Pdf.x).translateZ(Rax));
+  K.add("halfshafts", "Differential and halfshafts", "Take the drive to the rear wheels.", half, () => v3(Pdf.x, 0.3, Rax + 0.02), C.steel);
+  const free = ratios.map(() => 0), fkM = forks.children;
+  let ac = 0, ai = 0, ao = 0, aw = 0, off = 0, slipT = 0, drumA = 0, kick = 0, shown = 1, slipA = 0;
   return {
     timeline: lap, view: [0.4, -1.2, 0.55], zoom: 0.9,
-    focus: [inShaft, outG, basket, sf],
-    update(tau, dt) {
-      const rpm = lap ? lap.at(tau, "rpm") : 9000, g = Math.round(lap ? lap.at(tau, "gear") : 1), shifting = lap ? lap.at(tau, "shifting") > 0.5 : false, v = lap ? lap.at(tau, "v") : 10;
-      const wc = rpm * 2 * Math.PI / 60 * SLOW, wi = wc / prim, ra = ratios[clamp(g, 1, n) - 1], wo = wi / ra;
-      ac += wc * dt; ai += wi * dt; ao -= wo * dt;
-      crankG.rotation.y = ac; basket.rotation.y = -ai; inShaft.rotation.y = -ai;
-      outGears.forEach((gg, i) => { gangle[i] += (wi / ratios[i]) * dt; gg.rotation.y = gangle[i] * 1; gg.material.emissiveIntensity = i === g - 1 && !shifting ? 0.55 : 0; inGears[i].material.emissiveIntensity = i === g - 1 && !shifting ? 0.55 : 0; });
-      outShaft.rotation.y = -ao; curGear = g;
-      dog.position.y = shifting ? y0 + (g - 1.5) * dy : y0 + (g - 1) * dy + w;
+    focus: [inAll, outAll, clutch, drum],
+    update(tau, dt, rdt) {
+      const at = (t, k, d) => (lap ? lap.at(Math.max(0, t), k) : d);
+      const rpm = at(tau, "rpm", 9000), g = clamp(Math.round(at(tau, "gear", 1)), 1, n), shifting = at(tau, "shifting", 0) > 0.5, v = at(tau, "v", 10), ax = at(tau, "ax", 0);
+      if (Math.round(at(tau - 0.3, "gear", g)) > g && ax < -3) slipT = 0.6;                 // a downshift under braking: the slipper lets go
+      slipT = Math.max(0, slipT - dt); const slip = slipT > 0 ? Math.sin((slipT / 0.6) * Math.PI) : 0;
+      const wc = (rpm * 2 * Math.PI) / 60 * SLOW, wi = wc / prim, ra = ratios[g - 1], wo = wi / ra;
+      ac += wc * dt; ai += wi * dt; ao += wo * dt; slipA += slip * wi * 0.8 * dt;
+      crankG.rotation.y = ac; basket.rotation.y = -ai; hub.rotation.y = -ai + slipA; press.rotation.y = -ai + slipA;
+      inG.rotation.y = -ai; outG.rotation.y = ao; dogIn.rotation.y = -ai; dogOut.rotation.y = ao;
+      ratios.forEach((r_, i) => { const s = slot[i + 1]; if (s.shaft === "out") { free[i] += (wi / r_) * dt; go[i].rotation.y = free[i]; } else { free[i] -= wo * r_ * dt; gi[i].rotation.y = free[i]; }
+        const on = i === g - 1 && !shifting; gi[i].material.emissiveIntensity = go[i].material.emissiveIntensity = on ? 0.55 : 0; });
+      // the dogs and forks follow the drum
+      const k8 = Math.min(1, rdt * 10);
+      sliders.forEach((sl, j) => { const tgt = shifting ? 0 : sl.a === g ? -D_ : sl.b === g ? D_ : 0; sl.cur += (tgt - sl.cur) * k8; sl.g.position.y = sl.y + sl.cur;
+        sl.g.children[0].material.emissiveIntensity = Math.abs(sl.cur) > D_ * 0.7 ? 0.8 : 0.15;
+        const P = (sl.shaft === "in" ? Pin : Pout).clone().setY(sl.y + sl.cur), dir = v3(Pd.x - P.x, 0, Pd.z - P.z).normalize();
+        place(fkM[j], P.clone().addScaledVector(dir, sl.r + 0.004), v3(Pd.x, sl.y + sl.cur, Pd.z).addScaledVector(dir, -0.019)); });
+      const idx = g === 1 ? 0 : g, step = (2 * Math.PI) / (n + 2); drumA += (idx * step - drumA) * k8; drum.rotation.y = drumA;
+      if (g !== shown) { kick = g > shown ? 1 : -1; shown = g; drawPat(g); }
+      kick *= Math.max(0, 1 - rdt * 4); lever.rotation.y = -kick * 0.35;
+      fric.forEach((p) => { p.material.emissiveIntensity = slip * 1.2; }); pack.children.forEach((p, i) => { p.position.y = p.userData.y0 + slip * i * 0.0008; }); press.position.y = yp + 0.052 + slip * 0.006;
+      cams.children.forEach((c) => { c.material.emissiveIntensity = 0.2 + slip * 1.2; });
       sf.rotation.y = ao; sr.rotation.y = ao / final; off += wo * rf * dt; ch.userData.upd(-off);
       aw += (wo / final) * dt; car.spin(-aw);
-      return hudLine(shifting ? "Shifting…" : `Gear ${g} of ${n}`, `ratio ${fmt(ra, 3)}`, `overall ${fmt(prim * ra * final, 2)}:1`, `${fmt(rpm)} rpm`, `${fmt(v * 3.6)} km/h`, "shown at 1/160 speed");
+      const patTxt = PAT.slice().reverse().map((t) => (t === String(g) ? `<b>${t}</b>` : t)).join(" ");
+      const [No, Ni] = teeth[g - 1];
+      return hudLine(shifting ? "Shifting…" : `Gear ${g} of ${n}`, `pattern ${patTxt}`, `ratio ${fmt(ra, 3)} (${No}/${Ni})`, `overall ${fmt(prim * ra * final, 2)}:1`, `${fmt(rpm)} rpm`, `${fmt(v * 3.6)} km/h`,
+        slip > 0.05 ? "slipper clutch slipping" : "", "shown at 1/160 speed");
     },
   };
 };
@@ -662,7 +777,7 @@ MODELS.edrivestudio = (K) => {
   const ph = new THREE.Group(), phCurves = [];
   for (let i = 0; i < 3; i++) { const c = curveOf([v3(X + 0.26, 0.06 + i * 0.03, 0.39), v3(X + 0.3, 0.07 + i * 0.03, 0.25), Pm.clone().add(v3(0.02, 0.04 + i * 0.012, 0.1))]); phCurves.push(c); ph.add(mesh(new THREE.TubeGeometry(c, 24, 0.006, 8), mat(C.orange))); }
   const pulses = [...hvCurves, ...phCurves].map((c) => { const f = flow(c, 10, 0.006, mat(C.yellow, { emissive: C.yellow, emissiveIntensity: 1 })); K.context.add(f); return f; });
-  const cool = pipe([Pm.clone().add(v3(0.08, 0.05, 0.06)), v3(X + 0.45, 0.25, 0.3), v3(-0.82, 0.42, 0.28)], 0.007, mat(C.teal, { emissive: C.teal, emissiveIntensity: 0.2 }), 32);
+  const sd = LAYOUT.radiatorSide, cool = pipe([Pm.clone().add(v3(0.08, sd * 0.05, 0.06)), v3(X + 0.45, sd * 0.25, 0.3), v3(-0.82, sd * 0.42, 0.28)], 0.007, mat(C.teal, { emissive: C.teal, emissiveIntensity: 0.2 }), 32);
   const pk = K.cur("ev:motor.peak_torque", 230), pp = K.cur("ev:motor.peak_power", 100000);
   K.add("motor", "Motor", `Axial-flux, ${fmt(pk)} N·m peak, ${fmt(pp / 1000)} kW peak. The rotor's magnets turn; the stator coils glow with the phase current.`, motor, () => Pm.clone().add(v3(0, 0.05, 0.12)), C.orange);
   K.add("inverter", "Inverter", `Turns the pack's DC into the motor's three phases, up to ${fmt(K.cur("ev:inverter.max_phase_current", 400))} A.`, inv, () => inv.position.clone().add(v3(0, 0, 0.05)), C.grey);
@@ -671,7 +786,7 @@ MODELS.edrivestudio = (K) => {
   K.add("sprocket_f", `Motor sprocket (${Nf}T)`, `Reduction ${Nr}/${Nf} = ${fmt(Nr / Nf, 2)}:1.`, sf, () => sf.position.clone().add(v3(0, 0, rf)), C.steel);
   K.add("chain", "Chain", "Motor to differential.", ch, () => Pm.clone().lerp(Pd, 0.5).setY(ys).add(v3(0, 0, rr)), C.grey);
   K.add("sprocket_r", `Rear sprocket (${Nr}T)`, "On the differential.", sr, () => Pd.clone().add(v3(0, 0, rr)), C.steel);
-  K.add("cooling", "Motor coolant", "Water-glycol from the side-pod radiator.", cool, () => v3(X + 0.45, 0.25, 0.3), C.teal);
+  K.add("cooling", "Motor coolant", "Water-glycol from the side-pod radiator.", cool, () => v3(X + 0.45, sd * 0.25, 0.3), C.teal);
   let am = 0, off = 0, pf = 0;
   return {
     timeline: lap, view: [0.6, -1, 0.6], zoom: 0.95, focus: [motor, inv, sr],
@@ -687,9 +802,9 @@ MODELS.edrivestudio = (K) => {
 };
 
 MODELS.coolstudio = (K) => {
-  const car = carAround(K), E = engineParts(K, { detail: false, label: false }), en = endurOf(K), O = E.O;
-  const R0 = v3(-0.78, 0.44, 0.3);
-  const rad = new THREE.Group(); rad.position.copy(R0); rad.rotation.z = -12 * D2R;
+  const car = carAround(K, { body: false }), E = engineParts(K, { detail: false, label: false }), en = endurOf(K), O = E.O;
+  const sd = LAYOUT.radiatorSide, R0 = v3(-0.78, sd * 0.44, 0.3);
+  const rad = new THREE.Group(); rad.position.copy(R0); rad.rotation.z = -sd * 12 * D2R;
   const coreGeo = new THREE.BoxGeometry(0.04, 0.24, 0.26, 1, 1, 8), cols = [];
   for (let i = 0; i < coreGeo.attributes.position.count; i++) { const z = coreGeo.attributes.position.getZ(i); const c = HEAT((z + 0.13) / 0.26 * 0.8 + 0.1); cols.push(c.r, c.g, c.b); }
   coreGeo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
@@ -699,12 +814,12 @@ MODELS.coolstudio = (K) => {
   for (let i = 0; i < 7; i++) { const b = box(0.004, 0.1, 0.03, mat(0x334155)); b.position.y = 0.055; const pv = new THREE.Group(); pv.rotation.x = i / 7 * Math.PI * 2; b.rotation.y = 0.5; pv.add(b); fan.add(pv); }
   fan.add(mesh(cylX(0.115, 0.03, 32, true), glass(0x94a3b8, 0.3))); rad.add(fan); rad.updateMatrixWorld(true);
   const rw = (x, y, z) => rad.localToWorld(v3(x, y, z));
-  const hot = curveOf([E.W(0.05, 0.02, E.deck + 0.05), v3(O.x + 0.15, 0.2, 0.42), rw(0.03, -0.05, 0.12)]);
-  const cold = curveOf([rw(0.03, 0.06, -0.12), v3(O.x + 0.18, 0.3, 0.12), E.W(0.07, E.len / 2 - 0.02, 0.03)]);
+  const hot = curveOf([E.W(0.05, 0.02, E.deck + 0.05), v3(O.x + 0.15, sd * 0.2, 0.42), rw(0.03, -0.05, 0.12)]);
+  const cold = curveOf([rw(0.03, 0.06, -0.12), v3(O.x + 0.18, sd * 0.3, 0.12), E.W(0.07, sd * (E.len / 2 - 0.02), 0.03)]);
   const hoses = new THREE.Group(); hoses.add(mesh(new THREE.TubeGeometry(hot, 40, 0.012, 10), glass(0xf97316, 0.35)), mesh(new THREE.TubeGeometry(cold, 40, 0.012, 10), glass(C.teal, 0.35)));
   const fh = flow(hot, 26, 0.007, mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.8 })), fc = flow(cold, 26, 0.007, mat(C.teal, { emissive: C.teal, emissiveIntensity: 0.8 }));
   hoses.add(fh, fc);
-  const pump = mesh(cylY(0.03, 0.03, 20), mat(0x6b7280, { metalness: 0.5 })); pump.position.copy(E.W(0.07, E.len / 2 + 0.005, 0.03));
+  const pump = mesh(cylY(0.03, 0.03, 20), mat(0x6b7280, { metalness: 0.5 })); pump.position.copy(E.W(0.07, sd * (E.len / 2 + 0.005), 0.03));
   const vol = K.cur("pt:fuel.tank_volume", 0.0052), TK = tankShape(vol), tank = TK.g;
   TK.fuel.material.clippingPlanes = [new THREE.Plane(v3(0, 0, -1), 10)];
   const rail = E.railAt(E.ys[0] + 0.03), fline = curveOf([TK.sump, TK.sump.clone().add(v3(-0.08, -0.06, -0.06)), rail.clone().add(v3(0.02, 0.04, 0.1)), rail]);
@@ -713,6 +828,7 @@ MODELS.coolstudio = (K) => {
   K.add("fan", "Fan", "Pulls air through the core when the car is slow; its speed follows the endurance's fan duty.", fan, () => rw(-0.06, 0.1, 0), C.grey);
   K.add("hoses", "Coolant hoses", "Hot coolant from the head to the radiator top, cooled coolant back to the pump. The dots flow with engine speed.", hoses, () => hot.getPointAt(0.5), C.orange);
   K.add("pump", "Water pump", "Driven by the engine.", pump, () => pump.position.clone(), C.grey);
+  bodyLabels(K, 0.14, { nose: false });
   K.add("tank", "Fuel tank", `The team's own tank, ${fmt(vol * 1000, 1)} L: sloped front behind the seat, a sump at the bottom for the pump, filler on top. The level falls with the fuel the engine burns over the endurance. Rough shape until the team's CAD is in.`, tank, () => TK.top.clone(), C.yellow);
   TK.fuel = tank.children[1];                                          // K.add cloned the materials: read the clone, which holds the plane
   K.add("fuelline", "Fuel line", "Pump in the tank's sump to the injector rail.", fl, () => fline.getPointAt(0.5), C.yellow);
@@ -822,7 +938,9 @@ MODELS.tirestudio = (K) => {
 
 MODELS.suspstudio = (K) => {
   const car = carAround(K, { susp: false, solidWheels: true }), lap = lapOf(K), cs = car.cs, links = K.geo.hardpoints.links, AMP = 3;
-  const mr = { front: K.cur("vehicle:front.motion_ratio", 1), rear: K.cur("vehicle:rear.motion_ratio", 1) };
+  // motion ratio as the inputs give it: wheel travel per damper travel unless the convention says otherwise
+  const wpd = (a) => { const v = K.cur(`vehicle:${a}.motion_ratio`, 1.15), c = K.cur(`vehicle:${a}.motion_ratio_convention`, "wheel/damper"); return String(c).startsWith("damper") ? 1 / v : v; };
+  const mr = { front: wpd("front"), rear: wpd("rear") };
   const byKind = {}, rods = [];
   const kindG = (k) => byKind[k] || (byKind[k] = new THREE.Group());
   const joint = new THREE.SphereGeometry(0.009, 12, 8), jm = mat(0x1f2937);
@@ -841,16 +959,20 @@ MODELS.suspstudio = (K) => {
     const jg = new THREE.Group(); for (const n of Object.keys(P0)) { const j = mesh(joint, jm); j.position.copy(P0[n]); j.userData.n = n; jg.add(j); } kindG("joints").add(jg); c.joints = jg;
     c.wheel = car.wheels[c.key]; corners_.push(c);
   }
-  const fl = corners_[0], mid = (c, p, q) => () => (c.P[p] && c.P[q] ? c.P[p].clone().lerp(c.P[q], 0.5) : null);
+  // the body: everything on the chassis side moves with it (heave, roll, pitch) when a bump goes through
+  const bodyG = new THREE.Group(); bodyG.matrixAutoUpdate = false; K.scene.add(bodyG);
+  const W_ = (p) => (p ? bodyG.localToWorld(p.clone()) : null);
+  const fl = corners_[0], mid = (c, p, q) => () => (c.P[p] && c.P[q] ? W_(c.P[p].clone().lerp(c.P[q], 0.5)) : null);
   const tag = { arm: ["Wishbones", "Upper and lower A-arms: they hold the upright and set the camber and roll-centre."], upright: ["Upright", "Carries the hub and the brake; it moves up and down with the wheel."],
     tie: ["Tie rod (toe link)", "Sets the toe; on the front it is the steering."], rod: ["Pull rod", "Pulls the rocker as the wheel rises, moving the spring and damper."],
     rocker: ["Rocker (bell crank)", "Turns the pull rod's motion into spring and damper travel: the motion ratio."], damper: ["Spring and damper", "The damper's red body and silver shaft, the yellow coil spring around it, compressing with the lap's damper travel."],
-    arb: ["Anti-roll bar", "Links the two sides: resists body roll."], joints: ["Hard points", "Every joint where the hard-point table puts it."] };
+    arb: ["Anti-roll bar", "Links the two sides: resists body roll, and on a one-sided bump pulls the other wheel up a little."], joints: ["Hard points", "Every joint where the hard-point table puts it."] };
   const anchors = { arm: mid(fl, "CHAS_UppFor", "UPRI_UppPnt"), upright: mid(fl, "UPRI_LowPnt", "UPRI_UppPnt"), tie: mid(fl, "CHAS_TiePnt", "UPRI_TiePnt"), rod: mid(fl, "NSMA_PPAttPnt", "ROCK_RodPnt"),
-    rocker: () => fl.P.CHAS_RocPiv && fl.P.CHAS_RocPiv.clone(), damper: mid(fl, "ROCK_CoiPnt", "CHAS_AttPnt"), arb: () => fl.P.UBAR_AttPnt && fl.P.UBAR_AttPnt.clone(), joints: () => fl.P.CHAS_LowFor && fl.P.CHAS_LowFor.clone() };
-  for (const [k, g] of Object.entries(byKind)) K.add(k, tag[k] ? tag[k][0] : k, tag[k] ? tag[k][1] : "", g, anchors[k] || (() => null), k === "joints" ? C.dark : LINK[k] || C.steel);
+    rocker: () => W_(fl.P.CHAS_RocPiv), damper: mid(fl, "ROCK_CoiPnt", "CHAS_AttPnt"), arb: () => W_(fl.P.UBAR_AttPnt), joints: () => W_(fl.P.CHAS_LowFor) };
+  for (const [k, g] of Object.entries(byKind)) { K.add(k, tag[k] ? tag[k][0] : k, tag[k] ? tag[k][1] : "", g, anchors[k] || (() => null), k === "joints" ? C.dark : LINK[k] || C.steel); bodyG.add(g); }
   const whs = new THREE.Group(); corners_.forEach((c) => { K.context.remove(c.wheel); whs.add(c.wheel); });
-  K.add("wheels", "Wheels", "Move up and down with the lap's damper travel (shown ×3).", whs, () => fl.wheel.position.clone().add(v3(0, 0, cs.front.R)), C.dark);
+  K.add("wheels", "Wheels", "Move up and down with the lap's damper travel (shown ×3), or with a bump (real size).", whs, () => fl.wheel.position.clone().add(v3(0, 0, cs.front.R)), C.dark);
+  K.context.matrixAutoUpdate = false;
   // kinematics: arms swing about their chassis pivots, the upright follows, the rocker turns to keep the pull rod length
   const rotAbout = (p, a, b, ang) => { const ax = v3().subVectors(b, a).normalize(); return p.clone().sub(a).applyAxisAngle(ax, ang).add(a); };
   const armSet = { low: ["CHAS_LowFor", "CHAS_LowAft", "UPRI_LowPnt"], upp: ["CHAS_UppFor", "CHAS_UppAft", "UPRI_UppPnt"] };
@@ -869,18 +991,135 @@ MODELS.suspstudio = (K) => {
     c.wheel.position.z = cs[c.a].R + dz;
     c.joints.children.forEach((j) => j.position.copy(P[j.userData.n]));
   }
+  function drawRods() {
+    for (const r of rods) { const A = r.c.P[r.p], B = r.c.P[r.q]; if (!A || !B) continue;
+      if (r.m) place(r.m, A, B);
+      else { const L = A.distanceTo(B), u = v3().subVectors(A, B).normalize(); place(r.body, B, B.clone().addScaledVector(u, L * 0.55)); place(r.shaft, B.clone().addScaledVector(u, L * 0.5), A);
+        if (r.spring) { r.spring.position.copy(B.clone().addScaledVector(u, L * 0.12)); r.spring.scale.set(1, L * 0.82, 1); r.spring.quaternion.setFromUnitVectors(v3(0, 1, 0), u); } } }
+  }
+
+  // ------------------------------------------------------------------ the bump: a full-car ride model
+  /* Seven degrees of freedom: body heave, roll and pitch, and each wheel's vertical travel. Springs (wheel rate =
+     spring rate ÷ motion ratio²), dampers (the inputs' bump and rebound fractions of critical, on each corner's
+     sprung mass), anti-roll bars (from the tube, its torsion length and the blade length), and
+     tires (vertical stiffness from the tire table at the hot pressure and static load; a tire that unloads leaves
+     the road). Road: a half-cosine bump (or a dip) under one side or both, met by the front wheel and then the rear. */
+  const mTot = K.cur("vehicle:mass.mass_no_driver", 211) + K.cur("vehicle:mass.driver_mass", 68), ff = K.cur("vehicle:mass.front_weight_fraction", 0.53), hcg = K.cur("vehicle:mass.cg_height", 0.28);
+  const wb = -cs.rear.x, xcg = -wb * (1 - ff), mu = { front: K.cur("vehicle:mass.unsprung_mass_front", 8.25), rear: K.cur("vehicle:mass.unsprung_mass_rear", 8.25) };
+  const ms = mTot - 2 * mu.front - 2 * mu.rear, Ix = ms * 0.27 ** 2, Iy = ms * 0.6 ** 2;
+  const kw = { front: K.cur("vehicle:front.spring_rate", 61294) / mr.front ** 2, rear: K.cur("vehicle:rear.spring_rate", 43782) / mr.rear ** 2 };
+  const zeta = { front: [K.cur("vehicle:front.damping_ratio_bump", 0.9), K.cur("vehicle:front.damping_ratio_rebound", 0.8)], rear: [K.cur("vehicle:rear.damping_ratio_bump", 0.9), K.cur("vehicle:rear.damping_ratio_rebound", 0.8)] };
+  const Fst = { front: (mTot * G0 * ff) / 2, rear: (mTot * G0 * (1 - ff)) / 2 };
+  const ktOf = (a) => { const P = K.cur("vehicle:tires.kt_pressures", null), L = K.cur("vehicle:tires.kt_loads", null), Rt = K.cur("vehicle:tires.kt_rates", null), p = K.cur(`vehicle:tires.pressure_${a}`, 69000);
+    if (!P || !L || !Rt) return 120000; const ip = P.reduce((b, x, i) => (Math.abs(x - p) < Math.abs(P[b] - p) ? i : b), 0), row = Rt[ip], f = Fst[a];
+    if (f <= L[0]) return row[0]; for (let i = 1; i < L.length; i++) if (f <= L[i]) return lerp(row[i - 1], row[i], (f - L[i - 1]) / (L[i] - L[i - 1])); return row[row.length - 1]; };
+  const kt = { front: ktOf("front"), rear: ktOf("rear") };
+  const tr = { front: 2 * cs.front.w.half_track, rear: 2 * cs.rear.w.half_track };
+  /* anti-roll bar as a wheel rate on the left-right travel difference: the tube's torsion stiffness G J / L, over the
+     blade length squared, times the blade tip's travel per wheel travel squared (the damper's, unless given) */
+  const arbK = (a) => { const o = K.cur(`vehicle:${a}.arb_roll_stiffness`, null); if (o) return o / D2R / tr[a] ** 2;
+    const od = K.cur(`vehicle:${a}.arb_od`, 0.0127), wall = K.cur(`vehicle:${a}.arb_wall`, null), id = wall ? od - 2 * wall : K.cur(`vehicle:${a}.arb_id`, 0.0113);
+    const J = (Math.PI / 32) * (od ** 4 - id ** 4), Kt = (K.cur(`vehicle:${a}.arb_G`, 8e10) * J) / K.cur(`vehicle:${a}.arb_torsion_length`, 0.5), b = K.cur(`vehicle:${a}.arb_blade_length`, 0.1);
+    const m = K.cur(`vehicle:${a}.arb_motion_ratio`, null) ?? 1 / mr[a]; return (Kt / b ** 2) * m ** 2; };
+  const karb = { front: arbK("front"), rear: arbK("rear") };
+  const Q = corners_.map((c) => ({ c, a: c.a, x: cs[c.a].x, y: c.s * cs[c.a].w.half_track, dx: cs[c.a].x - xcg, msc: (ms * (c.a === "front" ? ff : 1 - ff)) / 2 }));
+  const BUMP = { side: "left", h: 0.03, L: 0.3, kmh: 30, on: false, t: 0, lead: 0.25, rec: [] };
+  let S7 = null;
+  const reset7 = () => { S7 = { z: 0, vz: 0, ph: 0, vph: 0, th: 0, vth: 0, zu: [0, 0, 0, 0], vu: [0, 0, 0, 0], Ft: [0, 0, 0, 0], rel: [0, 0, 0, 0] }; };
+  const road = (i, t) => { const q = Q[i], side = q.c.s > 0 ? "left" : "right"; if (BUMP.side !== "both" && BUMP.side !== side) return 0;
+    const V = BUMP.kmh / 3.6, xb = cs.front.x + V * (BUMP.lead - t), s = q.x - xb; return s > 0 && s < BUMP.L ? (BUMP.h * (1 - Math.cos((2 * Math.PI * s) / BUMP.L))) / 2 : 0; };
+  function step7(t, h) {
+    const S = S7, F = [0, 0, 0, 0], rel = [], vrel = [];
+    Q.forEach((q, i) => { const zs = S.z + q.y * S.ph + q.dx * S.th, vs = S.vz + q.y * S.vph + q.dx * S.vth; rel[i] = S.zu[i] - zs; vrel[i] = S.vu[i] - vs;
+      const k = kw[q.a], z = zeta[q.a][vrel[i] > 0 ? 0 : 1], c = 2 * z * Math.sqrt(k * q.msc); F[i] = k * rel[i] + c * vrel[i]; });
+    for (const [l, r, a] of [[0, 1, "front"], [2, 3, "rear"]]) { const fa = karb[a] * (rel[l] - rel[r]); F[l] += fa; F[r] -= fa; }
+    let Fz = 0, Mx = 0, My = 0;
+    Q.forEach((q, i) => { let ft = kt[q.a] * (road(i, t) - S.zu[i]); if (Fst[q.a] + ft < 0) ft = -Fst[q.a]; S.Ft[i] = ft;
+      S.vu[i] += ((ft - F[i]) / mu[q.a]) * h; Fz += F[i]; Mx += q.y * F[i]; My += q.dx * F[i]; });
+    S.vz += (Fz / ms) * h; S.vph += (Mx / Ix) * h; S.vth += (My / Iy) * h;
+    S.z += S.vz * h; S.ph += S.vph * h; S.th += S.vth * h; Q.forEach((q, i) => { S.zu[i] += S.vu[i] * h; }); S.rel = rel;
+  }
+  const bumpMat = mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.25, side: THREE.DoubleSide }), bumps = { left: null, right: null }, bumpG = new THREE.Group(); K.scene.add(bumpG);
+  function buildBumps() {
+    bumpG.clear(); const Wd = cs.front.w.tire_width * 1.8, sh = new THREE.Shape(); sh.moveTo(0, 0);
+    for (let i = 0; i <= 24; i++) { const u = (i / 24) * BUMP.L; sh.lineTo(u, (BUMP.h * (1 - Math.cos((2 * Math.PI * u) / BUMP.L))) / 2); } sh.lineTo(BUMP.L, 0);
+    for (const side of ["left", "right"]) { if (BUMP.side !== "both" && BUMP.side !== side) { bumps[side] = null; continue; }
+      const g = mesh(new THREE.ExtrudeGeometry(sh, { depth: Wd, bevelEnabled: false }).translate(0, 0, -Wd / 2).rotateX(Math.PI / 2), BUMP.h >= 0 ? bumpMat : mat(0x111827, { side: THREE.DoubleSide }));
+      g.position.y = (side === "left" ? 1 : -1) * cs.front.w.half_track; bumpG.add(g); bumps[side] = g; }
+  }
+  const Tend = () => BUMP.lead + (wb + BUMP.L) / (BUMP.kmh / 3.6) + 1.2;
+  const fire = () => { reset7(); BUMP.on = true; BUMP.t = 0; BUMP.rec = []; buildBumps(); ui_ && ui_.play(); drawChart(); };
+  const M4 = new THREE.Matrix4(), M5 = new THREE.Matrix4(), pv = v3(xcg, 0, hcg);
+  const setBody = (z, ph, th) => { M4.makeTranslation(pv.x, pv.y, pv.z + z); M5.makeRotationFromEuler(new THREE.Euler(ph, -th, 0, "XYZ")); M4.multiply(M5); M4.multiply(M5.makeTranslation(-pv.x, -pv.y, -pv.z));
+    bodyG.matrix.copy(M4); K.context.matrix.copy(M4); bodyG.updateMatrixWorld(true); K.context.updateMatrixWorld(true); };
+
+  // the panel: which side, how high, how long, how fast; the response drawn as it happens
+  let ui_ = null, cv = null, sumP = null;
+  function drawChart() {
+    if (!cv) return; const g = cv.getContext("2d"), Wc = cv.width, Hc = cv.height, R_ = BUMP.rec, T = Tend(), pad = 26;
+    g.clearRect(0, 0, Wc, Hc); g.fillStyle = "rgba(0,14,47,.6)"; g.fillRect(0, 0, Wc, Hc);
+    const all = R_.flatMap((r) => [r.road, r.wheel, r.body, r.rw]).concat([BUMP.h * 1e3, 0, -5]), lo = Math.min(...all), hi = Math.max(...all) || 1;
+    const X = (t) => pad + ((Wc - pad - 6) * t) / T, Y = (v) => Hc - 16 - ((Hc - 30) * (v - lo)) / (hi - lo || 1);
+    g.strokeStyle = "rgba(201,214,238,.2)"; g.beginPath(); g.moveTo(pad, Y(0)); g.lineTo(Wc - 4, Y(0)); g.stroke();
+    g.fillStyle = "#93a4c6"; g.font = "10px monospace"; g.fillText(`${fmt(hi)} mm`, 2, Y(hi) + 8); g.fillText(`${fmt(lo)}`, 2, Y(lo)); g.fillText(`${fmt(T, 1)} s`, Wc - 34, Hc - 3);
+    for (const [k, col, dash] of [["road", "#93a4c6", [4, 3]], ["rw", "rgba(238,105,33,.5)", [2, 2]], ["wheel", "#ee6921", []], ["body", "#2dd4bf", []]]) {
+      g.strokeStyle = col; g.setLineDash(dash); g.lineWidth = k === "wheel" || k === "body" ? 2 : 1.2; g.beginPath(); R_.forEach((r, i) => (i ? g.lineTo(X(r.t), Y(r[k])) : g.moveTo(X(r.t), Y(r[k])))); g.stroke(); }
+    g.setLineDash([]);
+    if (sumP && R_.length && !BUMP.on) { const w = Math.max(...R_.map((r) => Math.abs(r.trav))), b = Math.max(...R_.map((r) => Math.abs(r.body))), fmin = Math.min(...R_.map((r) => r.load)), fmax = Math.max(...R_.map((r) => r.load));
+      sumP.innerHTML = `Peak wheel travel <b>${fmt(w, 1)} mm</b> · body <b>${fmt(b, 1)} mm</b> · tire load ${fmt(fmin)} to ${fmt(fmax)} N${fmin < 1 ? " · <b>the tire left the road</b>" : ""}`; }
+  }
+  const ui = ({ tools, wrap, btn, play }) => {
+    ui_ = { play };
+    const panel = document.createElement("div"); panel.className = "v3-bump"; panel.hidden = true;
+    const head = document.createElement("div"); head.className = "v3-bump-h"; head.innerHTML = "<b>Bump</b><span>a bump in the road, one side or both</span>";
+    const x = btn("×", "Close", () => { panel.hidden = true; bB.classList.remove("on"); }); x.className = "v3-bump-x"; head.append(x);
+    const seg = document.createElement("div"); seg.className = "v3-seg";
+    const segB = ["left", "right", "both"].map((sd) => { const b = btn(sd === "both" ? "Both" : sd[0].toUpperCase() + sd.slice(1), `Bump under the ${sd === "both" ? "both sides" : sd + " side"}`, () => { BUMP.side = sd; segB.forEach((q) => q.classList.toggle("on", q === b)); fire(); }); if (sd === BUMP.side) b.classList.add("on"); return b; });
+    seg.append(...segB);
+    const slider = (label, key, min, max, stp, k, unit) => { const l = document.createElement("label"), i = document.createElement("input"), o = document.createElement("span");
+      i.type = "range"; i.min = min; i.max = max; i.step = stp; i.value = BUMP[key] * k; const show = () => { o.textContent = `${i.value} ${unit}`; }; show();
+      i.oninput = show; i.onchange = () => { BUMP[key] = +i.value / k; fire(); }; l.append(label, i, o); return l; };
+    const go = btn("Hit the bump", "Drive over the bump again", fire); go.className = "v3-bump-go";
+    cv = document.createElement("canvas"); cv.width = 300; cv.height = 120;
+    const leg = document.createElement("div"); leg.className = "v3-bump-leg"; leg.innerHTML = '<i style="--c:#93a4c6"></i>road <i style="--c:#ee6921"></i>front wheel <i style="--c:rgba(238,105,33,.5)"></i>rear wheel <i style="--c:#2dd4bf"></i>body over the front wheel';
+    sumP = document.createElement("p"); sumP.className = "v3-bump-s";
+    const note = document.createElement("p"); note.className = "v3-bump-n";
+    note.textContent = `Negative height: a dip. Wheel rates ${fmt(kw.front / 1000, 1)} / ${fmt(kw.rear / 1000, 1)} N/mm, tires ${fmt(kt.front / 1000)} N/mm, anti-roll bars ${fmt(karb.front / 1000, 1)} / ${fmt(karb.rear / 1000, 1)} N/mm, sprung ${fmt(ms)} kg. Real size; slow it down with the speed menu.`;
+    const colA = document.createElement("div"), colB = document.createElement("div"); colA.className = "v3-bump-a"; colB.className = "v3-bump-b";
+    colA.append(seg, slider("Height", "h", -40, 60, 1, 1000, "mm"), slider("Length", "L", 100, 1000, 10, 1000, "mm"), slider("Speed", "kmh", 5, 90, 1, 1, "km/h"), go, note);
+    colB.append(cv, leg, sumP); panel.append(head, colA, colB);
+    (wrap.parentElement || wrap).after(panel);                         // under the model, so it never covers it
+    const bB = btn("Bump", "Drive one side or both over a bump and watch the suspension respond", () => { panel.hidden = false; bB.classList.add("on"); fire(); });
+    bB.className = "v3-bumpbtn"; tools.prepend(bB);
+  };
+
   return {
-    timeline: lap, view: [1.2, 0.75, 0.45], zoom: 0.85, focus: [corners_[0].joints, corners_[1].joints],
-    update(tau) {
+    timeline: lap, view: [1.2, 0.75, 0.45], zoom: 0.85, focus: [corners_[0].joints, corners_[1].joints], ui,
+    update(tau, dt) {
+      if (BUMP.on) {
+        const S = S7, iw = BUMP.side === "right" ? 1 : 0, ir = iw + 2, q = Q[iw];
+        const n = Math.max(1, Math.ceil(dt / 0.0004)), h = dt / n;
+        for (let k = 0; k < n; k++) { BUMP.t += h; step7(BUMP.t, h);                 // a sample every 2 ms of road time for the chart
+          if (!BUMP.rec.length || BUMP.t - BUMP.rec[BUMP.rec.length - 1].t >= 0.002)
+            BUMP.rec.push({ t: BUMP.t, road: road(iw, BUMP.t) * 1e3, wheel: S.zu[iw] * 1e3, rw: S.zu[ir] * 1e3, body: (S.z + q.y * S.ph + q.dx * S.th) * 1e3, trav: (S.rel[iw] || 0) * 1e3, load: Fst[q.a] + S.Ft[iw] }); }
+        const V = BUMP.kmh / 3.6, xb = cs.front.x + V * (BUMP.lead - BUMP.t);
+        for (const sd of ["left", "right"]) if (bumps[sd]) bumps[sd].position.x = xb;
+        setBody(S.z, S.ph, S.th);
+        corners_.forEach((c, i) => { pose(c, S.rel[i] || 0); c.wheel.position.z = cs[c.a].R + S.zu[i]; c.wheel.rotation.set(0, 0, 0); });
+        drawRods();
+        if (BUMP.t > Tend()) { BUMP.on = false; bumpG.clear(); setBody(0, 0, 0); }
+        drawChart();
+        car.spin((car._a = (car._a || 0) - (V / cs.rear.R) * dt));
+        const lbl = (i) => `${["FL", "FR", "RL", "RR"][i]} ${fmt((S.rel[i] || 0) * 1e3, 1)}`;
+        return hudLine(`Bump · ${BUMP.side === "both" ? "both sides" : BUMP.side + " side"} · ${fmt(BUMP.h * 1e3)} mm at ${fmt(BUMP.kmh)} km/h`, `wheel travel ${[0, 1, 2, 3].map(lbl).join(" ")} mm`,
+          `body ${fmt(S.z * 1e3, 1)} mm, roll ${fmt(S.ph / D2R, 2)}°, pitch ${fmt(S.th / D2R, 2)}°`, `tire ${["FL", "FR"][iw]} ${fmt(Fst[q.a] + S.Ft[iw])} N`, "real size");
+      }
       const ay = lap ? lap.at(tau, "ay") : 0, out = sideOut(ay), roll = lap ? lap.at(tau, "roll_deg") : 0, pitch = lap ? lap.at(tau, "pitch_deg") : 0, v = lap ? lap.at(tau, "v") : 0;
-      const dmp = {}; for (const c of corners_) { const ax = c.a === "front" ? "f" : "r", isOut = c.s === out; dmp[c.key] = lap ? lap.at(tau, `damper_${ax}${isOut ? "o" : "i"}`) : 0; pose(c, (dmp[c.key] / mr[c.a]) * AMP); }
-      for (const r of rods) { const A = r.c.P[r.p], B = r.c.P[r.q]; if (!A || !B) continue;
-        if (r.m) place(r.m, A, B);
-        else { const L = A.distanceTo(B), u = v3().subVectors(A, B).normalize(); place(r.body, B, B.clone().addScaledVector(u, L * 0.55)); place(r.shaft, B.clone().addScaledVector(u, L * 0.5), A);
-          if (r.spring) { r.spring.position.copy(B.clone().addScaledVector(u, L * 0.12)); r.spring.scale.set(1, L * 0.82, 1); r.spring.quaternion.setFromUnitVectors(v3(0, 1, 0), u); } } }
+      const dmp = {}; for (const c of corners_) { const ax = c.a === "front" ? "f" : "r", isOut = c.s === out; dmp[c.key] = lap ? lap.at(tau, `damper_${ax}${isOut ? "o" : "i"}`) : 0; pose(c, dmp[c.key] * mr[c.a] * AMP); }
+      drawRods();
       car.spin((car._a = (car._a || 0) - (v / cs.rear.R) * 0.004));
       const mm = (k) => fmt((dmp[k] || 0) * 1000, 1);
-      return hudLine(Math.abs(ay) < 2 ? "Straight" : ay > 0 ? "Left-hand corner" : "Right-hand corner", `roll ${fmt(roll, 2)}°`, `pitch ${fmt(pitch, 2)}°`, `dampers FL ${mm("fl")} FR ${mm("fr")} RL ${mm("rl")} RR ${mm("rr")} mm`, "wheel travel shown ×3");
+      return hudLine(Math.abs(ay) < 2 ? "Straight" : ay > 0 ? "Left-hand corner" : "Right-hand corner", `roll ${fmt(roll, 2)}°`, `pitch ${fmt(pitch, 2)}°`, `dampers FL ${mm("fl")} FR ${mm("fr")} RL ${mm("rl")} RR ${mm("rr")} mm`, "wheel travel shown ×3 · press Bump for a bump");
     },
   };
 };
@@ -960,9 +1199,26 @@ function wingParts(K, { flowOn = true, label = true } = {}) {
       const role = i === 0 ? `${w === "front_wing" ? "Front" : "Rear"} main plane` : `${w === "front_wing" ? "Front" : "Rear"} flap`;
       add(`el_${e.name}`, `${role} ${e.name}`, `${fmt((e.chord || 0) * 1000)} mm chord at ${fmt(e.angle, 1)}°${e.edited ? " (your edit)" : ""}.`, g, () => v3(-le[0], y1 * 0.7, le[1] + 0.02), i === 0 ? C.steel : C.orange);
     });
-    const ep = new THREE.Group(), pl = (s) => { const b = box(xb - xa + 0.06, 0.004, zb - za + 0.06, glass(0xc9d6ee, 0.4)); b.position.set((xa + xb) / 2, s * (ymax + 0.003), (za + zb) / 2); ep.add(b); };
-    pl(1); pl(-1);
-    add(`ep_${w}`, `${w === "front_wing" ? "Front" : "Rear"} endplates`, "Keep the high pressure on top from spilling round the tips: less tip vortex, more downforce.", ep, () => v3(xb, ymax, zb + 0.02), C.sky);
+    const ep = new THREE.Group(), plates = K.o.wingPlates ? K.o.wingPlates(w) : null;
+    if (plates && plates.length && K.o.plateOutline) {
+      // each plate as the endplate editor has it: outline (sweep, rake, corner radii, louvres), thickness, bow and kick,
+      // toe and cant, footplate; one each side
+      for (const p of plates) { const O_ = K.o.plateOutline(p), sh = new THREE.Shape(O_.outline.map(([u, v]) => new THREE.Vector2(u, v)));
+        O_.slots.forEach((sl) => sh.holes.push(new THREE.Path(sl.map(([u, v]) => new THREE.Vector2(u, v)))));
+        for (const s of [1, -1]) {
+          const geo = new THREE.ExtrudeGeometry(sh, { depth: p.thickness, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -p.thickness / 2);
+          const pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const u = pa.getX(i); pa.setZ(i, pa.getZ(i) + (K.o.plateBend ? K.o.plateBend(p, u) : 0)); }
+          geo.computeVertexNormals();
+          const m = mesh(geo, glass(0xc9d6ee, 0.55)); m.material.side = THREE.DoubleSide; m.material.opacity = 0.55;
+          const g = new THREE.Group(); g.add(m);
+          if (p.foot > 0) { const f = box(p.length, p.foot, Math.max(0.002, p.thickness), glass(0xc9d6ee, 0.5)); f.position.set(p.length / 2, 0, p.foot / 2); f.rotation.x = Math.PI / 2; g.add(f); }
+          // plate frame: u along -x from the leading edge, v up, thickness (and the bend) outboard
+          g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3(-1, 0, 0), v3(0, 0, 1), v3(0, 1, 0))); if (s < 0) g.scale.set(1, 1, -1);
+          const hold = new THREE.Group(); hold.add(g); hold.position.set(-p.front, s * p.y, p.bottom);
+          hold.rotation.set(-s * p.cant * D2R, 0, s * p.toe * D2R, "ZXY"); ep.add(hold); }
+        ymax = Math.max(ymax, p.y); }
+    } else { const pl = (s) => { const b = box(xb - xa + 0.06, 0.004, zb - za + 0.06, glass(0xc9d6ee, 0.4)); b.position.set((xa + xb) / 2, s * (ymax + 0.003), (za + zb) / 2); ep.add(b); }; pl(1); pl(-1); }
+    add(`ep_${w}`, `${w === "front_wing" ? "Front" : "Rear"} endplates`, `${plates ? plates.length : 1} each side, as in the endplate editor (Aero page): they keep the high pressure on top from spilling round the tips, so less tip vortex and more downforce.`, ep, () => v3(xb, ymax, zb + 0.02), C.sky);
     out.bounds[w] = { xa, xb, za, zb, ymax }; out.groups[w] = ep;
   }
   if (flowOn) {
@@ -1001,7 +1257,8 @@ MODELS.wingstudio = (K) => {
 };
 
 MODELS.aerostudio = (K) => {
-  const car = carAround(K), lap = lapOf(K), W = wingParts(K, { flowOn: false, label: false }), L = -car.cs.rear.x;
+  const car = carAround(K, { body: false }), lap = lapOf(K), W = wingParts(K, { flowOn: false, label: false }), L = -car.cs.rear.x;
+  bodyLabels(K, 0.22);
   const fA = arrow(C.orange), rA = arrow(C.orange), dA = arrow(C.red), cp = mesh(new THREE.SphereGeometry(0.025, 16, 12), mat(C.yellow, { emissive: C.yellow, emissiveIntensity: 0.8 }));
   K.add("front_df", "Front downforce", "On the front axle, from the lap's aero map at this speed and ride height.", fA, () => v3(0, 0, 0.75), C.orange);
   K.add("rear_df", "Rear downforce", "On the rear axle.", rA, () => v3(-L, 0, 0.75), C.orange);
@@ -1022,7 +1279,8 @@ MODELS.aerostudio = (K) => {
 
 MODELS.chassisstudio = (K) => {
   const F = frameNodes(K); if (!F) throw new Error("the frame is not in this build");
-  const car = carAround(K, { frame: false }), fr = (K.R.subsystems || {}).frame || {}, kdeg = fr.k_per_deg;
+  const car = carAround(K, { frame: false, body: false }), fr = (K.R.subsystems || {}).frame || {}, kdeg = fr.k_per_deg;
+  bodyLabels(K, 0.3);
   const ods = [...new Set(F.tubes.map(([, , t]) => (F.sizes[t.size] || {}).od || 0.0254))].sort((a, b) => a - b);
   const groups = {}, tubes = [];
   const sizeName = (s) => `${fmt((s.od || 0) * 1000, 1)} × ${fmt((s.wall || 0) * 1000, 2)} mm`;

@@ -1,0 +1,8 @@
+{
+  "appId": "edu.uconn.fsae.lapsim",
+  "appName": "FSAE Lap Sim",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "ios": { "contentInset": "always", "backgroundColor": "#000e2f" },
+  "android": { "backgroundColor": "#000e2f" }
+}

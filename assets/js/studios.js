@@ -127,7 +127,7 @@ function studioView(cur, graphs) {
   const own = root ? [...root.classList].filter((c) => c !== "panel" && c !== "bp").join(" ") : "stu";
   const panes = { overview: overviewPane(cur, graphs), parts: el("div", { class: "sx-pane sx-parts" }), steps: stepsPane(steps, own), controls: el("div", { class: "sx-pane sx-ctl " + own }, side || el("p", { class: "stu-note" }, "This studio has no settings.")) };
   if (side) side.style.maxHeight = "";
-  const viewer = threeD(cur, root, panes.parts);
+  const viewer = threeD(cur, root, panes.parts, panes.controls);
   const tabs = el("div", { class: "sx-tabs", role: "tablist" });
   const body = el("div", { class: "sx-panebody" });
   const show = (k) => { SX.tab = k; keep();
@@ -144,11 +144,29 @@ function studioView(cur, graphs) {
   return [stage, panel];
 }
 
+/* a studio that is 3-D already (the CFD replays): its parts are the groups its Controls → Show chips switch, listed in
+   the Parts tab with the same switches (a click there presses the chip, so both stay in step) */
+function nativeParts(partsPane, ctlPane) {
+  const draw = () => {
+    const chips = [...ctlPane.querySelectorAll(".stu-chips button")];
+    if (!chips.length) { partsPane.replaceChildren(el("p", { class: "stu-note" }, "Loading the CFD run's parts…")); return; }
+    partsPane.replaceChildren(el("p", { class: "sx-lede small" }, "The parts of the CFD model. The eye shows or hides a part in the 3-D view (the same switches as Controls → Show)."),
+      el("div", { class: "sx-partbtns" }, el("button", { class: "btn small ghost-light", onclick: () => { chips.filter((c) => !c.classList.contains("on")).forEach((c) => c.click()); } }, "Show all")),
+      el("ul", { class: "sx-partlist" }, chips.map((c) => { const on = c.classList.contains("on");
+        return el("li", { class: on ? "" : "off", style: `--c:${c.style.getPropertyValue("--c") || "#fff"}` },
+          el("button", { class: "sx-pname", onclick: () => c.click() }, el("i"), el("span", {}, c.textContent), el("small", {}, on ? "shown" : "hidden")),
+          el("button", { class: "sx-picon eye" + (on ? " on" : ""), title: on ? "Hide this part" : "Show this part", "aria-label": (on ? "Hide " : "Show ") + c.textContent, onclick: () => c.click() })); })));
+  };
+  new MutationObserver(() => draw()).observe(ctlPane, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  draw();
+}
+
 /* the 3-D model on the stage, with the studio's own diagram one click away; its parts list goes in the Parts tab */
-function threeD(cur, root, partsPane) {
+function threeD(cur, root, partsPane, ctlPane) {
   const body = root && root.querySelector(".stu-body"), stg = root && root.querySelector(".stu-stage");
-  if (!body || !stg || NATIVE_3D.has(cur.id)) {
-    partsPane.append(el("p", { class: "stu-note" }, NATIVE_3D.has(cur.id) ? "This studio is 3-D already: switch its parts on and off under Controls → Show." : "This studio has no 3-D model."));
+  if (NATIVE_3D.has(cur.id)) { nativeParts(partsPane, ctlPane); return null; }
+  if (!body || !stg) {
+    partsPane.append(el("p", { class: "stu-note" }, "This studio is a diagram, with no 3-D model yet, so it has no parts list. Its steps and settings are under Steps and Controls."));
     return null;
   }
   const box3 = el("div", { class: "sx-3d" }), st = s3state(cur.id);
@@ -160,20 +178,24 @@ function threeD(cur, root, partsPane) {
     if (v === "3d" && !viewer && !failed) load(); };
   for (const [v, t] of [["3d", "3-D model"], ["2d", "Diagram"]]) seg.append(el("button", { "data-v": v, onclick: () => set(v) }, t));
   root.insertBefore(seg, body);
+  let loading = false;
   function load() {
+    if (loading) return; loading = true;
     box3.replaceChildren(el("div", { class: "sx-3dmsg" }, "Building the 3-D model…"));
     s3load().then((M) => {
       if (!box3.isConnected) return;
       box3.replaceChildren();
       viewer = M.mount(box3, { id: cur.id, car: S.car, geo: GEO(), cur: (k) => window.cur(k), R: R(), ev: S.event,
         wingEls: typeof wdWingEls === "function" ? (w) => { try { return wdWingEls(w); } catch (e) { return []; } } : null,
+        wingPlates: typeof wdPlates === "function" ? (w) => { try { return wdPlates(w); } catch (e) { return null; } } : null,
+        plateOutline: typeof wdPlateOutline === "function" ? wdPlateOutline : null, plateBend: typeof wdPlateBend === "function" ? wdPlateBend : null,
         state: st, save: keep, changed: drawParts });
       if (!viewer) { failed = "no model"; box3.append(el("div", { class: "sx-3dmsg" }, "No 3-D model for this studio yet.")); }
       drawParts();
     }).catch((e) => { failed = e; box3.replaceChildren(el("div", { class: "sx-3dmsg err" }, "The 3-D model could not be built: " + (e.message || e) + ". The diagram is still here: press Diagram.")); drawParts(); });
   }
   function drawParts() {
-    if (!viewer) { partsPane.replaceChildren(el("p", { class: "stu-note" }, failed ? "The 3-D model is not available." : "Open the 3-D model to list its parts.")); return; }
+    if (!viewer) { partsPane.replaceChildren(el("p", { class: "stu-note" }, failed ? `The 3-D model could not be built (${failed.message || failed}), so there is no parts list. The diagram still works.` : "Building the 3-D model and its parts list…")); return; }
     const hid = new Set(st.hidden), unl = new Set(st.unlabeled);
     partsPane.replaceChildren(
       el("p", { class: "sx-lede small" }, "Every labelled part of the 3-D model. Click a name to pick it out, the eye to hide the part, the tag to remove its label."),
@@ -187,6 +209,7 @@ function threeD(cur, root, partsPane) {
         el("button", { class: "sx-picon tag" + (unl.has(p.id) || !st.labels ? "" : " on"), title: unl.has(p.id) ? "Show its label" : "Remove its label", "aria-label": (unl.has(p.id) ? "Show the label of " : "Remove the label of ") + p.label, onclick: () => viewer.setLabel(p.id, unl.has(p.id)) })))));
   }
   set(SX.view === "2d" ? "2d" : "3d");
+  if (!viewer && !failed) load();                                     // built behind the diagram too, so the Parts tab lists its parts
   return { get viewer() { return viewer; } };
 }
 

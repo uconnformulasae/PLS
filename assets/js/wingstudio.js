@@ -215,7 +215,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
           ...F.els.map((e) => kv(`${e.name} · Cl ${fmtN(e.cl, 2)}`, `${fmtN(e.downforce_N_per_m)} N/m`)));
         if (sub === "tip" || sub === "plates") { const pl = wdPlates(STU.wing), o = pl[pl.length - 1];
           kids.push(kv("Span", `${fmtN(F.f1.span * 1e3)} mm`), kv("Aspect ratio · effective", `${fmtN(F.f1.AR, 2)} · ${fmtN(F.f1.ARe, 2)}`), kv("Section downforce kept", `${fmtN(100 * F.f1.keep)} %`), kv("Induced drag", `${fmtN(F.induced, 1)} N`),
-            o ? row("Outer endplate height", num(+(o.height * 1e3).toFixed(0), (v) => { if (v > 5) { const d = WD.load(); d.plates[o.name] = Object.assign({}, d.plates[o.name] || {}, { height: v / 1e3 }); WD.save(); changed(); const c = CARDS.get("endplates"); if (c && c.ctx.local) c.ctx.local(); } }, { min: 10 }), "mm") : null); }
+            o ? row("Outer endplate height", num(+(o.height * 1e3).toFixed(0), (v) => { if (v > 5) { wdPlatePatch(STU.wing, o.name, { height: v / 1e3 }); changed(); const c = CARDS.get("endplates"); if (c && c.ctx.local) c.ctx.local(); } }, { min: 10 }), "mm") : null); }
         if (sub === "ground") { const G = STU.res.ground; kids.push(kv("Lowest point", `${fmtN(G.low * 1e3)} mm`), kv("Over the road", `${fmtN(G.at)} N/m`), kv("Free air", `${fmtN(G.free)} N/m`)); }
         if (sub === "lap") kids.push(el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", disabled: !!(STU.lap && STU.lap.running), onclick: lapRun }, STU.lap && STU.lap.running ? "Running…" : "Use this wing and run the car")), lapTable());
       }
@@ -253,7 +253,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
         // k_lift / k_drag scale the wing after the car is calibrated to the coast-down, so the total changes too
         // (a new cfd_downforce only moved the split: the calibration put the total back)
         if (Math.abs(ratio - 1) > 1e-6) { setOv(k + "k_lift", +ratio.toPrecision(6), { quiet: true }); setOv(k + "k_drag", +(1 - ind + ind * ratio * ratio * f0.ARe / f1.ARe).toPrecision(6), { quiet: true }); lines.push(`${w}: downforce × ${ratio.toFixed(3)}`); }
-        const dm = wdWingEls(w).reduce((t, e) => t + e.mass - e.base.span * wdBaseOutlinePerimeter(e.base) * 1.0, 0) + wdPlates(w).reduce((t, p) => t + p.mass - p.baseMass, 0);
+        const dm = wdWingEls(w).reduce((t, e) => t + e.mass - e.base.span * wdBaseOutlinePerimeter(e.base) * 1.0, 0) + wdPlateMassChange(w);
         if (ms && ms.value != null && Math.abs(dm) > 1e-3) setOv(k + "mass", +(ms.value + dm).toFixed(4), { quiet: true }); }
       pending(); STU.lap.lines = lines;
       await runSim();

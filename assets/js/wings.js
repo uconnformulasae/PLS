@@ -12,7 +12,7 @@ const WD = {
   load() { if (!this._d) this._d = {}; if (!this._d[S.car]) { try { this._d[S.car] = JSON.parse(localStorage.getItem("lapsim.wings." + S.car) || "null") || { els: {}, plates: {} }; } catch (e) { this._d[S.car] = { els: {}, plates: {} }; } } return this._d[S.car]; },
   save() { const d = this.load(); for (const k of Object.keys(d.els)) if (!Object.keys(d.els[k]).length) delete d.els[k]; localStorage.setItem("lapsim.wings." + S.car, JSON.stringify(d)); },
   set(design) { if (!this._d) this._d = {}; this._d[S.car] = design || { els: {}, plates: {} }; this.save(); },
-  edited() { const d = this.load(); return Object.keys(d.els).length + Object.keys(d.plates).length > 0; },
+  edited() { const d = this.load(); return Object.keys(d.els).length + Object.keys(d.plates).length + Object.values(d.extra || {}).reduce((t, x) => t + x.length, 0) > 0; },
 };
 // Skins, plate materials and the resin they are laid up with come from assets/ws/core/composite.js (window.COMPOSITE,
 // loaded by index.html): the team's carbon fabrics and cores, with masses that follow the resin and process chosen.
@@ -80,19 +80,85 @@ const segDist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Mat
 const wdSlot = (prev, e) => e.poly.reduce((m, p, i) => Math.min(m, segDist(prev.te, p, e.poly[(i + 1) % e.poly.length])), Infinity);
 const wdZones = (wing) => ((GEO().wing_stacks || {}).zones || []).filter((z) => z.wing === wing);
 
-/* Endplates: the outer plate's height sets how much of the 2-D lift a finite wing keeps (Hoerner's rule for the
-   effective aspect ratio, AR (1 + 1.9 h / b), then lifting-line theory). */
-function wdPlates(wing) {
-  const base = (((GEO().wing_stacks || {}).endplates || {})[wing] || []), d = WD.load().plates;
-  return base.map((p, i) => { const e = d[p.name] || {}; const o = { name: p.name, label: wing === "rear_wing" ? "Endplate" : ["Inner endplate (by the nose)", "Middle endplate", "Outer endplate"][i] || p.name, base: p, y: p.y,
-    height: e.height ?? p.height, length: e.length ?? p.length, thickness: e.thickness ?? p.thickness, material: e.material || "Carbon plate", density: CMP().plateDensity(e), outer: i === base.length - 1, edited: Object.keys(e).length > 0 };
-    o.area = p.area * (o.height / p.height) * (o.length / p.length); o.mass = 2 * o.area * o.thickness * o.density; o.baseMass = 2 * p.area * p.thickness * CMP().plateMats()["Carbon plate"]; return o; });
+/* Endplates: every plate of each wing, with every feature editable (position, size, thickness, angles, curves,
+   louvres, footplate, material), plates added or removed. The CAD plates are GEO().wing_stacks.endplates; edits go
+   in WD.plates[name], added plates in WD.extra[wing]. The outer plate sets how much of the 2-D lift a finite wing
+   keeps (Hoerner's rule for the effective aspect ratio, AR (1 + 1.9 h / b), then lifting-line theory); its height
+   counts as it stands up (cant), less what its louvres let out, plus a little for a footplate. */
+const PLATE_FEATS = [
+  // key, label, unit, scale (stored × scale = shown), default, min, max, step, group
+  ["y", "From the centre line", "mm", 1e3, null, 20, 900, 1, "Position"],
+  ["front", "Leading edge, behind the front axle", "mm", 1e3, null, -1200, 2400, 1, "Position"],
+  ["bottom", "Bottom edge, above the ground", "mm", 1e3, null, 5, 1300, 1, "Position"],
+  ["height", "Height", "mm", 1e3, null, 10, 800, 1, "Size"],
+  ["length", "Length", "mm", 1e3, null, 20, 1200, 1, "Size"],
+  ["thickness", "Thickness", "mm", 1e3, null, 0.2, 30, 0.1, "Size"],
+  ["toe", "Toe, leading edge outboard", "deg", 1, 0, -15, 15, 0.5, "Angles"],
+  ["cant", "Cant, top edge outboard", "deg", 1, 0, -30, 30, 0.5, "Angles"],
+  ["sweep", "Sweep, top edge rearward", "deg", 1, 0, -40, 40, 1, "Angles"],
+  ["rake", "Top edge rise toward the rear", "deg", 1, 0, -30, 30, 0.5, "Angles"],
+  ["kick", "Trailing-edge kick outboard", "deg", 1, 0, -20, 20, 0.5, "Curves"],
+  ["bow", "Bow (plan-view curve, outboard)", "mm", 1e3, 0, -60, 60, 1, "Curves"],
+  ["radius", "Corner radius, top corners", "mm", 1e3, 0, 0, 200, 1, "Curves"],
+  ["louvres", "Louvres (slots)", "", 1, 0, 0, 12, 1, "Details"],
+  ["foot", "Footplate width, outboard", "mm", 1e3, 0, 0, 120, 1, "Details"],
+];
+const PLATE_GROUPS = ["Position", "Size", "Angles", "Curves", "Details"];
+const wdPlateNames = (wing) => (wing === "rear_wing" ? ["Endplate"] : ["Inner endplate (by the nose)", "Middle endplate", "Outer endplate"]);
+/* every plate of a wing, removed ones included (flag removed), sorted from the centre line out */
+function wdPlatesAll(wing) {
+  const D = WD.load(), base = (((GEO().wing_stacks || {}).endplates || {})[wing] || []), extra = ((D.extra || {})[wing]) || [];
+  const list = base.map((p, i) => ({ p, e: D.plates[p.name] || {}, label: wdPlateNames(wing)[i] || p.name, added: false }))
+    .concat(extra.map((p, i) => ({ p, e: p, label: `Added plate ${i + 1}`, added: true })));
+  const els = wdWingEls(wing), xa = Math.min(...els.map((e) => Math.min(...e.poly.map((q) => q[0])))), xb = Math.max(...els.map((e) => Math.max(...e.poly.map((q) => q[0]))));
+  return list.map(({ p, e, label, added }) => {
+    const o = { name: p.name, label, base: p, added, removed: !!e.removed, material: e.material || p.material || "Carbon plate", edited: added || Object.keys(e).length > 0 };
+    for (const [k, , , , d] of PLATE_FEATS) o[k] = e[k] ?? p[k] ?? d ?? 0;
+    o.density = CMP().plateDensity(e.material || e.density != null ? e : { material: o.material });
+    const sf = p.area && p.height && p.length ? Math.min(1, p.area / (p.height * p.length)) : 0.9, D2 = Math.PI / 180;
+    o.slot = { w: 0.008, h: 0.5 * o.height };
+    o.area = sf * o.height * (o.length + 0.5 * o.height * Math.abs(Math.tan(o.sweep * D2))) + 0.5 * o.length * o.length * Math.tan(o.rake * D2) * sf
+      - 2 * (1 - Math.PI / 4) * o.radius * o.radius - o.louvres * o.slot.w * o.slot.h + o.foot * o.length;
+    o.area = Math.max(0.002, o.area);
+    o.mass = o.removed ? 0 : 2 * o.area * o.thickness * o.density;
+    o.baseMass = added ? 0 : 2 * p.area * p.thickness * CMP().plateMats()["Carbon plate"];
+    // the height the air sees: standing up (cant), less the louvres' leak, a little more for a footplate, and only the part of the chord it covers
+    const cover = Math.min(1, o.length / Math.max(0.05, xb - xa));
+    o.hEff = Math.max(0, o.height * Math.cos(o.cant * D2) * (1 - 0.035 * o.louvres) * cover + 0.3 * o.foot);
+    // a plate turned to the air (toe, kick, bow) is a small wing of its own: its induced drag, as a drag area [m²], both sides
+    const ARp = (o.height * o.height) / Math.max(1e-4, o.height * o.length), a = (2 * Math.PI * ARp) / (ARp + 2), alpha = (o.toe + 0.5 * o.kick) * D2 + (2 * o.bow) / Math.max(0.05, o.length) * 0.5;
+    o.cdaToe = o.removed ? 0 : 2 * o.height * o.length * (a * alpha) ** 2 / (Math.PI * ARp);
+    return o;
+  }).sort((a, b) => a.y - b.y);
 }
+/* the plates on the car (not removed); the last is the outer plate */
+const wdPlates = (wing) => wdPlatesAll(wing).filter((p) => !p.removed);
+/* change one plate's numbers, CAD or added */
+const wdPlatePatch = (wing, name, kv) => { const d = WD.load(), x = ((d.extra || {})[wing] || []).find((q) => q.name === name); if (x) Object.assign(x, kv); else d.plates[name] = Object.assign({}, d.plates[name] || {}, kv); WD.save(); WD.cache = {}; };
+/* the plates' mass against the CAD's, both sides [kg] (removed plates count as taken off) */
+const wdPlateMassChange = (wing) => wdPlatesAll(wing).reduce((t, p) => t + p.mass - p.baseMass, 0);
+/* A plate's side outline in its own frame (u rearward from the bottom of the leading edge, v up), corner radii
+   filleted, and its louvre slots, for the editor's drawing and the 3-D model. */
+function wdPlateOutline(o, seg = 8) {
+  const D2 = Math.PI / 180, L = o.length, h = o.height, sw = h * Math.tan(o.sweep * D2), rk = L * Math.tan(o.rake * D2);
+  const pts = [[0, 0], [L, 0], [L + sw, h + rk], [sw, h]], rad = [0, 0, o.radius, o.radius], out = [];
+  pts.forEach((p, i) => { const r = rad[i]; if (!r) { out.push(p); return; }
+    const a = pts[(i + 3) % 4], b = pts[(i + 1) % 4], ua = [a[0] - p[0], a[1] - p[1]], ub = [b[0] - p[0], b[1] - p[1]], la = Math.hypot(...ua), lb = Math.hypot(...ub);
+    const na = [ua[0] / la, ua[1] / la], nb = [ub[0] / lb, ub[1] / lb], ang = Math.acos(Math.max(-1, Math.min(1, na[0] * nb[0] + na[1] * nb[1]))), t = Math.min(r / Math.tan(ang / 2), 0.45 * la, 0.45 * lb);
+    const A = [p[0] + na[0] * t, p[1] + na[1] * t], B = [p[0] + nb[0] * t, p[1] + nb[1] * t];
+    for (let k = 0; k <= seg; k++) { const s = k / seg, q = [(1 - s) * (1 - s), 2 * s * (1 - s), s * s]; out.push([q[0] * A[0] + q[1] * p[0] + q[2] * B[0], q[0] * A[1] + q[1] * p[1] + q[2] * B[1]]); } });
+  const slots = []; for (let k = 0; k < o.louvres; k++) { const u = L * (0.55 + 0.35 * (o.louvres > 1 ? k / (o.louvres - 1) : 0.5)), v0 = h * 0.3, v1 = v0 + o.slot.h * 0.9;
+    slots.push([[u, v0], [u + o.slot.w, v0], [u + o.slot.w + (v1 - v0) * Math.tan(o.sweep * D2), v1], [u + (v1 - v0) * Math.tan(o.sweep * D2), v1]]); }
+  return { outline: out, slots };
+}
+/* outboard offset of the plate's centre plane at u along it [m]: bow (a parabola) and the trailing-edge kick over the last third */
+const wdPlateBend = (o, u) => { const L = o.length, f = Math.max(0, Math.min(1, u / L)); return o.bow * 4 * f * (1 - f) + Math.max(0, u - 0.67 * L) * Math.tan(o.kick * Math.PI / 180); };
 function wdFinite(wing, design = true) {
   const els = design ? wdWingEls(wing) : wdBaseEls().filter((e) => e.wing === wing).map((b) => ({ chord: b.chord, y: b.y, span: b.span }));
   const b = 2 * Math.max(...els.map((e) => e.y[1])), S = els.reduce((t, e) => t + e.chord * e.span, 0), AR = b * b / S;
-  const plates = wdPlates(wing), outer = plates[plates.length - 1], h = outer ? (design ? outer.height : outer.base.height) : 0, ARe = AR * (1 + 1.9 * h / b);
-  return { span: b, area: S, AR, ARe, keep: ARe / (ARe + 2), h };
+  const base = (((GEO().wing_stacks || {}).endplates || {})[wing] || []), plates = design ? wdPlates(wing) : [], outer = design ? plates[plates.length - 1] : base[base.length - 1];
+  const h = outer ? (design ? outer.hEff : outer.height) : 0, ARe = AR * (1 + 1.9 * h / b);
+  return { span: b, area: S, AR, ARe, keep: ARe / (ARe + 2), h, cdaToe: design ? plates.reduce((t, p) => t + p.cdaToe, 0) : 0 };
 }
 
 // ------------------------------------------------------------------ the designer card
@@ -196,7 +262,7 @@ V("aero", "wingdesign", "Wing designer", "Every element where it sits on the car
       const ind = (inputOf(k + "induced_drag") || {}).value ?? 0.5, ms = inputOf(k + "mass");
       // k_lift / k_drag act after the coast-down calibration, so the car's total downforce and drag move with the wing
       setOv(k + "k_lift", +ratio.toPrecision(6), { quiet: true }); setOv(k + "k_drag", +(1 - ind + ind * ratio * ratio * f0.ARe / f1.ARe).toPrecision(6), { quiet: true }); lines.push(`${x.wing.replace("_", " ")}: downforce × ${ratio.toFixed(3)}`);
-      const dm = wdWingEls(x.wing).reduce((t, e) => t + e.mass - e.base.span * wdBaseOutlinePerimeter(e.base) * 1.0, 0) + wdPlates(x.wing).reduce((t, p) => t + p.mass - p.baseMass, 0);
+      const dm = wdWingEls(x.wing).reduce((t, e) => t + e.mass - e.base.span * wdBaseOutlinePerimeter(e.base) * 1.0, 0) + wdPlateMassChange(x.wing);
       if (ms && ms.value != null && Math.abs(dm) > 1e-3) { setOv(k + "mass", +(ms.value + dm).toFixed(4), { quiet: true }); lines.push(`${x.wing.replace("_", " ")}: mass ${dm > 0 ? "+" : ""}${dm.toFixed(2)} kg`); } }
     pending(); alert(lines.length ? "Written into the car's aero inputs:\n" + lines.join("\n") + "\n\nPress Run simulation to see what it does to the lap." : "Nothing changed.");
   };
@@ -211,27 +277,85 @@ function wdBaseOutline(b) { const a = b.angle_deg * Math.PI / 180, ex = [Math.co
 function wdBaseOutlinePerimeter(b) { const p = wdBaseOutline(b); return p.reduce((t, q, i) => t + Math.hypot(q[0] - p[(i + 1) % p.length][0], q[1] - p[(i + 1) % p.length][1]), 0); }
 
 // ------------------------------------------------------------------ endplates
-V("aero", "endplates", "Endplates", "Size and material of each plate. The outer plate's height decides how much of the section's downforce the finite wing keeps.", (b, ctx) => {
+/* The plates of one wing drawn three ways (side, from above, from the front) and every feature of the picked plate
+   in a form; plates can be added and removed. Changes reach the wing designer's loads, the wing studio and the 3-D model. */
+function wdPlateViews(wing, pick) {
+  const all = wdPlatesAll(wing).filter((p) => !p.removed), els = wdWingEls(wing), D2 = Math.PI / 180, W = 300, H = 190, pad = 14;
+  const col = (p) => (p.name === pick ? "#ee6921" : "#7fb0ff");
+  const view = (title, shapes, note) => {
+    const xs = shapes.flatMap((s) => s.pts.map((q) => q[0])), ys = shapes.flatMap((s) => s.pts.map((q) => q[1]));
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - 2 * pad) / ((x1 - x0) || 1), (H - 2 * pad - 14) / ((y1 - y0) || 1));
+    const P = (q) => `${(pad + (q[0] - x0) * k).toFixed(1)},${(H - pad - (q[1] - y0) * k).toFixed(1)}`;
+    const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "ep-view", role: "img", "aria-label": title });
+    for (const sh of shapes) s.append(svg(sh.closed ? "polygon" : "polyline", { points: sh.pts.map(P).join(" "), fill: sh.fill || "none", stroke: sh.stroke || "none", "stroke-width": sh.w || 1.5, "stroke-dasharray": sh.dash || "", "stroke-linejoin": "round" }));
+    const t = svg("text", { x: pad, y: 14, class: "ep-title" }); t.textContent = title; s.append(t);
+    if (note) { const n = svg("text", { x: W - pad, y: 14, class: "ep-note", "text-anchor": "end" }); n.textContent = note; s.append(n); }
+    return s;
+  };
+  // side: x rearward, z up; the wing's elements faint behind the plates
+  const side = els.map((e) => ({ pts: e.poly.map(([x, z]) => [-x, z]), closed: true, fill: "rgba(201,214,238,.12)", stroke: "rgba(201,214,238,.35)", w: 1 }));
+  for (const p of all) { const o = wdPlateOutline(p); side.push({ pts: o.outline.map(([u, v]) => [-(p.front + u), p.bottom + v]), closed: true, fill: p.name === pick ? "rgba(238,105,33,.22)" : "rgba(127,176,255,.12)", stroke: col(p), w: p.name === pick ? 2 : 1.2 });
+    o.slots.forEach((sl) => side.push({ pts: sl.map(([u, v]) => [-(p.front + u), p.bottom + v]), closed: true, fill: "#000e2f", stroke: col(p), w: 0.8 })); }
+  side.push({ pts: [[-Math.max(...all.map((p) => p.front + p.length), 0.1) - 0.05, 0], [-Math.min(...all.map((p) => p.front), 0) + 0.05, 0]], stroke: "rgba(201,214,238,.35)", w: 1, dash: "4 3" });
+  // from above: x rearward (down the page), y out from the centre line; one side of the car
+  const top = els.map((e) => { const xa = Math.min(...e.poly.map((q) => q[0])), xb = Math.max(...e.poly.map((q) => q[0])); return { pts: [[e.y[0], -xa], [e.y[1], -xa], [e.y[1], -xb], [e.y[0], -xb]], closed: true, fill: "rgba(201,214,238,.1)", stroke: "rgba(201,214,238,.3)", w: 1 }; });
+  for (const p of all) { const pts = []; for (let i = 0; i <= 16; i++) { const u = (i / 16) * p.length; pts.push([p.y + wdPlateBend(p, u) - u * Math.tan(p.toe * D2), -(p.front + u)]); }
+    top.push({ pts, stroke: col(p), w: Math.max(1.5, p.thickness * 400) }); }
+  top.push({ pts: [[0, -Math.min(...all.map((p) => p.front)) + 0.02], [0, -Math.max(...all.map((p) => p.front + p.length)) - 0.02]], stroke: "rgba(201,214,238,.4)", w: 1, dash: "4 3" });
+  // from the front: y out, z up
+  const front = els.map((e) => { const za = Math.min(...e.poly.map((q) => q[1])), zb = Math.max(...e.poly.map((q) => q[1])); return { pts: [[e.y[0], za], [e.y[1], za], [e.y[1], zb], [e.y[0], zb]], closed: true, fill: "rgba(201,214,238,.1)", stroke: "rgba(201,214,238,.3)", w: 1 }; });
+  for (const p of all) { const tp = p.height * Math.tan(p.cant * D2); front.push({ pts: [[p.y, p.bottom], [p.y + tp, p.bottom + p.height]], stroke: col(p), w: Math.max(1.5, p.thickness * 400) });
+    if (p.foot > 0) front.push({ pts: [[p.y, p.bottom], [p.y + p.foot, p.bottom]], stroke: col(p), w: 2 }); }
+  front.push({ pts: [[0, 0], [Math.max(...all.map((p) => p.y + p.foot + Math.abs(p.height * Math.tan(p.cant * D2)))) + 0.03, 0]], stroke: "rgba(201,214,238,.35)", w: 1, dash: "4 3" });
+  return el("div", { class: "ep-views" }, view("SIDE · FRONT OF THE CAR ON THE RIGHT", side), view("FROM ABOVE · CENTRE LINE ON THE LEFT", top, "front ↑"), view("FROM THE FRONT · ONE SIDE", front, "ground - - -"));
+}
+V("aero", "endplates", "Endplates", "Every feature of every plate: how many, where, how big and thick, what they are made of, their angles (toe, cant, sweep, rake), their curves (bow, kick, corner radius), louvres and footplates. The outer plate decides how much of the section's downforce the finite wing keeps.", (b, ctx) => {
   need(GEO().wing_stacks); const wrap = el("div"); b.append(wrap);
   const resolve = () => { const c = CARDS.get("wingdesign"); if (c && c.ctx.resolve) c.ctx.resolve(); };
-  const patch = (name, p) => { const d = WD.load(); d.plates[name] = Object.assign({}, d.plates[name] || {}, p); WD.save(); WD.cache = {}; ctx.local(); resolve(); };
+  WD.pwing = WD.pwing || "front_wing";
+  const D = () => WD.load();
+  const done = () => { WD.save(); WD.cache = {}; ctx.local(); resolve(); };
+  const patch = (p, kv) => { const d = D(); if (p.added) { const x = (d.extra[WD.pwing] || []).find((q) => q.name === p.name); if (x) Object.assign(x, kv); } else d.plates[p.name] = Object.assign({}, d.plates[p.name] || {}, kv);
+    for (const tgt of [p.added ? (d.extra[WD.pwing] || []).find((q) => q.name === p.name) : d.plates[p.name]]) if (tgt) for (const k of Object.keys(kv)) if (kv[k] === undefined) delete tgt[k];
+    done(); };
+  const addPlate = () => { const d = D(), on = wdPlates(WD.pwing), o = on[on.length - 1] || wdPlatesAll(WD.pwing)[0]; if (!o) return;
+    d.extra = d.extra || {}; const list = (d.extra[WD.pwing] = d.extra[WD.pwing] || []), name = `${WD.pwing === "front_wing" ? "fw" : "rw"}_added_${Date.now().toString(36)}`;
+    const ins = on.length > 1 ? (on[on.length - 2].y + o.y) / 2 : o.y * 0.6;
+    list.push({ name, y: +ins.toFixed(4), front: o.front, bottom: o.bottom, height: o.height, length: o.length, thickness: o.thickness, area: o.height * o.length * 0.9, material: o.material }); WD.plate = name; done(); };
+  const removePlate = (p) => { const d = D(); if (p.added) d.extra[WD.pwing] = (d.extra[WD.pwing] || []).filter((q) => q.name !== p.name); else d.plates[p.name] = Object.assign({}, d.plates[p.name] || {}, { removed: true }); WD.plate = null; done(); };
+  const restore = (p) => { const d = D(); if (d.plates[p.name]) { delete d.plates[p.name].removed; if (!Object.keys(d.plates[p.name]).length) delete d.plates[p.name]; } WD.plate = p.name; done(); };
   ctx.local = () => {
-    const blocks = [];
-    for (const wing of ["front_wing", "rear_wing"]) {
-      const plates = wdPlates(wing), f1 = wdFinite(wing, true), f0 = wdFinite(wing, false);
-      const rows = plates.map((p) => { const pm = CMP().plateMats(), mat = el("select", { onchange: () => patch(p.name, { material: mat.value, density: undefined }) }, Object.keys(pm).map((m) => el("option", { value: m }, m))); mat.value = p.material;
-        return el("tr", { class: p.edited ? "changed" : "" }, el("td", {}, p.label), el("td", {}, (p.y * 1e3).toFixed(0)),
-          el("td", {}, numIn(+(p.height * 1e3).toFixed(1), (v) => v > 5 && patch(p.name, { height: v / 1e3 }), { min: 10, style: "width:80px", "aria-label": p.label + " height mm" })),
-          el("td", {}, numIn(+(p.length * 1e3).toFixed(1), (v) => v > 5 && patch(p.name, { length: v / 1e3 }), { min: 10, style: "width:80px", "aria-label": p.label + " length mm" })),
-          el("td", {}, numIn(+(p.thickness * 1e3).toFixed(2), (v) => v > 0.1 && patch(p.name, { thickness: v / 1e3 }), { min: 0.2, step: 0.1, style: "width:72px", "aria-label": p.label + " thickness mm" })),
-          el("td", {}, mat), el("td", {}, numIn(p.density, (v) => v > 10 && patch(p.name, { density: v }), { min: 20, style: "width:78px" })), el("td", {}, (p.area * 1e4).toFixed(0)), el("td", {}, p.mass.toFixed(2)),
-          el("td", {}, p.edited ? el("button", { class: "btn small", onclick: () => { const d = WD.load(); delete d.plates[p.name]; WD.save(); WD.cache = {}; ctx.local(); resolve(); } }, "Reset") : "")); });
-      blocks.push(el("div", { class: "sub", style: "margin-top:10px" }, el("b", {}, wing === "front_wing" ? "Front wing" : "Rear wing"), ` · span ${(f1.span * 1e3).toFixed(0)} mm · planform area ${f1.area.toFixed(3)} m²`),
-        el("div", { class: "tablewrap" }, el("table", { class: "edit" }, el("thead", {}, el("tr", {}, ["plate", "from centre line [mm]", "height [mm]", "length [mm]", "thickness [mm]", "material", "density [kg/m³]", "area, one face [cm²]", "mass, both sides [kg]", ""].map((h) => el("th", {}, h)))), el("tbody", {}, rows))),
-        el("div", { class: "kpis", style: "margin-top:8px" }, tile("Aspect ratio", f1.AR.toFixed(2), "", "span² ÷ planform area"), tile("Effective aspect ratio with the outer plate", f1.ARe.toFixed(2), "", delta(f1.ARe, f0.ARe, 2, "")),
-          tile("Section downforce the wing keeps", (100 * f1.keep).toFixed(0), "%", delta(100 * f1.keep, 100 * f0.keep, 1, " points")), tile("Plates' mass", plates.reduce((t, p) => t + p.mass, 0).toFixed(2), "kg", delta(plates.reduce((t, p) => t + p.mass, 0), plates.reduce((t, p) => t + p.baseMass, 0), 2, " kg"))));
+    const wing = WD.pwing, all = wdPlatesAll(wing), on = all.filter((p) => !p.removed);
+    if (!all.find((p) => p.name === WD.plate && !p.removed)) WD.plate = (on[on.length - 1] || {}).name || null;
+    const p = all.find((x) => x.name === WD.plate), f1 = wdFinite(wing, true), f0 = wdFinite(wing, false), q15 = 0.5 * (GEO().air_density || 1.12) * 15 ** 2;
+    const wingSeg = el("div", { class: "seg light" }, [["front_wing", "Front wing"], ["rear_wing", "Rear wing"]].map(([w, n]) => el("button", { class: wing === w ? "on" : "", onclick: () => { WD.pwing = w; WD.plate = null; ctx.local(); } }, n)));
+    const chips = el("div", { class: "ep-chips" }, all.map((x) => el("button", { class: "ep-chip" + (x.name === WD.plate ? " on" : "") + (x.removed ? " off" : "") + (x.edited && !x.removed ? " ed" : ""),
+      title: x.removed ? "Removed: press to put it back" : "Edit this plate", onclick: () => (x.removed ? restore(x) : ((WD.plate = x.name), ctx.local())) }, x.label, el("small", {}, x.removed ? "removed" : `${(x.y * 1e3).toFixed(0)} mm out`))),
+      el("button", { class: "btn small", onclick: addPlate, title: "A new plate between the outer two (each side of the car)" }, "+ Add a plate"));
+    let form = el("p", { class: "muted" }, "This wing has no plates on: add one, or press a removed plate to put it back.");
+    if (p) {
+      const groups = PLATE_GROUPS.map((g) => el("fieldset", { class: "ep-group" }, el("legend", {}, g), el("div", { class: "dform" },
+        PLATE_FEATS.filter((f) => f[8] === g).map(([k, lab, unit, sc, , mn, mx, st]) => el("label", {}, lab,
+          numIn(+(p[k] * sc).toFixed(st < 1 ? 1 : 0), (v) => patch(p, { [k]: k === "louvres" ? Math.round(v) / sc : v / sc }), { min: mn, max: mx, step: st, style: "width:100%", "aria-label": `${p.label}: ${lab}` }), el("span", { class: "u" }, unit))))));
+      const pm = CMP().plateMats(), matSel = el("select", { "aria-label": p.label + " material", onchange: () => patch(p, { material: matSel.value, density: undefined }) }, Object.keys(pm).map((m) => el("option", { value: m }, m))); matSel.value = p.material;
+      groups.push(el("fieldset", { class: "ep-group" }, el("legend", {}, "Material"), el("div", { class: "dform" }, el("label", {}, "Material", matSel, el("span", { class: "u" }, "")),
+        el("label", {}, "Density", numIn(Math.round(p.density), (v) => v > 10 && patch(p, { density: v }), { min: 20, style: "width:100%" }), el("span", { class: "u" }, "kg/m³")))));
+      form = el("div", {}, el("div", { class: "sub", style: "margin-top:8px" }, el("b", {}, p.label), ` · ${p.added ? "added" : "from the CAD"}${p.edited && !p.added ? " · changed" : ""} · one face ${(p.area * 1e4).toFixed(0)} cm² · ${p.mass.toFixed(3)} kg the pair`),
+        el("div", { class: "ep-groups" }, groups),
+        el("div", { class: "ctl" }, p.edited && !p.added ? el("button", { class: "btn small", onclick: () => { const d = D(); delete d.plates[p.name]; done(); } }, "Back to the CAD") : null,
+          el("button", { class: "btn small", onclick: () => removePlate(p) }, p.added ? "Delete this plate" : "Remove this plate")));
     }
-    wrap.replaceChildren(resinCtl(), ...blocks, el("div", { class: "note warn" }, "Sizes are the plates' outlines in the CAD; change a height or length and the area scales with it. The aerodynamic effect is an estimate: the outer plate raises the wing's effective aspect ratio to AR × (1 + 1.9 × plate height ÷ span) (Hoerner), and lifting-line theory gives the share of the two-dimensional downforce a wing of that aspect ratio keeps. Inner and middle plates are counted for mass only; plate shape, cut-outs and the ground are not in the estimate. Densities are typical values: put in your layup's."));
+    const rows = on.map((x) => [x.label, +(x.y * 1e3).toFixed(0), +(x.height * 1e3).toFixed(0), +(x.length * 1e3).toFixed(0), +(x.thickness * 1e3).toFixed(1), +x.toe.toFixed(1), +x.cant.toFixed(1), x.louvres, x.material, +x.mass.toFixed(3)]);
+    wrap.replaceChildren(resinCtl(), el("div", { class: "ctl" }, wingSeg, el("span", { class: "muted" }, `${on.length} plate${on.length === 1 ? "" : "s"} each side · span ${(f1.span * 1e3).toFixed(0)} mm · planform ${f1.area.toFixed(3)} m²`)),
+      chips, wdPlateViews(wing, WD.plate), form,
+      el("div", { class: "kpis", style: "margin-top:8px" }, tile("Aspect ratio", f1.AR.toFixed(2), "", "span² ÷ planform area"),
+        tile("Outer plate's working height", (f1.h * 1e3).toFixed(0), "mm", "height × cos(cant), less louvre leak, plus footplate, over the chord it covers"),
+        tile("Effective aspect ratio", f1.ARe.toFixed(2), "", delta(f1.ARe, f0.ARe, 2, "")),
+        tile("Section downforce the wing keeps", (100 * f1.keep).toFixed(0), "%", delta(100 * f1.keep, 100 * f0.keep, 1, " points")),
+        tile("Drag of plates turned to the air, 15 m/s", (f1.cdaToe * q15).toFixed(1), "N", "toe, kick and bow make each plate a small wing"),
+        tile("Plates' mass", on.reduce((t, x) => t + x.mass, 0).toFixed(2), "kg", delta(wdPlateMassChange(wing), 0, 2, " kg"))),
+      el("details", {}, el("summary", { class: "muted", style: "cursor:pointer" }, "Every plate of this wing in a table"), table({ columns: ["plate", "out [mm]", "height [mm]", "length [mm]", "thick [mm]", "toe [°]", "cant [°]", "louvres", "material", "pair [kg]"], rows })),
+      el("div", { class: "note warn" }, "Sizes and positions start from the plates' outlines in the CAD. The aerodynamic effect is an estimate: the outer plate raises the wing's effective aspect ratio to AR × (1 + 1.9 × working height ÷ span) (Hoerner), and lifting-line theory gives the share of the two-dimensional downforce a wing of that aspect ratio keeps. Cant, louvres, footplate and chord cover adjust the working height; toe, kick and bow are counted as the plate's own induced drag. Inner plates count for mass and drag only; corner radius, sweep and rake change the area and mass. Densities are typical values: put in your layup's."));
   };
   ctx.local();
 }, { wide: true });
