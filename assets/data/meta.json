@@ -1,7 +1,7 @@
 {
- "built": "2026-12-12 18:12",
- "commit": "0ffec6d",
- "bundle_kB": 754,
+ "built": "2026-12-16 17:29",
+ "commit": "fa64d7e",
+ "bundle_kB": 759,
  "files": [
   "IC/fsae_vd/__init__.py",
   "IC/fsae_vd/adjust.py",
@@ -40,6 +40,7 @@
   "IC/fsae_vd/units.py",
   "IC/fsae_vd/validate.py",
   "IC/fsae_vd/vehicle.py",
+  "IC/fsae_vd/wheel.py",
   "IC/fsae_pt/__init__.py",
   "IC/fsae_pt/calibrate.py",
   "IC/fsae_pt/config.py",

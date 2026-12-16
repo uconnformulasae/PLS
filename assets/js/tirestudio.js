@@ -11,6 +11,28 @@
     return stuLerp(fz, L, F);
   };
   const corners = [["fo", "FRONT OUTSIDE"], ["fi", "FRONT INSIDE"], ["ro", "REAR OUTSIDE"], ["ri", "REAR INSIDE"]];
+  /* the wheel the tire sits on (fsae_vd.wheel): the rim, its spin inertia, where the hub face is, how the upright clears it */
+  /* each wheel's spin inertia as the lap uses it: tire + rim + hub / rotor (+ the rear's driveline share) */
+  const inertiaRows = (I) => {
+    if (!I || !I.front) return [];
+    const k = (x) => (x == null ? "–" : fmtN(x, 3)), f = I.front, r = I.rear;
+    const how = f.calculated ? "calculated" : "given in the inputs";
+    return [stuKv(`Wheel spin inertia F / R (${how})`, `${k(f.total)} / ${k(r.total)} kg·m²`),
+      stuKv("  tire + rim + hub / rotor, front", `${k(f.tire)} + ${k(f.rim)} + ${k(f.hub_rotor)}`),
+      stuKv("  tire + rim + hub / rotor + driveline, rear", `${k(r.tire)} + ${k(r.rim)} + ${k(r.hub_rotor)} + ${k(r.driveline)}`)];
+  };
+  const wheelRows = (w) => {
+    if (!w) return [];
+    const mm = (x) => `${fmtN(x * 1000)} mm`, f = w.fit || {}, fr = f.front, rr = f.rear;
+    const clr = (q) => (q && q.least_clearance != null ? mm(q.least_clearance) : "–");
+    return [el("h4", {}, "Wheel"),
+      stuKv("Rim", `${w.name || "rim"} ${fmtN(w.diameter / 0.0254)} × ${fmtN(w.width / 0.0254, 1)} ET${fmtN(w.offset * 1000)}`),
+      stuKv("Rim mass", `${fmtN(w.mass, 2)} kg (${fmtN(w.mass / 0.45359237, 1)} lb)`),
+      ...inertiaRows(w.inertia),
+      fr ? stuKv("Hub face from centre line F / R", `${fmtN(fr.hub_face_y * 1000)} / ${rr ? fmtN(rr.hub_face_y * 1000) : "–"} mm`) : null,
+      fr ? stuKv("Upright to barrel F / R", `${clr(fr)} / ${clr(rr)}`) : null,
+      el("p", { class: "stu-note" }, `ET is the hub face's distance from the rim's centre plane, + outboard: ET${fmtN(w.offset * 1000)} puts it ${fmtN(w.offset * 1000)} mm outboard of the tire's centre, so the lower ball joint sits inside the barrel ("upright to barrel" is the closest upright point's clearance to the barrel's inside). The tire model's TTC fit is the 8 in rim run, so it matches this wheel; the wheel spin inertia is the tire's (binder), the rim's (from its mass and size) and the hub and rotor's (assumed until weighed), plus each rear wheel's share of the driveline. Put measured numbers in the tire and tire-dynamics inputs and it recalculates.`)];
+  };
 
   studio({
     page: "tires", id: "tirestudio", title: "Tire studio", short: "tire",
@@ -44,7 +66,8 @@
         stuKv("Peak Fx drive / brake (rear)", `${fmtN(cr.peak_fx_drive)} / ${fmtN(cr.peak_fx_brake)} N`),
         stuKv("Static camber F / R", `${fmtN(s.camber_front, 2)}° / ${fmtN(s.camber_rear, 2)}°`),
         r.vertical ? stuKv("Vertical stiffness F / R", `${fmtN(r.vertical.front / 175.127)} / ${fmtN(r.vertical.rear / 175.127)} lbf/in`) : null,
-        stuKv("Rig-to-track scale λ", fmtN(r.lambda_mu, 3)), stuKv("Radius × width", `${fmtN(r.radius / 0.0254, 1)} × ${fmtN(r.width / 0.0254, 1)} in`)].filter(Boolean);
+        stuKv("Rig-to-track scale λ", fmtN(r.lambda_mu, 3)), stuKv("Radius × width", `${fmtN(r.radius / 0.0254, 1)} × ${fmtN(r.width / 0.0254, 1)} in`),
+        ...wheelRows(r.wheel)].filter(Boolean);
     },
     steps: [
       { name: "Slip angle", foot: "MF 6.1 PURE LATERAL FORCE · λ APPLIED · TURN-RELATIVE CAMBER 0° · THE SAME TIRE THE LAP AND THE MULTIBODY CAR USE",

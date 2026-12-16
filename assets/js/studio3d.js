@@ -53,19 +53,61 @@ function gearGeo(r, teeth, w, pointed = false) {
   return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -w / 2).rotateX(Math.PI / 2);
 }
 const sprocketR = (N, p = 0.015875) => p / (2 * Math.sin(Math.PI / N));
-/* a wheel: tire (lathe), rim, five spokes, hub; axis along y. spin is the part that turns. */
-function wheel(Rt, wt, Rr, tireMat, rimMat) {
+/* The wheel: the tire on the team's rim, a BRAID Sturace FSAE (spin-forged one-piece aluminium, 10 in bead seat,
+   8 in barrel, offset ET23: the hub face 23 mm outboard of the rim's centre plane, so the face sits deep in the
+   wheel). The 10 in Sturace face is a dish with eight slots round its edge, four lug holes with four lightening holes
+   between them, and a centre bore. Axis along y; side = +1 for a left wheel (outboard +y), -1 for a right one.
+   spin is the part that turns; userData.tire is the tire mesh. */
+const RIM = { name: "BRAID Sturace FSAE", width: 0.2032, offset: 0.023, mass: 2.676, flange: 0.0173, wall: 0.004, pcd: 0.1, lugs: 4, slots: 8 };
+function rimOf(K) { const c = (k, d) => (K && K.cur ? K.cur("vehicle:tires." + k, d) : d) ?? d;
+  return Object.assign({}, RIM, { name: c("rim_name", RIM.name), width: c("rim_width", RIM.width), offset: c("rim_offset", RIM.offset), mass: c("rim_mass", RIM.mass) }); }
+function sturace(Rr, R, rimMat) {
+  const g = new THREE.Group(), W = R.width / 2, F = R.flange, t = R.wall, e = R.offset;
+  // the barrel in section (outboard is +y): flange lips, bead seats with their safety humps, the drop centre
+  const outer = [[-W - 0.007, Rr + F - 0.003], [-W - 0.006, Rr + F], [-W - 0.002, Rr + F - 0.002], [-W + 0.001, Rr + 0.004], [-W + 0.003, Rr],
+    [-W + 0.016, Rr + 0.001], [-W + 0.02, Rr + 0.0025], [-W + 0.024, Rr], [-W + 0.03, Rr - 0.004],
+    [e + 0.05, Rr - 0.004], [e + 0.06, Rr - 0.013], [W - 0.04, Rr - 0.013], [W - 0.03, Rr - 0.002],
+    [W - 0.024, Rr], [W - 0.02, Rr + 0.0025], [W - 0.016, Rr + 0.001], [W - 0.003, Rr], [W - 0.001, Rr + 0.004], [W + 0.002, Rr + F - 0.002], [W + 0.006, Rr + F], [W + 0.007, Rr + F - 0.003]];
+  const prof = outer.map(([y, r]) => new THREE.Vector2(r, y));
+  for (let i = outer.length - 1; i >= 0; i--) { const [y, r] = outer[i], inn = Math.abs(y) > W - 0.001 ? r - 0.0035 : r - t; prof.push(new THREE.Vector2(Math.max(0.01, inn), y)); }
+  prof.push(prof[0].clone());
+  g.add(mesh(new THREE.LatheGeometry(prof, 64), rimMat));
+  // the face: a flat disc at the hub face with its holes, and the dish curving out to the barrel
+  const rf = Rr - 0.03, s = new THREE.Shape(); s.absarc(0, 0, rf, 0, Math.PI * 2, false);
+  const hole = (f) => { const h = new THREE.Path(); f(h); s.holes.push(h); };
+  hole((h) => h.absarc(0, 0, 0.028, 0, Math.PI * 2, true));                                                   // centre bore
+  for (let i = 0; i < R.lugs; i++) { const a = (i / R.lugs) * Math.PI * 2 + Math.PI / 4, b = a + Math.PI / R.lugs;
+    hole((h) => h.absarc((R.pcd / 2) * Math.cos(a), (R.pcd / 2) * Math.sin(a), 0.0065, 0, Math.PI * 2, true));   // lug holes
+    hole((h) => h.absarc(0.056 * Math.cos(b), 0.056 * Math.sin(b), 0.011, 0, Math.PI * 2, true)); }               // lightening holes
+  const r1 = rf - 0.016, r0 = rf - 0.03, hw = (r1 - r0) / 2, rm = (r1 + r0) / 2, span = (Math.PI * 2 / R.slots) * 0.45;
+  for (let i = 0; i < R.slots; i++) { const a0 = (i / R.slots) * Math.PI * 2 - span / 2, a1 = a0 + span;
+    hole((h) => { h.absarc(0, 0, r1, a0, a1, false); h.absarc(rm * Math.cos(a1), rm * Math.sin(a1), hw, a1, a1 + Math.PI, false);
+      h.absarc(0, 0, r0, a1, a0, true); h.absarc(rm * Math.cos(a0), rm * Math.sin(a0), hw, a0 + Math.PI, a0 + 2 * Math.PI, false); }); }
+  const face = mesh(new THREE.ExtrudeGeometry(s, { depth: 0.006, bevelEnabled: false, curveSegments: 10 }).rotateX(-Math.PI / 2).translate(0, e, 0), rimMat);
+  g.add(face);
+  const dish = [[rf - 0.002, e], [rf + 0.006, e + 0.01], [Rr - 0.012, e + 0.036], [Rr - 0.006, e + 0.05], [Rr - 0.0105, e + 0.05], [Rr - 0.016, e + 0.038], [rf + 0.002, e + 0.008], [rf - 0.002, e + 0.006]]
+    .map(([r, y]) => new THREE.Vector2(r, y)); dish.push(dish[0].clone());
+  g.add(mesh(new THREE.LatheGeometry(dish, 64), rimMat));
+  // the hub behind the face, its studs and nuts, the valve
+  const dark = rimMat.transparent ? rimMat : mat(0x3a3f47, { metalness: 0.7, roughness: 0.4 });
+  const hub = mesh(cylY(0.045, 0.03, 24), dark); hub.position.y = e - 0.015; g.add(hub);
+  for (let i = 0; i < R.lugs; i++) { const a = (i / R.lugs) * Math.PI * 2 + Math.PI / 4, n = mesh(cylY(0.0085, 0.012, 6), dark);
+    n.position.set((R.pcd / 2) * Math.cos(a), e + 0.012, -(R.pcd / 2) * Math.sin(a)); g.add(n); }
+  const valve = mesh(cylY(0.004, 0.02, 8), dark); valve.position.set(0, e + 0.035, -(Rr - 0.02)); valve.rotation.x = 0.5; g.add(valve);
+  return g;
+}
+function wheel(Rt, wt, Rr, tireMat, rimMat, side = 1, R = RIM) {
   const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin);
-  const k = Math.min(0.03, wt * 0.18), prof = [];
-  prof.push(new THREE.Vector2(Rr, -wt / 2), new THREE.Vector2(Rt - k, -wt / 2));
+  const k = Math.min(0.03, wt * 0.18), bw = R.width / 2, H = Rt - Rr, prof = [];
+  // the tire in section: beads on the 8 in rim (wider than the 7.5 in tread), the walls up to the shoulders
+  const wall = (t) => -(lerp(bw + 0.004, wt / 2, t) + 0.006 * Math.sin(Math.PI * t));
+  for (let i = 0; i <= 6; i++) { const t = i / 6; prof.push(new THREE.Vector2(Rr + 0.004 + (Rt - k - Rr - 0.004) * t, wall(t))); }
   for (let i = 1; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI / 2; prof.push(new THREE.Vector2(Rt - k + k * Math.cos(a), -wt / 2 + k + k * Math.sin(a))); }
   for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; prof.push(new THREE.Vector2(Rt - k + k * Math.cos(a), wt / 2 - k + k * Math.sin(a))); }
-  prof.push(new THREE.Vector2(Rr, wt / 2));
-  spin.add(mesh(new THREE.LatheGeometry(prof, 48), tireMat));
-  spin.add(mesh(cylY(Rr * 0.98, wt * 0.92, 32, true), rimMat));
-  for (let i = 0; i < 5; i++) { const s = box(Rr * 0.9, 0.012, 0.022, rimMat); const a = (i / 5) * Math.PI * 2; s.position.set(Math.cos(a) * Rr * 0.45, wt * 0.3, Math.sin(a) * Rr * 0.45); s.rotation.y = -a; spin.add(s); }
-  spin.add(mesh(cylY(0.035, wt * 0.5, 16), rimMat));
-  g.userData.spin = spin;
+  for (let i = 0; i <= 6; i++) { const t = 1 - i / 6; prof.push(new THREE.Vector2(Rr + 0.004 + (Rt - k - Rr - 0.004) * t, -wall(t))); }
+  const tire = mesh(new THREE.LatheGeometry(prof, 48), tireMat); spin.add(tire);
+  const rim = sturace(Rr, R, rimMat); rim.scale.y = side; spin.add(rim);
+  g.userData.spin = spin; g.userData.tire = tire; g.userData.rim = rim; g.userData.side = side;
   return g;
 }
 /* a flat arrow from a to b */
@@ -307,9 +349,10 @@ function carAround(K, { frame = true, susp = true, wheels = true, solidWheels = 
     for (const a of ["front", "rear"]) for (const s of [1, -1]) for (const [p, q] of K.geo.hardpoints.links) { const A = cs[a].pts[p], B = cs[a].pts[q]; if (A && B) pr.push([sideP(A, s), sideP(B, s)]); }
     g.add(line(pr, C.sky, 0.4));
   }
+  const rimSpec = rimOf(K); out.rim = rimSpec;
   if (wheels) for (const a of ["front", "rear"]) for (const s of [1, -1]) {
     const w = cs[a].w, wh = wheel(w.tire_diameter / 2, w.tire_width, w.rim_diameter / 2,
-      solidWheels ? mat(0x1b1f26, { roughness: 0.9 }) : glass(0x8090b0, 0.16), solidWheels ? mat(0x9aa3ae) : glass(0x8090b0, 0.12));
+      solidWheels ? mat(0x1b1f26, { roughness: 0.9 }) : glass(0x8090b0, 0.16), solidWheels ? mat(0xa9b0b8, { metalness: 0.6, roughness: 0.35 }) : glass(0x8090b0, 0.12), s, rimSpec);
     wh.position.set(w.x_offset, s * w.half_track, w.tire_diameter / 2); g.add(wh);
     out.wheels[(a === "front" ? "f" : "r") + (s > 0 ? "l" : "r")] = wh;
   }
@@ -981,15 +1024,16 @@ MODELS.tirestudio = (K) => {
      bows out by about √(3·D·(H−D)/8)), the wall on the side the tread is pushed towards bowing more. Cornering and
      drive or braking force push the tread over the rim (carcass stiffness), most at the road and fading round the
      tire, and in the patch the tread is pushed sideways by the slip angle. */
-  function softTire(Rt, wt, Rr) {
-    const k = Math.min(0.03, wt * 0.18), H = Rt - Rr, ht = wt / 2 - k, prof = [];
+  function softTire(Rt, wt, Rr, rw) {
+    const k = Math.min(0.03, wt * 0.18), H = Rt - Rr, ht = wt / 2 - k, prof = [], bw = rw / 2;
+    const wallY = (t) => lerp(bw + 0.004, wt / 2, t) + 0.006 * Math.sin(Math.PI * t);                                // bead on the rim's flange, out to the shoulder
     const add = (r, y) => prof.push({ r, y, t: (r - Rr) / H, sw: clamp((Math.abs(y) - ht) / k, 0, 1), sd: Math.sign(y), yc: clamp(y, -ht, ht) });
     const NS = 8, NT = 16;
-    for (let i = 0; i <= NS; i++) add(Rr + (Rt - k - Rr) * i / NS, -wt / 2);                                         // inner sidewall, bead up
+    for (let i = 0; i <= NS; i++) add(Rr + 0.004 + (Rt - k - Rr - 0.004) * i / NS, -wallY(i / NS));                  // inner sidewall, bead up
     for (let i = 1; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI / 2; add(Rt - k + k * Math.cos(a), -ht + k * Math.sin(a)); }
     for (let i = 1; i < NT; i++) add(Rt, -ht + (2 * ht * i) / NT);                                                    // tread
     for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; add(Rt - k + k * Math.cos(a), ht + k * Math.sin(a)); }
-    for (let i = 1; i <= NS; i++) add(Rt - k - (Rt - k - Rr) * i / NS, wt / 2);                                       // outer sidewall, down to the bead
+    for (let i = 1; i <= NS; i++) add(Rt - k - (Rt - k - Rr - 0.004) * i / NS, wallY(1 - i / NS));                   // outer sidewall, down to the bead
     const NA = 150, J = prof.length, phis = [];                                                                       // angles packed close at the road
     for (let i = 0; i < NA; i++) { const u = -1 + (2 * i) / NA; phis.push(Math.PI * Math.sign(u) * Math.abs(u) ** 1.7); }
     const pos = new Float32Array(NA * J * 3), col = new Float32Array(NA * J * 3), idx = [];
@@ -1043,8 +1087,8 @@ MODELS.tirestudio = (K) => {
   const tm = (c, op) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
   const patchG = new THREE.Group(), readG = new THREE.Group(), P = {};
   for (const [k, a, s] of KEYS) {
-    const wh = car.wheels[k], w = cs[a].w, spin = wh.userData.spin; spin.remove(spin.children[0]);                    // the rigid tire goes; the soft one stays upright with the wheel
-    const tire = softTire(w.tire_diameter / 2, w.tire_width, w.rim_diameter / 2); wh.add(tire.obj);
+    const wh = car.wheels[k], w = cs[a].w; wh.userData.spin.remove(wh.userData.tire);                                // the rigid tire goes; the soft one stays upright with the wheel
+    const tire = softTire(w.tire_diameter / 2, w.tire_width, w.rim_diameter / 2, car.rim.width); wh.add(tire.obj);
     const g = new THREE.Group(); g.matrixAutoUpdate = false;
     const grip = mesh(fan(NP), tm(C.teal, 0.3)), slid = mesh(fan(NP), tm(C.orange, 0.4)), line = mesh(band(NP), tm(C.teal, 0.6)), halo = mesh(band(NP), tm(0xffffff, 0.12));
     [grip, slid, halo, line].forEach((x, i) => { x.renderOrder = 20 + i; g.add(x); }); patchG.add(g);
@@ -1086,8 +1130,10 @@ MODELS.tirestudio = (K) => {
   const ag = new THREE.Group(), arrs = {}; for (const [k] of KEYS) { const ar = arrow(C.teal); ag.add(ar); arrs[k] = ar; }
   const slip = new THREE.Group(), head = arrow(C.white), vel = arrow(C.yellow); slip.add(head, vel);
   const ground = (k) => { const p = car.wheels[k].position; return v3(p.x, p.y, 0.012); };
-  const tr = `${fmt(cs.front.w.tire_diameter / 0.0254)} × ${fmt(cs.front.w.tire_width / 0.0254, 1)}-${fmt(cs.front.w.rim_diameter / 0.0254)}`;
-  K.add("tire", `Tire ${tr}`, `The slick the lap simulation and the multibody car drive on (its MF 6.1 fit is in the diagram view). It leans with the lap's camber and turns with the steering, and deforms with the load, real size: the beads stay on the rim, the tread is squashed flat on the road (load ÷ the tire table's vertical stiffness), the sidewalls shorten and bow out, and cornering and drive or braking push the tread over the rim (carcass stiffness ${fmt(ky / 1000)} N/mm sideways, ${fmt(kx / 1000)} N/mm fore and aft). The tread is tinted by its temperature.`, flG, () => fl.position.clone().add(v3(0.1, 0.05, cs.front.R * 1.6)), C.dark);
+  const tr = `${fmt(cs.front.w.tire_diameter / 0.0254)} × ${fmt(cs.front.w.tire_width / 0.0254, 1)}-${fmt(cs.front.w.rim_diameter / 0.0254)}`, RS = car.rim;
+  const rimTxt = `${RS.name} ${fmt(cs.front.w.rim_diameter / 0.0254)} × ${fmt(RS.width / 0.0254, 1)} ET${fmt(RS.offset * 1000)}`;
+  const lbj = cs.front.pts.UPRI_LowPnt, wf = cs.front.w, lbjAx = lbj ? (lbj.y - wf.half_track) * 1000 : null, lbjClr = lbj ? (wf.rim_diameter / 2 - RIM.wall - Math.hypot(lbj.x - wf.x_offset, lbj.z - wf.tire_diameter / 2)) * 1000 : null;
+  K.add("tire", `Tire ${tr} on ${rimTxt}`, `The wheel: a ${RS.name} rim (spin-forged one-piece aluminium, ${fmt(RS.mass, 2)} kg; ${fmt(RS.width / 0.0254, 1)} in barrel, eight-slot dished face, four lugs) with the hub face ${fmt(RS.offset * 1000)} mm outboard of the rim's centre plane (ET${fmt(RS.offset * 1000)}), so the face sits deep in the wheel and the lower ball joint tucks inside the barrel${lbj ? ` (${fmt(-lbjAx)} mm inboard of the tire's centre plane, ${fmt(lbjClr)} mm inside the barrel)` : ""}. The tire's beads sit on the ${fmt(RS.width / 0.0254, 1)} in rim, wider than its ${fmt(cs.front.w.tire_width / 0.0254, 1)} in tread, so the walls lean in to the shoulders; the tire model's TTC fit is the ${fmt(RS.width / 0.0254)} in rim run. The slick the lap simulation and the multibody car drive on (its MF 6.1 fit is in the diagram view). It leans with the lap's camber and turns with the steering, and deforms with the load, real size: the beads stay on the rim, the tread is squashed flat on the road (load ÷ the tire table's vertical stiffness), the sidewalls shorten and bow out, and cornering and drive or braking push the tread over the rim (carcass stiffness ${fmt(ky / 1000)} N/mm sideways, ${fmt(kx / 1000)} N/mm fore and aft). The tread is tinted by its temperature.`, flG, () => fl.position.clone().add(v3(0.1, 0.05, cs.front.R * 1.6)), C.dark);
   K.add("patch", "Contact patches", `Where each tire's tread meets the road, outlined on the tire itself (seen through it, since it is underneath): its shape from the tire squashed against the road, so it grows with load and is longer on the loaded shoulder with camber; its colour from the tread temperature (blue cold, teal at the ${fmt(T_.opt)} °C optimum, yellow warm, red hot); thicker as more of the grip is used. Teal inside, and on the tread: the part gripping; orange: the part sliding. The tread in the patch is pushed sideways by the slip angle (shown ×${EXG}).`, patchG, () => ground("fr"), C.teal);
   K.add("readouts", "Patch readouts", "Beside each tire: inner or outer, load, slip angle, friction coefficient and how much of it is used, how much of the patch slides, slip ratio, tread and core temperatures, how far the tire is squashed and how far the tread is pushed over the rim.", readG, () => readG.children[0].position.clone(), C.white);
   K.add("forces", "Tire forces", "Each tire's force on the car: cornering plus drive or braking, in proportion to its load.", ag, () => ground("rr").add(v3(0, 0, 0.05)), C.teal);
