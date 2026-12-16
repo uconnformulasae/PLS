@@ -37,58 +37,75 @@ export class TopoRun {
   async start() {
     const t0 = performance.now(), spec = this.spec;
     this.m = setup(Object.assign({}, spec, { loads: [], tol: this.tol }));
+    if (spec.pnorm) this.m.pnorm = spec.pnorm;
     this.workers = [];
     try {
       await this.startWorkers(spec);
       const history = [], goal = this.goal;
       let converged = false, best = null, note = "";
       for (let it = 0; it < this.maxit && !this.stopped; it++) {
-        const ces = await this.solveAll();
+        const { ces, disp } = await this.solveAll();
         if (this.stopped) break;
-        const r = design(this.m, ces);
+        const r = design(this.m, ces, disp);
         r.seconds = (performance.now() - t0) / 1000;
         history.push({ it: r.it, compliance: r.compliance, volume: r.volume, change: r.change, cases: r.cases, beta: r.beta, grey: r.grey });
         this.onIter(Object.assign({ xPhys: this.m.xPhys, volfrac: this.m.volfrac, solver: this.gpu ? "GPU" : "CPU" }, r));
         if (!settled(this.m, history)) continue;
         if (!goal) { converged = true; break; }
-        // lightest at a safety factor: check the stress, keep this design if it passes and take material away again
-        const sf = await this.safety();
-        if (sf >= goal.sf) {
+        /* lightest that meets the limits (a safety factor on yield, and a largest displacement if one is set): check them,
+           keep this design if it passes and take material away again */
+        const { sf, dmax } = await this.safety(), dOk = !(goal.umax > 0) || dmax <= goal.umax;
+        if (sf >= goal.sf && dOk) {
           best = { x: Float64Array.from(this.m.x), xPhys: Float64Array.from(this.m.xPhys), volfrac: this.m.volfrac, sf };
-          const next = Math.max(this.spec.minVolfrac || 0.02, this.m.volfrac * Math.min(0.9, Math.max(0.55, Math.sqrt(goal.sf / sf))));
+          const room = Math.min(sf / goal.sf, goal.umax > 0 ? goal.umax / Math.max(1e-12, dmax) : Infinity);
+          const next = Math.max(this.spec.minVolfrac || 0.02, this.m.volfrac * Math.min(0.9, Math.max(0.55, Math.sqrt(1 / room))));
           if (next >= this.m.volfrac - 1e-4) { converged = true; note = "the smallest volume fraction tried still meets the safety factor"; break; }
           this.m.volfrac = next; this.m.stage = 0; this.m.mv.fill(this.m.move);
-          this.onIter(Object.assign({ xPhys: this.m.xPhys, volfrac: next, note: `safety factor ${sf.toFixed(2)}: taking more material away (volume fraction ${next.toFixed(3)})` }, r));
+          this.onIter(Object.assign({ xPhys: this.m.xPhys, volfrac: next, note: `safety factor ${sf.toFixed(2)}${goal.umax > 0 ? `, largest displacement ${(dmax * 1e3).toFixed(3)} mm` : ""}: taking more material away (volume fraction ${next.toFixed(3)})` }, r));
         } else {
-          if (best) { this.m.x.set(best.x); this.m.xPhys.set(best.xPhys); this.m.volfrac = best.volfrac; converged = true; note = `lightest design that keeps a safety factor of ${goal.sf}`; }
-          else { note = `even the first design (volume fraction ${this.m.volfrac.toFixed(3)}) has a safety factor of ${sf.toFixed(2)}, under ${goal.sf}: start with more material`; }
+          if (best) { this.m.x.set(best.x); this.m.xPhys.set(best.xPhys); this.m.volfrac = best.volfrac; converged = true; note = `lightest design that keeps a safety factor of ${goal.sf}${goal.umax > 0 ? ` and a largest displacement under ${(goal.umax * 1e3).toFixed(3)} mm` : ""}`; }
+          else { note = `even the first design (volume fraction ${this.m.volfrac.toFixed(3)}) ${sf < goal.sf ? `has a safety factor of ${sf.toFixed(2)}, under ${goal.sf}` : `moves ${(dmax * 1e3).toFixed(3)} mm, over ${(goal.umax * 1e3).toFixed(3)} mm`}: start with more material`; }
           break;
         }
       }
       // the final 0/1 design's compliances and stresses
-      const { cases, stress, xs, added } = await this.evaluateAll();
-      if (added) { for (let a = 0; a < xs.length; a++) if (xs[a]) this.m.xPhys[a] = Math.max(this.m.xPhys[a], 1); note = (note ? note + "; " : "") + `${added} element(s) added to join a boss the threshold had cut off`; }
-      return { xPhys: Float32Array.from(this.m.xPhys), act: this.m.act, stress, cases, history, converged, stopped: this.stopped, note, volfrac: this.m.volfrac, seconds: (performance.now() - t0) / 1000, solver: this.gpu ? "GPU" : "CPU", gpuNote: this.gpuNote || "" };
+      const { cases, stress, disp, xs, added } = await this.evaluateAll();
+      if (added) { for (let a = 0; a < xs.length; a++) if (xs[a]) this.m.xPhys[a] = Math.max(this.m.xPhys[a], 1); note = (note ? note + "; " : "") + `${added} element(s) added to join a boss the threshold had cut off, or members touching only at an edge (a hinge)`; }
+      return { xPhys: Float32Array.from(this.m.xPhys), act: this.m.act, stress, cases, disp, history, converged, stopped: this.stopped, note, volfrac: this.m.volfrac, seconds: (performance.now() - t0) / 1000, solver: this.gpu ? "GPU" : "CPU", gpuNote: this.gpuNote || "" };
+    } finally { (this.workers || []).forEach((w) => w.terminate()); }
+  }
+  /* Verification (Export & verify): no optimization; the design space itself (a rebuilt CAD body) is the part, every
+     element solid but those kept empty, solved tightly under every load case for its stresses and displacements. */
+  async verify() {
+    const t0 = performance.now(), spec = this.spec;
+    this.m = setup(Object.assign({}, spec, { loads: [], tol: this.tol }));
+    try {
+      await this.startWorkers(spec);
+      const xs = Float64Array.from(this.m.passive, (p) => (p === -1 ? 0 : 1));
+      const got = await Promise.all(this.workers.map((w) => this.post(w, { type: "evaluate", xs })));
+      const cases = [], stress = [], disp = []; this.share.forEach((ks, i) => ks.forEach((k, j) => { cases[k] = got[i].c[j]; stress[k] = got[i].s[j]; disp[k] = got[i].disp?.[j] ?? NaN; }));
+      return { xPhys: Float32Array.from(xs), act: this.m.act, stress, cases, disp, history: [], converged: true, stopped: false, note: "verification of the body as it is", volfrac: 1, seconds: (performance.now() - t0) / 1000, solver: this.gpu ? "GPU" : "CPU", gpuNote: this.gpuNote || "", verify: true };
     } finally { (this.workers || []).forEach((w) => w.terminate()); }
   }
   /* The 0/1 part of the current design (x > 0.5), solved by every worker for its cases. */
   async evaluateAll() {
     const { xs, added } = solid01(this.m);
     const got = await Promise.all(this.workers.map((w) => this.post(w, { type: "evaluate", xs })));
-    const cases = [], stress = []; this.share.forEach((ks, i) => ks.forEach((k, j) => { cases[k] = got[i].c[j]; stress[k] = got[i].s[j]; }));
-    return { cases, stress, xs, added };
+    const cases = [], stress = [], disp = []; this.share.forEach((ks, i) => ks.forEach((k, j) => { cases[k] = got[i].c[j]; stress[k] = got[i].s[j]; disp[k] = got[i].disp?.[j] ?? NaN; }));
+    return { cases, stress, disp, xs, added };
   }
-  /* Yield safety factor of the current design: 99th-percentile von Mises of its 0/1 part, worst load case. */
+  /* Yield safety factor of the current design (99th-percentile von Mises of its 0/1 part, worst load case) and its
+     largest displacement [m] over the cases. */
   async safety() {
-    const { stress, xs } = await this.evaluateAll();
+    const { stress, disp, xs } = await this.evaluateAll();
     let worst = 0;
     for (const s of stress) { const a = []; for (let i = 0; i < s.length; i++) if (xs[i] > 0.5) a.push(s[i]); a.sort((u, v) => u - v); if (a.length) worst = Math.max(worst, a[Math.floor(0.99 * (a.length - 1))]); }
-    return this.goal.yield_MPa / Math.max(1e-9, worst / 1e6);
+    return { sf: this.goal.yield_MPa / Math.max(1e-9, worst / 1e6), dmax: Math.max(0, ...disp.filter(Number.isFinite)) };
   }
   async solveAll() {
-    const x = this.m.xPhys, tol = cgTol(this.m), got = await Promise.all(this.workers.map((w) => this.post(w, { type: "solve", xPhys: x, tol })));
-    const ces = []; this.share.forEach((ks, i) => ks.forEach((k, j) => { ces[k] = got[i].ces[j]; }));
-    return ces;
+    const x = this.m.xPhys, tol = cgTol(this.m), got = await Promise.all(this.workers.map((w) => this.post(w, { type: "solve", xPhys: x, tol, disp: !!this.m.pnorm })));
+    const ces = [], disp = []; this.share.forEach((ks, i) => ks.forEach((k, j) => { ces[k] = got[i].ces[j]; disp[k] = got[i].disp?.[j] || 0; }));
+    return { ces, disp: this.m.pnorm ? disp : null };
   }
   stop() { this.stopped = true; }
 }

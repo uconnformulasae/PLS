@@ -2,7 +2,7 @@
    design the coordinator (run.js) sends. Module worker: new Worker(url, {type: "module"}).
    spec.gpu: the solves run on the GPU (gpu.js), all load cases in this one worker, sharing one stiffness per design;
    if the GPU cannot be set up the worker answers {type: "nogpu"} and the coordinator falls back to CPU workers. */
-import { setup, solveCases, stress, evaluate, buildHierarchy } from "./simp3d.js";
+import { setup, solveCases, stress, evaluate, buildHierarchy, maxDisp } from "./simp3d.js";
 import { GpuSolver } from "./gpu.js";
 
 let m = null, g = null, queue = Promise.resolve();
@@ -21,13 +21,14 @@ async function handle(d) {
     m.xPhys.set(d.xPhys);
     if (g) {
       await g.assemble(m.xPhys);
-      const ces = [], t = performance.now(); let cg = 0;
-      for (let k = 0; k < m.loads.length; k++) { cg += await g.solve(k, d.tol); ces.push(await g.energy(k)); }
-      self.postMessage({ type: "solved", ces, cg, gpu_ms: performance.now() - t }, ces.map((x) => x.buffer));
+      const ces = [], disp = [], t = performance.now(); let cg = 0;
+      for (let k = 0; k < m.loads.length; k++) { cg += await g.solve(k, d.tol); ces.push(await g.energy(k)); if (d.disp) disp.push(maxDisp(m, await g.readU(k), m.xPhys)); }
+      self.postMessage({ type: "solved", ces, disp, cg, gpu_ms: performance.now() - t }, ces.map((x) => x.buffer));
       return;
     }
+    m.pnorm = d.disp ? 1 : 0;
     const r = solveCases(m, m.loads.map((_, k) => k), d.tol);
-    self.postMessage({ type: "solved", ces: r.map((x) => x.ce), cg: m.cgIters }, r.map((x) => x.ce.buffer));
+    self.postMessage({ type: "solved", ces: r.map((x) => x.ce), disp: r.map((x) => x.d), cg: m.cgIters }, r.map((x) => x.ce.buffer));
     return;
   }
   if (d.type === "stress") {
@@ -41,11 +42,11 @@ async function handle(d) {
       m.xPhys.set(d.xs); await g.assemble(m.xPhys);
       const Us = [], its = [], t0 = performance.now();
       for (let k = 0; k < m.loads.length; k++) { its.push(await g.solve(k, 1e-5, 1000)); Us.push(await g.readU(k)); }
-      const t1 = performance.now(), c = Us.map((u, k) => sum(m.loads[k], u)), s = stress(m, Us);
+      const t1 = performance.now(), c = Us.map((u, k) => sum(m.loads[k], u)), s = stress(m, Us), disp = Us.map((u) => maxDisp(m, u, d.xs));
       m.xPhys.set(keep);
-      self.postMessage({ type: "evaluated", c, s, its, solve_ms: t1 - t0, stress_ms: performance.now() - t1 }, s.map((x) => x.buffer)); return;
+      self.postMessage({ type: "evaluated", c, s, disp, its, solve_ms: t1 - t0, stress_ms: performance.now() - t1 }, s.map((x) => x.buffer)); return;
     }
-    const r = evaluate(m, d.xs); self.postMessage({ type: "evaluated", c: r.compliance, s: r.stress }, r.stress.map((x) => x.buffer));
+    const r = evaluate(m, d.xs); self.postMessage({ type: "evaluated", c: r.compliance, s: r.stress, disp: r.disp }, r.stress.map((x) => x.buffer));
   }
 }
 // messages are handled one at a time (the GPU ones are asynchronous)

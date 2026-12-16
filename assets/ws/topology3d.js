@@ -20,8 +20,8 @@ import { prefs, setInput } from "./core/store.js";
 import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
-import { openDrawing, fromTopology, topologyMeta } from "./topo/drawing.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { openDrawing, fromTopology, fromMeshes, topologyMeta } from "./topo/drawing.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, verifyProblem, fitVerify, summariseVerify, verifyOpt, extrasOf, placePoint, GOALS, GOAL_NOTE, PULLS, pullKey, pullOf, AXN, regionsOf, newRegion, regionMesh, mfgNote, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -33,6 +33,7 @@ const T = {
   opt: withSaved(prefs.get("topo.opt", {})),
   custom: prefs.get("topo.custom", defaultCustom()),
   run: null, prob: null, res: null, live: null, msg: "", busy: false,
+  vcad: null, vo: { off: [0, 0, 0], mirror: false, place: null }, ver: null, vmsg: "", verifying: false, showVer: false,   // Export & verify
 };
 const save = () => { const o = Object.assign({}, T.opt); prefs.put("topo.opt", o); prefs.put("topo.custom", T.custom); };
 const bus = new EventTarget();
@@ -93,9 +94,13 @@ function mountSetup(host, app) {
     try { await loadsFor(app, car); } catch (e) { root.replaceChildren(el("div", { class: "empty" }, "The load cases could not be loaded: " + e.message)); return; }
     const part = currentPart(app), data = T.loads[car], mats = MATS(app), oe = optFor(o, part, mats);
     const busy = !!T.run;
-    const sec = (title, open, ...kids) => el("details", { class: "gx-sec", open: prefs.get("topo.sec." + title, open) || null, ontoggle: (e) => prefs.put("topo.sec." + title, e.target.open) }, el("summary", {}, title), ...kids);
+    const sec = (title, open, ...kids) => el("details", { class: "gx-sec", "data-sec": title, open: prefs.get("topo.sec." + title, open) || null, ontoggle: (e) => prefs.put("topo.sec." + title, e.target.open) }, el("summary", {}, title), ...kids);
+    // the study tree (the SolidWorks order): a numbered step per section, with what each has
+    const study = (n, title, ok, what, open, ...kids) => { const d = sec(title, open, ...kids); d.querySelector("summary").replaceChildren(el("span", { class: "tp-n" + (ok ? " ok" : "") }, ok ? "✓" : String(n)), " " + title, el("span", { class: "tp-sum" }, what)); return d; };
     // ---- part and loads
-    const partSec = sec("Part", true,
+    const nCases = part ? part.cases.filter((c, i) => ((o.caseOn || {})[part.key || "custom"] || {})[i] !== false).length : 0;
+    const nHeld = part ? part.pickups.filter((q) => q.role === "support").length : 0;
+    const partSec = study(1, "Fixtures & loads", !!part && nCases > 0 && nHeld > 0, part ? `${nHeld} held · ${part.pickups.length - nHeld} loaded · ${nCases} case${nCases === 1 ? "" : "s"}` : "no part", true,
       row("Part", sel(PARTS, o.part, (v) => set("part", v)), null, part?.notes?.[0]),
       o.part !== "custom" ? row("Axle", sel({ front: "Front", rear: "Rear" }, o.axle, (v) => set("axle", v))) : null,
       o.part !== "custom" ? el("div", { class: "prop" }, el("label", {}, "Loads"),
@@ -108,7 +113,7 @@ function mountSetup(host, app) {
         T.loadsFrom[car] === "inputs" ? el("button", { class: "btn small", onclick: () => { delete T.loads[car]; changed("setup"); } }, "Back to the baseline") : null) : null);
     // ---- design space
     const fileIn = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf", hidden: true, onchange: async () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) await importCad(app, f); } });
-    const spaceSec = sec("Design space", true,
+    const spaceSec = study(2, "Design space", o.space === "box" || !!T.cad, o.space === "cad" ? (T.cad ? T.cad.name : "import a CAD body") : `box, ${o.pad} mm room${oe.thick > 0 ? `, ${oe.thick} mm plate` : ""}`, true,
       el("div", { class: "prop" }, el("label", {}, "Start from"),
         el("label", { class: "tp-radio" }, el("input", { type: "radio", name: "tp-space", checked: o.space === "cad" || null, onchange: () => set("space", "cad") }), " a 3-D CAD model (the part, or the room it may fill)"),
         el("label", { class: "tp-radio" }, el("input", { type: "radio", name: "tp-space", checked: o.space === "box" || null, onchange: () => set("space", "box") }), " a box around the pickups")),
@@ -125,19 +130,28 @@ function mountSetup(host, app) {
               el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.mirror || null, onchange: (e) => set("mirror", e.target.checked) }), " mirror (a right-side part)")))) : null) : null,
       o.space === "box" ? row("Room around the pickups", num(o.pad, (v) => set("pad", v), { min: 0, max: 80, step: 1 }), "mm", "The box is laid along the part's own axes.") : null,
       o.space === "box" ? row("Plate thickness", num(oe.thick, (v) => set("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm", "When the pickups lie in one plane (a rocker) the box is a plate this thick, with the pins' bores through it. 0: a box as thick as the largest boss.") : null);
-    // ---- optimization
-    const optSec = sec("Optimization", true,
+    // ---- goal (material and objective)
+    let Pm = null, pErr = null; try { Pm = problem(app); } catch (e) { pErr = e; }
+    const space_g = Pm ? Pm.meta.elements * (Pm.meta.grid.h_mm / 1e3) ** 3 * Pm.mat.rho * 1e3 : 0, h_mm = Pm?.meta.grid.h_mm || 0;
+    const goalSec = study(3, "Goal", true, `${mats[oe.material]?.name || oe.material} · ${GOALS[o.goal]?.split(" (")[0] || o.goal}`, true,
       row("Material", sel(Object.fromEntries(Object.entries(mats).map(([k, m]) => [k, m.name])), oe.material, (v) => set("material", v)), null,
         `${mats[oe.material]?.yield_MPa} MPa ${isComposite(oe.material) ? "allowable" : "yield"}, ${mats[oe.material]?.rho} kg/m³.` + (isComposite(oe.material) ? ` Laid up in ${mats[oe.material]?.resin} (set on the site's Wings or Topology page). A quasi-isotropic laminate: its in-plane stiffness, and a design allowable in place of the yield. Cut the part from carbon sheet (Made by: plate) with the loads in the plate; through the thickness a laminate is far weaker than this. Typical values: put in your supplier's.` : "")),
-      row("Goal", sel({ stiff: "Stiffest part for the material kept", light: "Lightest part that keeps a safety factor" }, o.goal, (v) => set("goal", v)), null,
-        o.goal === "light" ? "Starts from the material below, settles the shape, checks the stress, and takes material away again until the next step would fall under the safety factor." : "Minimum compliance (the most stiffness) for the share of the design space kept."),
+      row("Objective", sel(GOALS, o.goal, (v) => set("goal", v)), null, GOAL_NOTE[o.goal]));
+    // ---- constraints and manufacturing controls
+    const red = Math.round(100 * (1 - oe.volfrac)), memb = +o.member_mm > 0 ? +o.member_mm : 2 * o.rmin * h_mm;
+    const ctlSec = study(4, "Constraints & controls", true, `${o.goal === "light" ? `SF ${o.sf}` : `${red} % lighter`}${+o.umax > 0 ? ` · ≤ ${o.umax} mm` : ""} · member ${fmt(memb, 2)} mm · ${o.extrude ? "plate" : "3-D"}${mfgNote(o, part) ? " · " + mfgNote(o, part) : ""}`, false,
+      row(o.goal === "light" ? "Mass reduction to start from" : "Target mass reduction", num(red, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, 1 - v / 100))), { min: 10, max: 98, step: 1 }), "%",
+        Pm ? `Of the design space (${fmt(space_g, 3)} g of ${Pm.mat.name}): the part keeps ${100 - red} %, about ${fmt(oe.volfrac * space_g, 3)} g, of which the bosses round the pins are ${fmt(Pm.meta.bossFrac * space_g, 3)} g.` : pErr?.message ? pErr.message + "." : ""),
       o.goal === "light" ? row("Safety factor on yield", num(o.sf, (v) => set("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), null, "On the 99th-percentile von Mises stress of the worst load case.") : null,
-      row(o.goal === "light" ? "Material to start from" : "Material to keep", num(oe.volfrac, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, v))), { min: 0.02, max: 0.9, step: 0.01 }), "of the space",
-        (() => { try { const P = problem(app); const g = P.meta.elements * (P.meta.grid.h_mm / 1e3) ** 3 * P.mat.rho * 1e3; return `The volume fraction. The design space is ${fmt(g, 3)} g of ${P.mat.name}: ${fmt(oe.volfrac * 100, 3)} % is about ${fmt(oe.volfrac * g, 3)} g, of which the bosses round the pins are ${fmt(P.meta.bossFrac * g, 3)} g.`; } catch (e) { return e.message ? `The volume fraction: ${e.message}.` : "The volume fraction: the share of the design space the new part fills."; } })()),
+      row("Largest displacement", num(+o.umax || 0, (v) => set("umax", Math.max(0, v)), { min: 0, step: 0.01 }), "mm",
+        o.goal === "light" ? "A limit the lightest part must keep in every load case (0: none)." : "Checked on the result in every load case (0: none); with the objective Minimize mass it is a limit the optimizer keeps."),
+      row("Smallest member", num(+o.member_mm || +memb.toFixed(2), (v) => set("member_mm", Math.max(0, v)), { min: 0, step: 0.5 }), "mm",
+        `The thinnest member it may leave (about the density filter's diameter). ${h_mm ? `At this mesh (${fmt(h_mm, 3)} mm elements) the least is ${fmt(2.2 * h_mm, 3)} mm; ` : ""}larger gives fewer, thicker members (easier to machine). ${+o.member_mm > 0 ? "" : `Now set in elements (${o.rmin}).`}`),
+      +o.member_mm > 0 ? el("button", { class: "btn small", onclick: () => set("member_mm", 0) }, "Set it in elements instead") : row("…or in elements", num(o.rmin, (v) => set("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements"),
       row("Mesh", sel(RES, o.res, (v) => set("res", +v))),
       row("Made by", sel(MAKE, o.extrude ? "plate" : "free", (v) => set("extrude", v === "plate")), null, o.extrude ? MAKE_NOTE : null),
-      row("Smallest member", num(o.rmin, (v) => set("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements", "The density filter's radius: larger gives fewer, thicker members (easier to machine)."),
-      row("Iterations at most", num(o.maxit, (v) => set("maxit", Math.max(5, Math.round(v))), { min: 5, max: 300, step: 5 })));
+      row("Iterations at most", num(o.maxit, (v) => set("maxit", Math.max(5, Math.round(v))), { min: 5, max: 300, step: 5 })),
+      mfgRows(o, part, oe, set, row, num, sel, Pm));
     // ---- load cases
     let casesSec = null;
     if (part) {
@@ -154,7 +168,7 @@ function mountSetup(host, app) {
     let pickSec = null;
     if (part && o.part !== "custom") {
       pickSec = sec("Pickups", false, el("table", { class: "gx-t tp-picks" }, el("thead", {}, el("tr", {}, el("th", {}, "pickup"), el("th", {}, "role"), el("th", {}, "boss r [mm]"))),
-        el("tbody", {}, part.pickups.map((q) => el("tr", {}, el("td", {}, q.name),
+        el("tbody", {}, part.pickups.filter((q) => !q.yours).map((q) => el("tr", {}, el("td", {}, q.name),
           el("td", {}, sel(ROLES, q.role, (v) => { o.roles[`${part.key}.${q.name}`] = v; save(); changed("setup"); })),
           el("td", {}, num(q.boss_mm, (v) => { o.boss[`${part.key}.${q.name}`] = Math.max(1, v); save(); changed("setup"); }, { min: 1, max: 60, step: 0.5 })))))),
         el("div", { class: "prop-note" }, "Held pickups are fixed; loaded ones carry each case's force and moment; every boss is kept solid. Bolt holes are not cut: drill them in CAD."),
@@ -174,15 +188,128 @@ function mountSetup(host, app) {
         el("button", { class: "btn small", onclick: () => { P.push({ name: `pickup ${P.length + 1}`, p_mm: [0, 0, 0], boss_mm: 8, role: "support" }); put(); } }, "Add a pickup"),
         el("div", { class: "prop-note" }, "Car axes (x forward, y left, z up), mm. Hold at least one pickup and load at least one; forces in N, moments in N·m."));
     }
+    const tree = el("ol", { class: "tp-tree" }, ...[["Fixtures & loads", partSec], ["Design space", spaceSec], ["Goal", goalSec], ["Constraints & controls", ctlSec], ["Optimize", null], ["Export & verify", null], ["Drawing", null]].map(([t, d], i) =>
+      el("li", { class: (d ? (d.querySelector(".tp-n.ok") ? "ok" : "") : (T.res ? "ok" : "")) + (busy && i === 4 ? " on" : ""), title: d ? "Open this step" : "In the Result panel",
+        onclick: () => { if (d) { d.open = true; d.scrollIntoView({ block: "nearest" }); } else document.querySelector(".tp-res [data-sec]")?.scrollIntoView({ block: "nearest" }); } }, t)));
     const go = el("div", { class: "tp-go" },
       busy ? el("button", { class: "btn", onclick: () => T.run?.stop() }, "Stop") : el("button", { class: "btn primary", disabled: !part || null, onclick: () => optimize(app) }, "Optimize"),
       el("span", { class: "small muted" }, T.msg || ""));
-    root.replaceChildren(go, partSec, spaceSec, optSec, casesSec, pickSec);
+    if (o.part !== "custom" && part) partSec.append(el("div", { class: "tp-sub" }, extraSec(o, part, num, sel, busy)));
+    if (casesSec) partSec.append(el("div", { class: "tp-sub" }, casesSec));
+    if (pickSec) partSec.append(el("div", { class: "tp-sub" }, pickSec));
+    root.replaceChildren(go, tree, partSec, spaceSec, goalSec, ctlSec);
   };
   const on = (e) => { if (e.detail === "setup" || e.detail === "result" || e.detail === "status") draw(); else if (e.detail === "live") { const m = $(".tp-go .muted", root); if (m) m.textContent = T.msg; } };
   bus.addEventListener("c", on);
   draw();
   return { update(keys) { if (keys.includes("car")) draw(); }, dispose() { bus.removeEventListener("c", on); } };
+}
+
+/* Fixtures and forces of your own on a lap part: placed by clicking the view (Click to add, over the view) or typed. */
+function extraSec(o, part, num, sel, busy) {
+  const X = extrasOf(o, part), put = () => { save(); changed("setup"); };
+  const item = (x) => el("div", { class: "tp-pick" },
+    el("div", { class: "prop-ctl" }, el("input", { type: "text", value: x.name, style: "flex:1", onchange: (e) => { const v = e.target.value.trim(); if (v && !part.pickups.some((q) => q.name === v)) x.name = v; put(); } }),
+      sel({ support: "held", load: "loaded" }, x.role, (v) => { x.role = v; if (v === "load") { x.F = x.F || [0, 0, -1000]; x.M = x.M || [0, 0, 0]; } put(); }),
+      el("button", { class: "mini", title: "Remove", onclick: () => { o.extra.splice(o.extra.indexOf(x), 1); put(); } }, "✕")),
+    el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "at [mm]"), ...[0, 1, 2].map((k) => num(x.p_mm[k], (v) => { x.p_mm[k] = v; put(); }, { step: 1, "aria-label": "xyz"[k] })),
+      el("span", { class: "unit" }, "r"), num(x.boss_mm, (v) => { x.boss_mm = Math.max(1, v); put(); }, { min: 1, step: 0.5, title: "boss radius [mm], kept solid" })),
+    x.role === "load" ? el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "F [N]"), ...[0, 1, 2].map((k) => num(x.F[k], (v) => { x.F[k] = v; put(); }, { step: 10 }))) : null,
+    x.role === "load" ? el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "M [N·m]"), ...[0, 1, 2].map((k) => num(x.M[k], (v) => { x.M[k] = v; put(); }, { step: 1 }))) : null,
+    x.role === "load" ? el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "radio", name: "own-" + x.name, checked: !x.own || null, onchange: () => { x.own = false; put(); } }), " in every lap case"),
+      el("label", { class: "small" }, el("input", { type: "radio", name: "own-" + x.name, checked: !!x.own || null, onchange: () => { x.own = true; put(); } }), " its own load case")) : null);
+  return sec0("Your fixtures and forces", X.length > 0, el("div", { class: "prop-note" }, "Points of your own on the part, besides the lap's pickups: held (a fixture) or loaded (a force, N, and moment, N·m, in car axes). Click the view to place one on the body (Click to add, over the view: a force there pushes into the surface), or add one here and type where. Each gets a boss, kept solid."),
+    ...X.map(item),
+    el("div", { class: "prop-ctl" }, el("button", { class: "btn small", disabled: busy || null, onclick: () => { placePoint(o, T.custom, part, "support", part.pickups[0]?.p_mm || [0, 0, 0]); put(); } }, "Add a fixture"),
+      el("button", { class: "btn small", disabled: busy || null, onclick: () => { placePoint(o, T.custom, part, "load", part.pickups[0]?.p_mm || [0, 0, 0]); put(); } }, "Add a force")));
+}
+const sec0 = (title, open, ...kids) => el("details", { class: "gx-sec", open: prefs.get("topo.sec." + title, open) || null, ontoggle: (e) => prefs.put("topo.sec." + title, e.target.open) }, el("summary", {}, title), ...kids);
+
+/* Manufacturing controls: symmetry planes, the pull direction, and regions kept solid or empty (per part). */
+function mfgRows(o, part, oe, set, row, num, sel, Pm) {
+  const put = () => { save(); changed("setup"); }, Z = regionsOf(o, part);
+  const symCtl = el("div", { class: "prop-ctl" }, ...[0, 1, 2].map((d) => el("label", { class: "small", title: d === 2 && oe.extrude ? "A plate profile is already the same through the plate" : `Mirror the design across the design space's mid-plane across ${AXN[d]}` },
+    el("input", { type: "checkbox", disabled: (d === 2 && oe.extrude) || null, checked: !!o.sym?.[d] || null, onchange: (e) => { const v = [...(o.sym || [false, false, false])]; v[d] = e.target.checked; set("sym", v); } }), ` ${AXN[d]} `)));
+  const pk = pullKey(o.pull), pullOpts = Object.fromEntries(Object.entries(PULLS).filter(([k]) => !(oe.extrude && k.startsWith("2:"))));
+  const hp = part?.pickups || [];
+  const region = (z, i) => el("div", { class: "tp-pick" },
+    el("div", { class: "prop-ctl" },
+      el("select", { onchange: (e) => { z.kind = e.target.value; put(); } }, el("option", { value: "keep", selected: z.kind !== "empty" || null }, "keep solid"), el("option", { value: "empty", selected: z.kind === "empty" || null }, "keep empty")),
+      el("select", { onchange: (e) => { z.shape = e.target.value; put(); } }, el("option", { value: "ball", selected: z.shape !== "box" || null }, "ball"), el("option", { value: "box", selected: z.shape === "box" || null }, "box")),
+      el("button", { class: "mini", title: "Remove", onclick: () => { o.frozen.splice(o.frozen.indexOf(z), 1); put(); } }, "✕")),
+    el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "at [mm]"), ...[0, 1, 2].map((k) => num(z.c_mm[k], (v) => { z.c_mm[k] = v; put(); }, { step: 1, "aria-label": "xyz"[k] })),
+      hp.length ? el("select", { title: "Centre it on a pickup", onchange: (e) => { const q = hp.find((p) => p.name === e.target.value); if (q) { z.c_mm = q.p_mm.map((v) => +(+v).toFixed(2)); put(); } } }, el("option", { value: "" }, "pickup…"), hp.map((q) => el("option", { value: q.name }, q.name))) : null),
+    z.shape === "box" ? el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "u v w [mm]"), ...[0, 1, 2].map((k) => num(z.size_mm[k], (v) => { z.size_mm[k] = Math.max(0, v); put(); }, { min: 0, step: 1, "aria-label": "size " + AXN[k] })))
+      : el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "radius"), num(z.r_mm, (v) => { z.r_mm = Math.max(0, v); put(); }, { min: 0, step: 1 }), el("span", { class: "unit" }, "mm")));
+  return el("div", {},
+    row("Symmetry planes", symCtl, null, "Mid-planes of the design space across the part's axes (u, v, w: shown in Part axes). The design is mirrored across each; the loads need not be." + (Pm?.meta.symOff?.length ? ` The pickups are not mirror images across ${Pm.meta.symOff.join(", ")}: the mirrored members will have nothing to carry there.` : "")),
+    row("Pull direction", sel(pullOpts, pk, (v) => set("pull", pullOf(v))), null, o.pull ? `A cast or moulded part: no undercuts along ${AXN[o.pull.axis]}. ${o.pull.dir ? `The tool leaves toward ${o.pull.dir > 0 ? "+" : "−"}${AXN[o.pull.axis]}: every point of the part is backed by material all the way to the opposite face.` : "Both ways, a parting plane between: no hollow inside the part along that axis."} Not on an axis with a symmetry plane.` : "None: any shape (machined, printed). A plate profile already pulls straight through the plate."),
+    el("div", { class: "prop" }, el("label", {}, "Frozen regions"),
+      el("div", { class: "prop-note" }, `${part ? `${part.pickups.length} boss${part.pickups.length === 1 ? "" : "es"} round the pickups, kept solid (radii under Pickups)` : "The bosses round the pickups are kept solid"}; below, regions of your own (car axes, mm): kept solid (a face to bolt to, a weld land) or kept empty (room for a bolt head, a tool, a neighbouring part).`),
+      ...Z.map(region),
+      el("button", { class: "btn small", disabled: !part || null, onclick: () => { o.frozen = [...(o.frozen || []), newRegion(part)]; put(); } }, "Add a region")));
+}
+
+/* ---- Export & verify: the part rebuilt in CAD from the optimized shape, checked under the same load cases (a plain
+   linear static analysis of the body as it is, on the study's mesh): its stress, safety factor and displacement,
+   then on to the Drawings page. Any CAD body can be checked this way, optimized here or not. */
+async function importVerify(app, f) {
+  try {
+    app.status(`Reading ${f.name}…`, "busy");
+    const { tris, n, units } = trianglesOf(await readMeshes(f.name, await f.arrayBuffer()));
+    T.vcad = { name: f.name, tris, n, units }; T.vo = { off: [0, 0, 0], mirror: false, place: null }; T.ver = null; T.showVer = false;
+    T.vmsg = `${f.name}: ${n.toLocaleString()} triangles, read as ${units}. Exported from the assembly (or from this page's STL) it is in car axes already; else fit it by its holes.`;
+    app.log(`Topology: ${f.name} to verify (${n.toLocaleString()} triangles)`, "ok"); app.status(`${f.name} ready to verify`, "ok");
+  } catch (e) { T.vmsg = `${f.name}: ${e.message}`; app.log(T.vmsg, "err"); app.status(T.vmsg, "err"); }
+  changed("result");
+}
+async function verify(app) {
+  if (!T.vcad || T.verifying || T.run) return;
+  const car = app.store.s.car; let P;
+  try { await loadsFor(app, car); P = verifyProblem(T.loads[car], T.opt, T.custom, T.vcad, car, T.vo); } catch (e) { T.vmsg = e.message; changed("result"); return; }
+  T.verifying = true; app.commandsChanged(); T.vmsg = `Solving ${P.meta.cases.length} load case(s) on ${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm…`; changed("result");
+  app.status(`Topology: verifying ${T.vcad.name}…`, "busy");
+  try {
+    const out = await new TopoRun(P.spec, { tol: 0.01 }).verify();
+    T.ver = summariseVerify(P, out, T.vcad, T.vo, T.opt); T.showVer = true;
+    const r = T.ver;
+    T.vmsg = `${r.loose ? "It moves as a mechanism: a force its fixtures cannot hold. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`;
+    app.log(`Topology: ${T.vcad.name} verified: ${fmt(r.mass_g, 4)} g, safety factor ${fmt(r.sf, 3)}, largest displacement ${fmt(r.dmax_mm, 3)} mm`, "ok");
+    app.status(`Verified: safety factor ${fmt(r.sf, 3)}, ${fmt(r.dmax_mm, 3)} mm`, "ok");
+  } catch (e) { T.vmsg = "Verification failed: " + e.message; app.log(T.vmsg, "err"); app.status(T.vmsg, "err"); }
+  T.verifying = false; changed("result"); app.commandsChanged();
+}
+function verifyDrawing(app) {
+  const r = T.ver; if (!r || !T.vcad) return;
+  const tris = cadOf(T.vcad, verifyOpt(T.opt, T.vo));
+  const src = fromMeshes([{ positions: tris, index: null }], 1, { mass_g: r.mass_g, sf: r.sf, p99: Math.max(...r.p99_MPa), cases: r.cases.map((c) => c.name), material: r.mat?.name, yield: r.mat?.yield_MPa, count: r.part?.count, dmax_mm: r.dmax_mm });
+  openDrawing(src, Object.assign(topologyMeta(r, app.store.s.car, T.opt, PARTS), { source: "verified CAD (" + T.vcad.name + ")" }))
+    .then(() => app.log(`Topology: the verified ${T.vcad.name} sent to the Drawings page`, "ok"), (e) => app.log("Drawing failed: " + (e.message || e), "err"));
+}
+function verifyBlock(app) {
+  const r = T.ver, o = T.opt, fileIn = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf", hidden: true, onchange: async () => { const f = fileIn.files[0]; fileIn.value = ""; if (f) await importVerify(app, f); } });
+  const kpi = (k, v, d) => el("div", { class: "tp-kpi" }, el("span", {}, k), el("b", {}, v), d ? el("small", {}, d) : null);
+  const kids = [el("div", { class: "prop-note" }, "Rebuild the part in CAD from the shape above (Export STL), then check the CAD part here: the same load cases, no optimization, the body as it is. Any part can be checked, optimized here or not."),
+    el("div", { class: "prop-ctl" }, el("button", { class: "btn small", onclick: () => fileIn.click() }, T.vcad ? "Another part…" : "Import the rebuilt part…"), fileIn,
+      T.vcad ? el("button", { class: "btn small primary", disabled: T.verifying || T.run || null, onclick: () => verify(app) }, T.verifying ? "Verifying…" : r ? "Verify again" : "Verify") : null)];
+  if (T.vcad) kids.push(el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, T.vcad.name),
+    el("select", { title: "Units in the file", onchange: (e) => { T.vcad.units = e.target.value; T.ver = null; changed("result"); } }, ["mm", "m", "in"].map((u) => el("option", { value: u, selected: T.vcad.units === u || null }, u))),
+    el("label", { class: "small" }, el("input", { type: "checkbox", checked: T.vo.mirror || null, onchange: (e) => { T.vo.mirror = e.target.checked; T.vo.place = null; T.ver = null; changed("result"); } }), " mirror"),
+    el("button", { class: "mini", title: "Turn and move it so its round holes sit on the part's pickups", onclick: async () => { const car = app.store.s.car; await loadsFor(app, car); const f = fitVerify(T.loads[car], T.opt, T.custom, T.vcad, car, T.vo); T.vmsg = f ? `Fitted by ${f.matched} of ${f.of} holes (rms ${f.rms} mm).` : "No holes of the body match the pickups: it stays as it is (car axes)."; T.ver = null; changed("result"); } }, "Fit by its holes")));
+  if (T.vmsg) kids.push(el("div", { class: "prop-note" }, T.vmsg));
+  if (r) {
+    const less = T.res ? 100 * (1 - r.mass_g / T.res.mass_g) : null;
+    kids.push(el("div", { class: "tp-kpis" },
+      kpi("Rebuilt part", `${fmt(r.mass_g, 4)} g`, T.res ? `optimized shape ${fmt(T.res.mass_g, 4)} g (${less >= 0 ? less.toFixed(0) + " % lighter" : (-less).toFixed(0) + " % heavier"})` : `voxels ${fmt(r.voxel_g, 4)} g`),
+      kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
+      kpi("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`, r.loose ? "a mechanism: check the fixtures" : +o.umax > 0 ? (r.dmax_mm <= +o.umax ? `within the ${o.umax} mm limit` : `over the ${o.umax} mm limit`) : "worst load case")),
+      el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "von Mises p99 [MPa]"), el("th", {}, "largest disp. [mm]"))),
+        el("tbody", {}, r.cases.map((c, i) => el("tr", { class: i === r.worst ? "ch" : "" }, el("td", {}, c.name), el("td", {}, fmt(c.p99, 3)), el("td", {}, Number.isFinite(c.disp) ? fmt(c.disp, 3) : "–"))))),
+      el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: T.showVer || null, onchange: (e) => { T.showVer = e.target.checked; changed("view"); } }), " show it in the view, coloured by stress"),
+        el("button", { class: "btn small primary", onclick: () => verifyDrawing(app), title: "The verified CAD part on the Drawings page" }, "Drawing")),
+      el("div", { class: "prop-note" }, `Linear static, ${r.meta.elements.toLocaleString()} elements of ${fmt(r.meta.grid.h_mm, 3)} mm (the study's mesh; a finer mesh reads the peaks closer). No fatigue or buckling.`));
+  }
+  return el("details", { class: "gx-sec", "data-sec": "verify", open: prefs.get("topo.sec.verify", true) || null, ontoggle: (e) => prefs.put("topo.sec.verify", e.target.open) }, el("summary", {}, "6 · Export & verify: check the rebuilt part"), ...kids);
 }
 
 async function importCad(app, f) {
@@ -234,6 +361,17 @@ class TopoView {
     if (this.lastBox && !this.moved) this.fit(this.lastBox);   // a resized view keeps the whole part in it until you turn it
   }
   dispose() { cancelAnimationFrame(this._raf); this.ro.disconnect(); this.renderer.dispose(); }
+  /* The nearest surface under the pointer (CAD body, result, design space): the point and outward normal in car axes. */
+  pick(e) {
+    const r = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    const objs = ["cad", "result", "space"].filter((k) => this.g[k].visible).flatMap((k) => this.g[k].children.filter((c) => c.isMesh));
+    const h = ray.intersectObjects(objs, false)[0]; if (!h) return null;
+    const p = this.root.worldToLocal(h.point.clone());
+    let n = h.face ? h.face.normal.clone() : null;
+    if (n && n.dot(this.root.worldToLocal(ray.ray.origin.clone()).sub(p)) < 0) n.negate();   // the side facing the camera
+    return { p: [p.x, p.y, p.z], n: n ? [n.x, n.y, n.z] : null };
+  }
   clear(k) { const g = this.g[k]; for (const c of [...g.children]) { g.remove(c); c.traverse?.((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); } }
   meshOf(m, mat) { const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(m.positions, 3)); if (m.index) geo.setIndex(new THREE.BufferAttribute(m.index, 1)); geo.computeVertexNormals(); return new THREE.Mesh(geo, mat); }
   fit(box) {
@@ -260,6 +398,8 @@ class TopoView {
       for (let e = 0; e < ne; e++) val[e] = P.spec.mask[e];
       const sp = this.meshOf(isoSurface(P.meta.grid, P.meta.frame, val, 0.5), new THREE.MeshStandardMaterial({ color: 0x2a78d6, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
       this.g.space.add(sp); box.expandByObject(sp);
+      // the frozen regions placed by hand: green kept solid, red kept empty
+      for (const z of regionsOf(o, part)) this.g.space.add(this.meshOf(regionMesh(z, P.meta.frame), new THREE.MeshStandardMaterial({ color: z.kind === "empty" ? 0xe5484d : 0x22a06b, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })));
       this.hud.textContent = `Design space: ${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm` + (P.meta.cadElements != null ? ` (CAD body ${P.meta.cadElements.toLocaleString()})` : "");
     }
     const t = o.space === "cad" ? cadTris() : null;
@@ -296,14 +436,17 @@ class TopoView {
     if (T.run && T.live?.xPhys && T.prob) {
       grid = T.prob.meta.grid; frame = T.prob.meta.frame; val = new Float32Array(grid.nx * grid.ny * grid.nz);
       const m = T.prob.spec.mask; let a = 0; for (let e = 0; e < val.length; e++) if (m[e]) val[e] = T.live.xPhys[a++];
-    } else if (T.res) { grid = T.res.meta.grid; frame = T.res.meta.frame; val = T.res.val; scal = o.colour === "stress" ? T.res.vm : null; }
+    } else if (T.showVer && T.ver) { grid = T.ver.meta.grid; frame = T.ver.meta.frame; val = T.ver.val; scal = T.ver.vm; }
+    else if (T.res) { grid = T.res.meta.grid; frame = T.res.meta.frame; val = T.res.val; scal = o.colour === "stress" ? T.res.vm : null; }
     if (!val) return;
-    const mesh = T.run ? isoSurface(grid, frame, val, +o.iso || 0.5, scal) : partMesh(T.res, o, scal);
+    const ver = !T.run && T.showVer && T.ver, res = ver ? T.ver : T.res;
+    const mesh = T.run || ver ? isoSurface(grid, frame, val, 0.5, scal) : partMesh(T.res, o, scal);
+    if (ver) smooth(mesh, 4, 0.5, -0.53);
     this.last = mesh;
     const mat = new THREE.MeshStandardMaterial({ color: scal ? 0xffffff : 0xeb6834, roughness: 0.55, metalness: 0.1, vertexColors: !!scal, side: THREE.DoubleSide });
     const obj = this.meshOf(mesh, mat);
     if (scal && mesh.scalar) {
-      const top = Math.max(1, T.res.mat.yield_MPa), cols = new Float32Array(mesh.scalar.length * 3), c = new THREE.Color();
+      const top = Math.max(1, res.mat.yield_MPa), cols = new Float32Array(mesh.scalar.length * 3), c = new THREE.Color();
       mesh.scalar.forEach((s, i) => { c.setHSL(0.66 * (1 - Math.min(1, s / top)), 0.85, 0.5); cols.set([c.r, c.g, c.b], 3 * i); });
       obj.geometry.setAttribute("color", new THREE.BufferAttribute(cols, 3));
     }
@@ -321,8 +464,24 @@ function mountView(host, app) {
     el("span", { class: "tp-frame", role: "group", "aria-label": "Axes of the view" },
       ...[[false, "Part axes", "The part square and centred in its own axes (u, v, w; w along the pin / through the plate), (0, 0, 0) at the middle of its pickups"], [true, "Car axes (0, 0, 0)", "Where the part sits on the car: car axes, the axes drawn at the car's origin (0, 0, 0)"]].map(([car, l, tip]) =>
         el("button", { class: "mini" + (!!T.opt.view.car === car ? " on" : ""), title: tip, onclick: (e) => { T.opt.view.car = car; save(); e.target.parentNode.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.target)); v.setup(); } }, l))),
-    el("button", { class: "mini", onclick: () => { v.fitted = null; v.setup(); } }, "Fit"));
+    el("button", { class: "mini", onclick: () => { v.fitted = null; v.setup(); } }, "Fit"),
+    el("span", { class: "tp-frame tp-place", role: "group", "aria-label": "Click the view to add" }, el("span", { class: "unit" }, "Click to add:"),
+      ...[["support", "Fixture"], ["load", "Force"], ["keep", "Keep solid"], ["empty", "Keep empty"]].map(([k, l]) =>
+        el("button", { class: "mini" + (T.placing === k ? " on" : ""), title: `Then click the body (or the design space) in the view to put a ${l.toLowerCase()} there; click again here, or Esc, to stop`, onclick: (e) => { T.placing = T.placing === k ? null : k; e.target.parentNode.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.target && !!T.placing)); v.wrap.style.cursor = T.placing ? "crosshair" : ""; } }, l))));
   host.append(bar);
+  // a click (not a drag) on the view while placing: the point on the nearest surface under the pointer, in car axes
+  let down = null;
+  v.renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+  v.renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!T.placing || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    const hit = v.pick(e); if (!hit) { app.status("Nothing under the pointer: click on the body or the design space", "warn"); return; }
+    const o = T.opt, part = currentPart(app); if (!part) return;
+    if (T.placing === "keep" || T.placing === "empty") { o.frozen = [...(o.frozen || []), Object.assign(newRegion(part), { kind: T.placing, c_mm: hit.p.map((x) => +x.toFixed(2)), r_mm: 8 })]; }
+    else { const x = placePoint(o, T.custom, part, T.placing, hit.p, hit.n); app.log(`Topology: ${x.name} at (${x.p_mm.map((q) => fmt(q, 3)).join(", ")}) mm${x.F ? `, F (${x.F.join(", ")}) N into the surface` : ""}`, "ok"); }
+    save(); changed("setup");
+  });
+  const esc = (e) => { if (e.key === "Escape" && T.placing) { T.placing = null; bar.querySelectorAll(".tp-place button").forEach((b) => b.classList.remove("on")); v.wrap.style.cursor = ""; } };
+  window.addEventListener("keydown", esc);
   let t = null;
   const on = (e) => {
     if (e.detail === "live") { cancelAnimationFrame(t); t = requestAnimationFrame(() => v.result()); return; }
@@ -333,7 +492,7 @@ function mountView(host, app) {
   bus.addEventListener("c", on);
   loadsFor(app, app.store.s.car).then(() => { v.setup(); v.result(); }).catch(() => {});
   T.view = v;
-  return { resize: () => v.resize(), update(keys) { if (keys.includes("car")) loadsFor(app, app.store.s.car).then(() => v.setup()); }, dispose() { bus.removeEventListener("c", on); v.dispose(); if (T.view === v) T.view = null; } };
+  return { resize: () => v.resize(), update(keys) { if (keys.includes("car")) loadsFor(app, app.store.s.car).then(() => v.setup()); }, dispose() { bus.removeEventListener("c", on); window.removeEventListener("keydown", esc); v.dispose(); if (T.view === v) T.view = null; } };
 }
 
 // ------------------------------------------------------------------ results panel
@@ -349,20 +508,22 @@ function mountResults(host, app) {
       kids.push(el("div", { class: "tp-kpis" },
         kpi("Optimized part", `${fmt(r.mass_g, 4)} g`, r.cad_g ? `CAD body ${fmt(r.cad_g, 4)} g · ${less.toFixed(0)} % lighter` : `design space ${fmt(r.space_g, 4)} g`),
         kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
+        Number.isFinite(r.dmax_mm) && r.dmax_mm > 0 ? kpi("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`, r.loose ? "it moves as a mechanism: a force the fixtures cannot hold (hold it at another point, or check your forces)" : +o.umax > 0 ? (r.dmax_mm <= +o.umax ? `within the ${o.umax} mm limit` : `over the ${o.umax} mm limit`) : "worst load case, any point of the part") : null,
         kpi("Mesh", `${r.meta.elements.toLocaleString()} elements`, `${fmt(r.meta.grid.h_mm, 3)} mm, ${r.out.history.length} iterations${r.out.converged ? "" : r.out.stopped ? " (stopped)" : " (limit)"}`)),
-        el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "compliance [J]"), el("th", {}, "von Mises p99 [MPa]"))),
-          el("tbody", {}, r.cases.map((c, i) => el("tr", { class: i === r.worst ? "ch" : "" }, el("td", {}, c.name), el("td", {}, fmt(c.compliance, 3)), el("td", {}, fmt(c.p99, 3)))))),
+        el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "compliance [J]"), el("th", {}, "von Mises p99 [MPa]"), el("th", {}, "largest disp. [mm]"))),
+          el("tbody", {}, r.cases.map((c, i) => el("tr", { class: i === r.worst ? "ch" : "" }, el("td", {}, c.name), el("td", {}, fmt(c.compliance, 3)), el("td", {}, fmt(c.p99, 3)), el("td", {}, Number.isFinite(c.disp) ? fmt(c.disp, 3) : "–"))))),
         el("div", { class: "prop" }, el("label", {}, "Surface"),
           el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "density ≥"), el("input", { type: "range", min: 0.2, max: 0.8, step: 0.05, value: o.iso, oninput: (e) => { o.iso = +e.target.value; save(); changed("view"); } }), el("span", { class: "unit" }, String(o.iso))),
           el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.smooth || null, onchange: (e) => { o.smooth = e.target.checked; save(); changed("view"); } }), " smooth"),
             el("select", { onchange: (e) => { o.colour = e.target.value; save(); changed("view"); } }, el("option", { value: "density", selected: o.colour !== "stress" || null }, "Plain"), el("option", { value: "stress", selected: o.colour === "stress" || null }, "Coloured by stress (worst case)")))),
-        el("div", { class: "prop" }, el("label", {}, "Take it out"),
+        el("div", { class: "prop", "data-sec": "export" }, el("label", {}, "6 · Export & verify → 7 · Drawing"),
           el("button", { class: "btn small primary", onclick: () => drawing(app) }, "Drawing"),
           el("button", { class: "btn small", onclick: () => exportStl(app) }, "Export STL"),
-          el("div", { class: "prop-note" }, "Car axes, mm: it drops into the assembly where the design space was. Use it as the start for the CAD part, then check it in FEA before machining.")),
+          el("div", { class: "prop-note" }, "Car axes, mm: it drops into the assembly where the design space was. Rebuild the CAD part from it, then check that part in FEA under the same load cases before machining. The Drawings page stays separate: it also takes parts from the Build workspace.")),
         intoCar(app, r));
     }
     if (!T.run && !r) kids.push(el("div", { class: "empty" }, "Pick a part and a design space, then Optimize. The new shape grows in the view as the optimizer works."));
+    kids.push(verifyBlock(app));
     kids.push(conv);
     if (r?.part?.notes?.length) kids.push(el("details", { class: "gx-sec" }, el("summary", {}, "About this part's loads"), el("ul", { class: "small" }, r.part.notes.map((n) => el("li", {}, n)))));
     root.replaceChildren(...kids);
@@ -425,6 +586,8 @@ export function registerTopology(app) {
     { id: "topo.import", label: "Topology: import a CAD model as the design space (STEP, IGES, SolidWorks, STL, OBJ, GLB)", short: "CAD space", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
       run: () => { const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf" }); i.onchange = () => i.files[0] && importCad(app, i.files[0]); i.click(); } },
     { id: "topo.drawing", label: "Topology: the optimized part as a machining drawing on the Drawings page (PDF, DXF, SVG, PNG)", short: "Drawing", group: "Topology", icon, run: () => drawing(app), enabled: () => !!T.res },
+    { id: "topo.verify", label: "Topology: verify a rebuilt CAD part under the same load cases (stress, safety factor, displacement)", short: "Verify", group: "Topology", icon: '<svg viewBox="0 0 20 20"><path d="M4 10l4 4 8-8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+      run: () => { if (T.vcad) return verify(app); const i = el("input", { type: "file", accept: ".step,.stp,.iges,.igs,.sldprt,.sldasm,.stl,.obj,.glb,.gltf" }); i.onchange = async () => { if (i.files[0]) { await importVerify(app, i.files[0]); verify(app); } }; i.click(); }, enabled: () => !T.run && !T.verifying },
     { id: "topo.stl", label: "Topology: export the optimized part as STL", short: "STL", group: "Topology", icon, run: () => exportStl(app), enabled: () => !!T.res },
     ...Object.entries(PARTS).map(([k, l]) => ({ id: "topo.part." + k, label: `Topology part: ${l}`, short: l.split(" (")[0], group: "Topology", icon, run: () => { T.opt.part = k; save(); changed("setup"); }, active: () => T.opt.part === k })),
   );
@@ -432,7 +595,7 @@ export function registerTopology(app) {
 workspaces.register({
   id: "topology", label: "Topology",
   ribbon: [{ tab: "Topology", groups: [{ label: "Part", commands: Object.keys(PARTS).map((k) => "topo.part." + k) }, { label: "Design space", commands: ["topo.import"] },
-    { label: "Optimize", commands: ["topo.run", "topo.stop", "topo.drawing", "topo.stl"] }, { label: "Car", commands: ["sim.run", "edit.undo", "edit.redo"] }] }],
+    { label: "Optimize", commands: ["topo.run", "topo.stop", "topo.drawing", "topo.stl", "topo.verify"] }, { label: "Car", commands: ["sim.run", "edit.undo", "edit.redo"] }] }],
   regions: { left: ["topo-setup"], center: ["topo-view"], right: ["topo-results"], bottom: ["messages"] },
   sizes: { left: 330, right: 330, bottom: 120 },
 });

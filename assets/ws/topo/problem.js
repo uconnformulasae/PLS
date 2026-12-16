@@ -50,7 +50,7 @@ function voxelize(tris, g) {
   return mask;
 }
 
-export function buildProblem({ part, space, caseIdx, targetElements = 8000, material, volfrac = 0.3, rmin = 1.5, extrude = false, project = true }) {
+export function buildProblem({ part, space, caseIdx, targetElements = 8000, material, volfrac = 0.3, rmin = 1.5, member_mm = 0, extrude = false, project = true, frozen = [], sym = null, pull = null }) {
   const fr = part.frame, picks = part.pickups.filter((q) => q.role !== "off");
   if (!picks.some((q) => q.role === "support")) throw new Error("hold at least one pickup (role: support), or the part is free to fly away");
   const cases = (caseIdx || part.cases.map((_, i) => i)).map((i) => part.cases[i]).filter(Boolean);
@@ -59,7 +59,9 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
   const P = picks.map((q) => ({ ...q, q: local(fr, q.p_mm), r: Math.max(1, q.boss_mm || 8) }));
   /* A box around pickups that all lie in one plane (a rocker) is a plate of the given thickness, with the pins'
      bores through it: the part as it would be machined. */
-  const wspan = Math.max(...P.map((p) => p.q[2])) - Math.min(...P.map((p) => p.q[2]));
+  // (points of your own, placed on a face of the plate, do not decide whether it is a plate)
+  const Pw = P.filter((p) => !p.yours).length ? P.filter((p) => !p.yours) : P;
+  const wspan = Math.max(...Pw.map((p) => p.q[2])) - Math.min(...Pw.map((p) => p.q[2]));
   const slab = space.kind === "box" && +space.thick_mm > 0 && wspan < 0.5 * +space.thick_mm ? +space.thick_mm : 0;
   // ---- bounds (local mm)
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -74,7 +76,7 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     const pad = Math.max(0, +space.pad_mm || 0), w = P.map((p) => p.q[2]);
     if (slab) {   // a plate: room around the pickups in its plane, the plate's thickness through it
       for (const p of P) grow([p.q[0], p.q[1], 0], p.r + pad);
-      const c = (Math.min(...w) + Math.max(...w)) / 2; lo[2] = c - slab / 2; hi[2] = c + slab / 2;
+      const wl = Pw.map((p) => p.q[2]), c = (Math.min(...wl) + Math.max(...wl)) / 2; lo[2] = c - slab / 2; hi[2] = c + slab / 2;
       // pickups in a line (a pedal, a lever) leave a strip too narrow to bend in: at least 35 % as wide as long
       for (const k of [0, 1]) { const want = 0.35 * (hi[1 - k] - lo[1 - k]); if (hi[k] - lo[k] < want) { const m = (hi[k] + lo[k]) / 2; lo[k] = m - want / 2; hi[k] = m + want / 2; } }
     } else {
@@ -215,13 +217,31 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     }
     return f;
   });
+  /* ---- regions placed by hand (manufacturing controls): keep = solid, empty = void (room for a bolt head, a tool, a
+     neighbouring part), within the design space. A ball {shape: "ball", c_mm (car axes), r_mm} or a box along the part's
+     axes {shape: "box", c_mm, size_mm: [u, v, w]}. The bosses round the pickups stay solid whatever an empty region says. */
+  let frozenEls = 0;
+  for (const z of frozen || []) {
+    if (!z || !z.c_mm) continue;
+    const c = local(fr, z.c_mm), r = Math.max(0, +z.r_mm || 0), sz = (z.size_mm || [0, 0, 0]).map((v) => Math.max(0, +v || 0) / 2);
+    const inside = z.shape === "box" ? (p) => [0, 1, 2].every((d) => Math.abs(p[d] - c[d]) <= sz[d]) : (p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) <= r;
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const e = i + nx * (j + ny * k); if (!mask[e] || !inside(ctr(i, j, k))) continue;
+      if (z.kind === "empty") { if (passive[e] !== 1) { passive[e] = -1; frozenEls++; } } else if (passive[e] !== 1) { passive[e] = 1; frozenEls++; }
+    }
+  }
   let nact = 0, npas = 0; for (let e = 0; e < ne; e++) if (mask[e]) { nact++; if (passive[e] === 1) npas++; }
   // the bosses are kept whatever the volume fraction: too little left for the members leaves them grey and cut off
   const bossFrac = npas / Math.max(1, nact), least = Math.ceil((bossFrac + 0.06) * 100) / 100;
   if (volfrac < least) throw new Error(`the pickups' bosses alone are ${(100 * bossFrac).toFixed(0)} % of this design space: keep at least ${(100 * least).toFixed(0)} % (or make the room around the pickups smaller)`);
-  const spec = { nx, ny, nz, h: h / 1e3, mask, passive, fixed, loads, E: material.E_GPa * 1e9, nu: material.nu, volfrac, minVolfrac: least, rmin, penal: 3, move: 0.1,
-    extrude: extrude ? 2 : null, project };
-  const meta = { grid: { nx, ny, nz, h_mm: h, lo_mm: g.lo }, frame: fr, elements: nact, bossFrac, cadElements: cad, cases: cases.map((c) => c.name),
+  const spec = { nx, ny, nz, h: h / 1e3, mask, passive, fixed, loads, E: material.E_GPa * 1e9, nu: material.nu, volfrac, minVolfrac: least, rmin: member_mm > 0 ? Math.max(1.1, member_mm / (2 * h)) : rmin, penal: 3, move: 0.1,
+    extrude: extrude ? 2 : null, project, sym: sym || null, pull: pull && [0, 1, 2].includes(+pull.axis) ? { axis: +pull.axis, dir: +pull.dir || 0 } : null };
+  // a symmetry plane where the pickups are not mirror images of each other: the mirrored members have nothing to carry
+  const symOff = [0, 1, 2].filter((d) => sym?.[d] && !(extrude && d === 2)).filter((d) => {
+    const mid = g.lo[d] + [nx, ny, nz][d] * h / 2;
+    return P.some((p) => !P.some((q) => Math.hypot(...[0, 1, 2].map((k) => (k === d ? 2 * mid - p.q[k] : p.q[k]) - q.q[k])) <= Math.max(2 * h, 0.5 * p.r)));
+  }).map((d) => "uvw"[d]);
+  const meta = { grid: { nx, ny, nz, h_mm: h, lo_mm: g.lo }, frame: fr, elements: nact, frozenEls, sym: sym || null, symOff, pull: spec.pull, rmin: spec.rmin, member_mm: 2 * spec.rmin * h, bossFrac, cadElements: cad, cases: cases.map((c) => c.name),
     extrude: !!extrude, slab: slab ? { lo: g.lo[2], hi: g.lo[2] + nz * h } : null,
     pickups: P.map((p) => ({ name: p.name, role: p.role, q: p.q, r: p.r, hole: slab && (p.hole_mm || 0) > 0 ? p.hole_mm / 2 : 0, pin: pins.has(p.name), nodes: sets[p.name].length, onCad: p.onCad })), rho: material.rho, yield_MPa: material.yield_MPa };
   const lonely = meta.pickups.filter((p) => (p.role === "support" || p.role === "load") && !p.nodes);

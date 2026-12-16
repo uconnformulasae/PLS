@@ -2,7 +2,7 @@
    Topology Optimization page (assets/js/topology.js): the parts and their load cases (assets/data/topology3d_<car>.json,
    or the bridge's topology_loads() with the inputs as they stand), the design space (a box around the pickups or a
    CAD body), the problem, the run, and its summary. No UI, no state of its own: every function takes the options. */
-import { buildProblem } from "./problem.js";
+import { buildProblem, world, local } from "./problem.js";
 import { resinMats } from "../core/composite.js";
 import { TopoRun } from "./run.js";
 export { TopoRun };
@@ -32,7 +32,7 @@ export const isComposite = (key) => /^cf-/.test(key || "");
 /* The material library for a loads file, with the carbon laminates set for the resin and process chosen (../core/composite.js). */
 export const matsOf = (loads) => resinMats(loads?.materials || DEFAULT_MATS);
 export const OPT_VERSION = 2;
-export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, extrude: true,
+export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, umax: 0, member_mm: 0, frozen: [], extra: [], sym: [false, false, false], pull: null, extrude: true,
   off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, byPart: {}, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
 /* The options with the ones saved in the browser. Settings saved before the plate design space (version 1) keep the
    part, loads and view but take the new solver settings (volume fraction, mesh, filter, plate), which they predate. */
@@ -73,7 +73,36 @@ export function partOf(loads, o, custom, car, cad = null) {
   const p = loads.axles[axle].parts[o.part];
   const key = `${car}.${axle}.${o.part}`;
   const part = Object.assign({}, p, { key, axle, pickups: p.pickups.map((q) => Object.assign({}, q, { role: o.roles[`${key}.${q.name}`] || q.role, boss_mm: o.boss[`${key}.${q.name}`] || q.boss_mm })) });
-  return o.space === "cad" ? onHoles(part, cad, o) : part;
+  return withExtra(o.space === "cad" ? onHoles(part, cad, o) : part, o);
+}
+/* Fixtures and loads of your own on a lap part (o.extra, per part): extra held points, and forces either added to every
+   lap case (a mass carried by the part, a cable's pull) or as a load case of their own (a jacking or towing load), after
+   the lap's cases so their indices keep. */
+export const extrasOf = (o, part) => (o.extra || []).filter((x) => x.for === part?.key);
+function withExtra(part, o) {
+  const X = extrasOf(o, part); if (!X.length) return part;
+  const pk = X.map((x) => ({ name: x.name, p_mm: x.p_mm, boss_mm: x.boss_mm || 8, role: x.role === "load" ? "load" : "support", yours: true }));
+  const L = X.filter((x) => x.role === "load"), each = L.filter((x) => !x.own), own = L.filter((x) => x.own);
+  const ld = (x) => ({ F: x.F || [0, 0, 0], M: x.M || [0, 0, 0] });
+  const cases = part.cases.map((c) => (each.length ? Object.assign({}, c, { loads: Object.assign({}, c.loads, Object.fromEntries(each.map((x) => [x.name, ld(x)]))) }) : c))
+    .concat(own.map((x) => ({ name: x.name, why: "your load case: this force alone, the part held at its held pickups", loads: { [x.name]: ld(x) } })));
+  return Object.assign({}, part, { pickups: part.pickups.concat(pk), cases });
+}
+/* A fixture or force placed at a point p (car axes, mm) by clicking the view: n, the outward normal of the surface
+   there if known (a force then pushes into the surface), else toward the middle of the part's pickups. Lap parts take
+   it in o.extra, the custom part in its pickup table. Returns the new entry. */
+export function placePoint(o, custom, part, role, p, n = null) {
+  const P = part?.pickups || [], c = [0, 1, 2].map((k) => (P.length ? P.reduce((s, q) => s + q.p_mm[k], 0) / P.length : p[k]));
+  let d = n ? n.map((v) => -v) : c.map((v, k) => v - p[k]); const L = Math.hypot(...d);
+  d = L > 1e-9 ? d.map((v) => v / L) : [0, 0, -1];
+  const at = p.map((v) => +(+v).toFixed(2)), F = role === "load" ? d.map((v) => Math.round(1000 * v)) : undefined;
+  if (o.part === "custom") {
+    const e = { name: `${role === "load" ? "load" : "mount"} ${custom.pickups.length + 1}`, p_mm: at, boss_mm: 8, role, ...(F ? { F, M: [0, 0, 0] } : {}) };
+    custom.pickups.push(e); return e;
+  }
+  const n0 = extrasOf(o, part).filter((x) => x.role === role).length + 1;
+  const e = { for: part.key, name: `your ${role === "load" ? "force" : "fixture"} ${n0}`, role, p_mm: at, boss_mm: 8, ...(F ? { F, M: [0, 0, 0], own: false } : {}) };
+  o.extra = [...(o.extra || []), e]; return e;
 }
 /* A CAD body fitted to the part's pickups by its holes (fitCad): each matched pickup moves onto its hole's centre and
    takes the hole's axis, diameter and length, so its boss, support or load is on the body's own bore. */
@@ -142,12 +171,14 @@ export function autoPlace(part, cad, o) {
    (row-major) of p, centre: that middle in car axes. */
 export function viewFrame(part, inCar) {
   const I = { p: (q) => q, v: (q) => q, car: true, M: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], centre: [0, 0, 0], labels: ["x", "y", "z"] };
+  I.inv = (q) => q;
   if (inCar || !part?.frame) return I;
   const A = part.frame.axes, P = part.pickups.filter((q) => q.role !== "off").map((q) => q.p_mm);
   if (!P.length) return I;
   const c = [0, 1, 2].map((k) => (Math.min(...P.map((p) => p[k])) + Math.max(...P.map((p) => p[k]))) / 2);
   const v = (q) => A.map((a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2]), t = v(c).map((x) => -x);
   return { p: (q) => v([q[0] - c[0], q[1] - c[1], q[2] - c[2]]), v, car: false, centre: c, labels: ["u", "v", "w"],
+    inv: (q) => [0, 1, 2].map((k) => c[k] + A[0][k] * q[0] + A[1][k] * q[1] + A[2][k] * q[2]),
     M: [A[0][0], A[0][1], A[0][2], t[0], A[1][0], A[1][1], A[1][2], t[1], A[2][0], A[2][1], A[2][2], t[2], 0, 0, 0, 1] };
 }
 /* One line on how the body was placed, for the design-space panel. */
@@ -176,10 +207,75 @@ export function makeProblem(loads, o0, custom, cad, car) {
   const part = partOf(loads, o0, custom, car, cad); if (!part) throw new Error("no loads for this part yet");
   const mats = matsOf(loads), o = optFor(o0, part, mats), mat = mats[o.material] || Object.values(mats)[0];
   if (o.space === "cad" && !cad) throw new Error("import the CAD model first, or design in a box around the pickups");
-  return { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad, thick_mm: +o.thick || 0 }, caseIdx: caseList(part, o),
-    targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin, extrude: !!o.extrude }) };
+  const P = { part, mat, ...buildProblem({ part, space: o.space === "cad" ? { kind: "cad", tris: cadTris(cad, o) } : { kind: "box", pad_mm: o.pad, thick_mm: +o.thick || 0 }, caseIdx: caseList(part, o),
+    targetElements: +o.res, material: mat, volfrac: +o.volfrac, rmin: +o.rmin, member_mm: +o.member_mm || 0, extrude: !!o.extrude,
+    frozen: (o.frozen || []).filter((z) => (z.for || "custom") === (part.key || "custom")), sym: o.sym, pull: o.pull }) };
+  if (o.goal === "disp") P.spec.pnorm = 8;   // minimum maximum displacement: the worst case's, through a p-norm
+  return P;
 }
-export const goalOf = (o, mat) => (o.goal === "light" ? { sf: Math.max(1, +o.sf || 2), yield_MPa: mat.yield_MPa } : null);
+/* The objective and limits: "stiff" (minimum summed compliance) and "disp" (minimum maximum load-point displacement) at
+   the material kept; "light" removes material until the next step would break a limit (safety factor, displacement). */
+export const GOALS = { stiff: "Best stiffness to weight (minimum compliance)", disp: "Minimize maximum displacement", light: "Minimize mass (at a safety factor)" };
+/* Manufacturing controls. The pull (demold) direction along one of the part's axes (u, v, w: w through a plate, along a
+   rocker's pins): "axis:dir", dir 1 (the tool leaves toward +), -1, or 0 (both ways, a parting plane between). */
+export const PULLS = { "": "None", "0:1": "+u", "0:-1": "−u", "0:0": "±u (both ways)", "1:1": "+v", "1:-1": "−v", "1:0": "±v (both ways)", "2:1": "+w", "2:-1": "−w", "2:0": "±w (both ways)" };
+export const pullKey = (p) => (p && [0, 1, 2].includes(+p.axis) ? `${+p.axis}:${+p.dir || 0}` : "");
+export const pullOf = (k) => (k ? { axis: +k.split(":")[0], dir: +k.split(":")[1] } : null);
+export const AXN = ["u", "v", "w"];
+/* The regions placed for the current part, and a new one (a ball at the middle of its pickups). */
+export const regionsOf = (o, part) => (o.frozen || []).filter((z) => (z.for || "custom") === (part?.key || "custom"));
+export function newRegion(part) {
+  const P = part?.pickups || [], c = [0, 1, 2].map((k) => (P.length ? P.reduce((s, q) => s + q.p_mm[k], 0) / P.length : 0));
+  return { for: part?.key || "custom", kind: "keep", shape: "ball", c_mm: c.map((v) => +v.toFixed(1)), r_mm: 10, size_mm: [20, 20, 10] };
+}
+/* A region as a surface in car axes (mm), for the views: a ball or a box along the part's axes. */
+export function regionMesh(z, frame) {
+  const c = local(frame, z.c_mm), pos = [], idx = [];
+  if (z.shape === "box") {
+    const s = (z.size_mm || [0, 0, 0]).map((v) => Math.max(0.1, +v || 0) / 2);
+    for (let n = 0; n < 8; n++) pos.push(...world(frame, [c[0] + (n & 1 ? s[0] : -s[0]), c[1] + (n & 2 ? s[1] : -s[1]), c[2] + (n & 4 ? s[2] : -s[2])]));
+    idx.push(0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5);
+  } else {
+    const r = Math.max(0.1, +z.r_mm || 0), nu = 16, nv = 10;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const t = Math.PI * j / nv, f = 2 * Math.PI * i / nu; pos.push(...world(frame, [c[0] + r * Math.sin(t) * Math.cos(f), c[1] + r * Math.sin(t) * Math.sin(f), c[2] + r * Math.cos(t)])); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  }
+  return { positions: Float32Array.from(pos), index: Uint32Array.from(idx) };
+}
+/* One line on the manufacturing controls, for summaries. */
+export function mfgNote(o, part) {
+  const z = regionsOf(o, part), s = (o.sym || []).map((v, d) => (v ? AXN[d] : "")).filter(Boolean);
+  return [s.length ? `symmetric across ${s.join(", ")}` : "", o.pull ? `pull ${PULLS[pullKey(o.pull)]}` : "", z.length ? `${z.length} region${z.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+}
+/* Export & verify: the rebuilt part (a CAD body, vcad) checked under the same load cases, with no optimization. Its
+   placement (vo: off, mirror, place) is its own: exported from the assembly or from this page's STL it is in car axes
+   already; else fitted to the pickups by its holes (fitVerify). The pickups' bosses are the body's own material round
+   them (a ball where the body does not reach a pickup), the mesh the one chosen for the study. */
+export const verifyOpt = (o, vo) => Object.assign({}, o, { space: "cad", off: vo?.off || [0, 0, 0], mirror: !!vo?.mirror, place: vo?.place || null, volfrac: 0.95, extrude: false, frozen: [], sym: null, pull: null, member_mm: 0,
+  byPart: Object.assign({}, o.byPart, { [o.part]: Object.assign({}, o.byPart?.[o.part], { volfrac: 0.95 }) }) });   // (the volume fraction only passes the problem's checks: nothing is optimized)
+export function verifyProblem(loads, o, custom, vcad, car, vo) {
+  if (!vcad) throw new Error("import the rebuilt part (STEP, IGES, SolidWorks, STL, OBJ or GLB) first");
+  const ov = verifyOpt(o, vo), P = makeProblem(loads, ov, custom, vcad, car);
+  P.spec.minVolfrac = 0; return P;
+}
+export function fitVerify(loads, o, custom, vcad, car, vo) {
+  const part = partOf(loads, Object.assign({}, o, { space: "box" }), custom, car); if (!part) return null;
+  const tmp = verifyOpt(o, vo); const f = fitCad(part, vcad, tmp); if (!f) return null;
+  Object.assign(vo, { place: tmp.place, off: tmp.off, mirror: tmp.mirror }); return f;
+}
+/* The verified part's summary: as summarise, with the mass of the body itself (its triangles' volume, not the voxels). */
+export function summariseVerify(P, out, vcad, vo, o) {
+  const r = summarise(P, out), t = cadTris(vcad, verifyOpt(o, vo));
+  let v = 0; for (let i = 0; i < t.length; i += 9) v += t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6]);
+  const body_g = Math.abs(v / 6) * P.mat.rho * 1e-6;
+  return Object.assign(r, { verify: true, voxel_g: r.mass_g, mass_g: body_g > 0 ? body_g : r.mass_g, name: vcad.name });
+}
+export const GOAL_NOTE = {
+  stiff: "Minimum summed compliance over the load cases (the most stiffness) for the mass kept: SolidWorks' best stiffness to weight ratio.",
+  disp: "Minimum of the largest displacement of the part over the load cases, for the mass kept: the worst case takes the material (a p-norm of each case's largest nodal displacement). Stiffer in the worst case, a little less in the others.",
+  light: "Starts from the mass reduction below, settles the shape, checks the stress (and the displacement, if limited), and takes material away again until the next step would break a limit.",
+};
+export const goalOf = (o, mat) => (o.goal === "light" ? { sf: Math.max(1, +o.sf || 2), yield_MPa: mat.yield_MPa, umax: +o.umax > 0 ? +o.umax / 1e3 : 0 } : null);
 /* The density of every grid element (0 outside the design space) from the active elements' densities. */
 export function gridValues(P, xPhys) {
   const val = new Float32Array(P.meta.grid.nx * P.meta.grid.ny * P.meta.grid.nz), m = P.spec.mask;
@@ -202,10 +298,12 @@ export function summarise(P, out) {
   const p99 = out.stress.map((s) => { const a = []; for (let i = 0; i < s.length; i++) if (out.xPhys[i] > 0.5) a.push(s[i]); a.sort((x, y) => x - y); return a.length ? a[Math.floor(0.99 * (a.length - 1))] : 0; });
   const worst = p99.indexOf(Math.max(...p99));
   const vm = new Float32Array(ne); out.act.forEach((e, a) => { vm[e] = out.xPhys[a] > 0.5 ? out.stress[worst][a] / 1e6 : 0; });
-  const r0 = { val, meta };
+  const r0 = { val, meta }, dmax = Math.max(0, ...(out.disp || []).filter(Number.isFinite)) * 1e3;
+  // moving more than 2 % of its own size: not held against some load (a force the fixtures cannot react), a mechanism
+  const loose = dmax > 0.02 * Math.max(meta.grid.nx, meta.grid.ny, meta.grid.nz) * meta.grid.h_mm;
   const made = meta.slab && meta.extrude ? volume(partMesh(r0)) : null;   // mm^3 of the machined part
   return { val, vm, out, meta, mass_g: made ? Math.abs(made) * mat.rho * 1e-6 : solid * h3 * mat.rho * 1e3, voxel_g: solid * h3 * mat.rho * 1e3, space_g: meta.elements * h3 * mat.rho * 1e3, cad_g: meta.cadElements ? meta.cadElements * h3 * mat.rho * 1e3 : null,
-    p99_MPa: p99.map((s) => s / 1e6), worst, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6 })),
+    p99_MPa: p99.map((s) => s / 1e6), worst, disp_mm: (out.disp || []).map((d) => d * 1e3), dmax_mm: dmax, loose, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6, disp: (out.disp?.[i] ?? NaN) * 1e3 })),
     part: P.part, mat };
 }
 /* The car's mass change when `count` parts of g0 grams each become the optimized part. */

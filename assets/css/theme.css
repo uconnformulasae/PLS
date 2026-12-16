@@ -431,6 +431,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .topo-frame button { background: rgba(0, 14, 47, .78); color: rgba(255, 255, 255, .85); border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 3px 10px; font: 500 11.5px/1.2 var(--mono); cursor: pointer; white-space: nowrap; }
 .topo-frame button.on { background: var(--orange); border-color: var(--orange); color: #fff; }
 .stu-chips, .stu-subs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.stu-region { border: 1px solid rgba(255, 255, 255, .18); border-radius: 8px; padding: 8px 8px 2px; margin: 6px 0; }
 .stu-chips button, .stu-subs button { background: transparent; color: rgba(255, 255, 255, .8); border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; padding: 4px 11px; font: 500 12px/1.2 var(--mono); cursor: pointer; }
 .stu-chips button { border-left: 3px solid var(--c, #fff); }
 .stu-chips button.on, .stu-subs button.on { background: var(--orange); border-color: var(--orange); color: #fff; }

@@ -160,9 +160,51 @@ pickups) in a design space (your CAD body, or a box around its
 pickups), its load cases from acceleration, skidpad and autocross plus a bump case, carried through the corner's links
 to the pickups (`assets/data/topology3d_<car>.json` from `.github/build.py`, or `topology_loads()` in the bridge with
 the inputs as they stand). On the page it is one studio card in the look of the subsystem studios (navy blueprint
-panel, chapter bar, headline, the 3-D stage and the settings beside it), a step per stage: 1 Part & loads, 2 Design
-space, 3 Optimize (live shape and convergence), 4 Machine-ready part (the machined profile, its stress, the STL;
-the page goes there when the run ends), 5 Into the car; the load-case table and the model notes are cards below it.
+panel, chapter bar, headline, the 3-D stage and the settings beside it), a step per stage in the order of a SolidWorks topology
+study: 1 Fixtures & loads, 2 Design space, 3 Goal (material and objective), 4 Constraints & controls (mesh, how it is
+made, smallest member, iterations; the bosses are the frozen regions), 5 Optimize (live shape and convergence), 6 Export
+& verify (the machined profile, its stress, the STL, Drawing; the page goes there when the run ends), 7 Into the car;
+the load-case table and the model notes are cards below it. The workspace's Topology tab has the same study tree: a
+numbered list at the top of the setup panel (a tick when a step is set) over sections 1–4, with 5–7 in the Result
+panel. Objectives (`GOALS` in `ws/topo/core.js`): *best stiffness to weight* (minimum summed compliance), *minimize
+maximum displacement* (a p-norm, p 8, of each case's largest nodal displacement D_k; each D_k's sensitivity is its
+case's compliance sensitivity scaled by D_k / c_k, so the worst cases take the material; on the quick-mesh upright it
+cut the largest displacement 26 % for 13 % more summed compliance, and a part whose cases all push one way, like the
+rocker, comes out the same as best stiffness) and *minimize mass* (material removed until the next step would break
+the safety factor or the displacement limit). Constraints: the target mass reduction in % of the design space (the
+volume fraction is 1 − it), the safety factor, the largest displacement in mm (a limit for minimize mass, checked on
+the result otherwise) and the smallest member in mm (`member_mm`: the density filter radius is member / 2h, at least
+1.1 elements; 0 keeps the radius in elements). Results give the largest displacement of the 0/1 part per case.
+Manufacturing controls (`ws/topo/simp3d.js` setup, `problem.js`): *symmetry planes* (`o.sym`, the design space's
+mid-planes across the part's u, v, w; an element and its mirror share a design variable, and the filter folds its
+neighbours the same way; the panel warns when the pickups are not mirror images, as on the rocker, where mirrored
+members end at nothing); a *pull direction* (`o.pull = {axis, dir}`: one-sided ±u/v/w or both ways) for a cast or
+moulded part, applied between the filter and the projection: along each line of the axis a position is the smooth
+"or" 1 − ∏(1 − x) of the densities beyond it toward the die side (both ways: the product of the two sides, so no
+hollow inside a line), with its exact transpose for the sensitivities and the bosses counted as material; on the
+quick-mesh upright, +w left no void under material (634 free) for a 60 % rise in compliance; not with a symmetry
+plane on the same axis, and a plate needs none through its thickness); and *frozen regions* (`o.frozen`, per part:
+a ball or a box along the part's axes, car-axis centre, kept solid or kept empty; drawn green / red in both views).
+Fixtures and loads of your own (`o.extra`, per part, `withExtra` in `core.js`): held points and forces besides the
+lap's pickups, each with a boss; a force is added to every lap case or is a load case of its own (after the lap's,
+so their indices keep); they do not decide whether a box is a plate. **Click to add** over either 3-D view (the
+workspace raycasts the CAD body, result or design space and takes the surface normal, so a force pushes into the
+surface; the studio takes Plotly's clicked mesh point and pushes toward the middle of the pickups, one point a click)
+places a fixture, a force or a frozen region; on the custom part they go to its pickup table. `viewFrame().inv` maps
+the view back to car axes. A result that moves more than 2 % of its size is flagged as a mechanism (a force the
+fixtures cannot hold). `solid01` now also fills joints where solid elements touch only along an edge or at a corner
+(a hinge in a brick mesh): on the quick-mesh rocker with a placed force these had made the 0/1 part fold (46–1380 mm
+against 0.6 mm), and the plain rocker comes out a little stiffer (largest displacement 0.0913 mm against 0.0952).
+**Export & verify** (`TopoRun.verify`, `verifyProblem` / `summariseVerify` / `fitVerify` in `core.js`): the part
+rebuilt in CAD (STEP, IGES, SolidWorks, STL, OBJ, GLB in the workspace; STL, OBJ, SolidWorks in the studio) is the
+design space, every element solid, solved tightly under the same load cases (your fixtures and forces included) on
+the study's mesh: stress, safety factor, largest displacement per case, the mass of the body from its triangles. It
+sits in car axes as exported from the assembly or from this page's STL, or is fitted to the pickups by its holes
+(its own placement, apart from the design space's). Shown in the view coloured by stress; **Drawing** sends the CAD
+body itself (not the voxels) to the Drawings page, which stays its own page. The workspace's Result panel has it for
+any part (ribbon: Verify); the studio under 6 Export & verify. Check: the quick-mesh rocker's exported STL verified
+at 133.3 g, safety factor 10.0 and 0.103 mm against the optimizer's own 10.4 and 0.0945 mm; in node its safety factor
+went 12.8, 12.2, 11.5 at 3,700, 10,800 and 19,600 elements (the optimizer: 10.4).
 SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
 part's mass goes into the car. **Drawing ↗** (also on the workspace's Topology tab and on each imported part in Build)

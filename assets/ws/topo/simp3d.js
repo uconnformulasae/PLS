@@ -136,13 +136,17 @@ export function setup(spec) {
   for (let n = 0; n < nN; n++) for (let d = 0; d < 3; d++) fixed[3 * n + d] = fixedG[3 * nodes[n] + d];
   const loads = (spec.loads || []).map((fg) => { const f = new Float64Array(ndof); for (let n = 0; n < nN; n++) for (let d = 0; d < 3; d++) f[3 * n + d] = fixed[3 * n + d] ? 0 : fg[3 * nodes[n] + d]; return f; });
 
-  // design variables: one per element, or one per column along the extrusion axis
+  /* design variables: one per element, or one per column along the extrusion axis. A symmetry plane (spec.sym[d]: the
+     grid's mid-plane across axis d) makes an element and its mirror image share a variable: each position is folded
+     onto the half nearer the origin, for the variables and for the filter's neighbours alike. */
   const ext = spec.extrude === 0 || spec.extrude === 1 || spec.extrude === 2 ? spec.extrude : null;
   const ijk = (e) => [e % nx, Math.floor(e / nx) % ny, Math.floor(e / (nx * ny))];
   const dims = [nx, ny, nz], vdims = ext === null ? dims : dims.map((n, d) => (d === ext ? 1 : n));
+  const sym = [0, 1, 2].map((d) => !!spec.sym?.[d] && d !== ext && dims[d] > 1);
+  const fold = (c) => { for (let d = 0; d < 3; d++) if (sym[d]) c[d] = Math.min(c[d], dims[d] - 1 - c[d]); return c; };
   const vslot = new Int32Array(vdims[0] * vdims[1] * vdims[2]).fill(-1), vof = new Int32Array(nact), vpos = [];
   for (let a = 0; a < nact; a++) {
-    const c = ijk(act[a]); if (ext !== null) c[ext] = 0;
+    const c = fold(ijk(act[a])); if (ext !== null) c[ext] = 0;
     const s = c[0] + vdims[0] * (c[1] + vdims[1] * c[2]);
     if (vslot[s] < 0) { vslot[s] = vpos.length / 3; vpos.push(c[0], c[1], c[2]); }
     vof[a] = vslot[s];
@@ -158,7 +162,7 @@ export function setup(spec) {
   for (let v = 0; v < nvar; v++) {
     const i = vpos[3 * v], j = vpos[3 * v + 1], k = vpos[3 * v + 2];
     for (const [di, dj, dk, w] of offs) {
-      const ii = i + di, jj = j + dj, kk = k + dk;
+      const q = fold([i + di, j + dj, k + dk]), [ii, jj, kk] = q;
       if (ii < 0 || jj < 0 || kk < 0 || ii >= vdims[0] || jj >= vdims[1] || kk >= vdims[2]) continue;
       const b = vslot[ii + vdims[0] * (jj + vdims[1] * kk)]; if (b < 0) continue;
       fidx.push(b); fw.push(w);
@@ -174,8 +178,24 @@ export function setup(spec) {
   const nfree = passive.reduce((n, p) => n + (p === 0 ? 1 : 0), 0), nsolid = passive.reduce((n, p) => n + (p === 1 ? 1 : 0), 0);
   const vf = Math.min(0.95, Math.max(0.02, (spec.volfrac * nact - nsolid) / Math.max(1, nfree)));
   const x = new Float64Array(nvar).fill(vf), xT = new Float64Array(nvar), xPhys = new Float64Array(nact);
+  /* A pull (demold) direction for a cast or moulded part (spec.pull = {axis, dir: 1, -1 or 0 for both ways}), along a
+     grid axis other than the extrusion's: the variables in lines along the axis ("chains", in order), and on each line
+     a position is solid when anything beyond it toward the die's side is (one-sided: the tool leaves in +dir, so material
+     must be backed all the way to the far face) or, both ways, when there is material on both sides of it (no hollow
+     inside a line). Smoothly: the "or" of the filtered densities, 1 - prod(1 - x). */
+  let cast = null;
+  const pa = spec.pull && [0, 1, 2].includes(spec.pull.axis) && spec.pull.axis !== ext && !sym[spec.pull.axis] ? spec.pull.axis : -1;
+  if (pa >= 0) {
+    const lines = new Map();
+    for (let v = 0; v < nvar; v++) { const c = [vpos[3 * v], vpos[3 * v + 1], vpos[3 * v + 2]], at = c[pa]; c[pa] = 0; const key = c.join(","); if (!lines.has(key)) lines.set(key, []); lines.get(key).push([at, v]); }
+    const chains = [...lines.values()].filter((l) => l.length > 1).map((l) => Int32Array.from(l.sort((a, b) => a[0] - b[0]).map((p) => p[1])));
+    // a variable with a solid boss in it counts as material on its line (the boss must be backed too)
+    const solidV = new Uint8Array(nvar); for (let a = 0; a < nact; a++) if (passive[a] === 1) solidV[vof[a]] = 1;
+    cast = { chains, dir: +spec.pull.dir || 0, xC: new Float64Array(nvar), solidV };
+  }
   const m = {
     nx, ny, nz, h, nact, act, nodes, nN, ndof, coords, enode, edof, fixed, KE: hexKE(spec.nu, !!spec.compatible), compatible: !!spec.compatible, nvar, vof, fptr, fidx: Int32Array.from(fidx), fw: Float64Array.from(fw), Hs, passive, vfree,
+    cast, sym,
     E0: spec.E, Emin: spec.E * 1e-6, nu: spec.nu, penal: spec.penal || 3, move: spec.move || 0.2, volfrac: spec.volfrac, x, xT, xPhys, extrude: ext,
     beta: spec.project === false ? 0 : 1, betaMax: spec.project === false ? 0 : (spec.betaMax || 16), eta: 0.5, stage: 0, tol: spec.tol || 0.01,
     loads, U: loads.map(() => new Float64Array(ndof)), it: 0, cgIters: 0, cgLast: 0, mg: null,
@@ -197,11 +217,45 @@ function filterT(m, g, out) {
 }
 const proj = (m, t) => { if (!m.beta) return t; const b = m.beta, e = m.eta; return (Math.tanh(b * e) + Math.tanh(b * (t - e))) / (Math.tanh(b * e) + Math.tanh(b * (1 - e))); };
 const dproj = (m, t) => { if (!m.beta) return 1; const b = m.beta, e = m.eta, th = Math.tanh(b * (t - e)); return b * (1 - th * th) / (Math.tanh(b * e) + Math.tanh(b * (1 - e))); };
-/* x (variables) -> xT (filtered) -> xPhys (projected, per element; passive elements forced). */
+/* The pull direction's map (see setup): on each chain, "or" toward the die side (dir 1: from the far end in +axis;
+   -1: from the start; 0: both, the product of the two). */
+function castV(m, xT, out) {
+  out.set(xT);
+  for (const ch of m.cast.chains) {
+    const n = ch.length, up = new Float64Array(n), dn = new Float64Array(n);
+    const sv = m.cast.solidV, xv = (i) => (sv[ch[i]] ? 1 : xT[ch[i]]);
+    let p = 1; for (let i = n - 1; i >= 0; i--) { p *= 1 - xv(i); up[i] = 1 - p; }
+    p = 1; for (let i = 0; i < n; i++) { p *= 1 - xv(i); dn[i] = 1 - p; }
+    for (let i = 0; i < n; i++) out[ch[i]] = m.cast.dir > 0 ? up[i] : m.cast.dir < 0 ? dn[i] : up[i] * dn[i];
+  }
+}
+/* Its transpose: g (d/dxC) -> d/dxT. d up_i / d x_j = prod_{k >= i, k != j} (1 - x_k) for j >= i, which is
+   (1 - up_i) / (1 - x_j); computed with the 1 - x_j kept away from 0. */
+function castT(m, xT, g, out) {
+  out.set(g);
+  for (const ch of m.cast.chains) {
+    const n = ch.length, sv = m.cast.solidV, s = (i) => (sv[ch[i]] ? 0 : Math.max(1e-9, 1 - xT[ch[i]]));
+    const up = new Float64Array(n), dn = new Float64Array(n);
+    let p = 1; for (let i = n - 1; i >= 0; i--) { p *= s(i); up[i] = p; }      // prod_{k >= i} (1 - x_k)
+    p = 1; for (let i = 0; i < n; i++) { p *= s(i); dn[i] = p; }               // prod_{k <= i} (1 - x_k)
+    for (let j = 0; j < n; j++) out[ch[j]] = 0;
+    for (let i = 0; i < n; i++) {
+      const gi = g[ch[i]], U = 1 - up[i], D = 1 - dn[i];
+      if (!gi) continue;
+      // one-sided up: j >= i; down: j <= i; both: U * D, the product rule
+      // (a boss on the line makes the products 0: nothing beyond it matters)
+      if (m.cast.dir >= 0) for (let j = i; j < n; j++) if (!sv[ch[j]]) out[ch[j]] += gi * (m.cast.dir ? 1 : D) * up[i] / s(j);
+      if (m.cast.dir <= 0) for (let j = 0; j <= i; j++) if (!sv[ch[j]]) out[ch[j]] += gi * (m.cast.dir ? 1 : U) * dn[i] / s(j);
+    }
+  }
+}
+/* x (variables) -> xT (filtered) -> [xC, the pull direction's map] -> xPhys (projected, per element; passive elements
+   forced). m.xC: the values projected, xT itself without a pull direction. */
 function physical(m, x, xT, xPhys) {
   filterV(m, x, xT);
   const { nact, vof, passive } = m;
-  for (let a = 0; a < nact; a++) xPhys[a] = passive[a] === 1 ? 1 : passive[a] === -1 ? 0 : proj(m, xT[vof[a]]);
+  let xc = xT; if (m.cast) { castV(m, xT, m.cast.xC); xc = m.cast.xC; }
+  for (let a = 0; a < nact; a++) xPhys[a] = passive[a] === 1 ? 1 : passive[a] === -1 ? 0 : proj(m, xc[vof[a]]);
 }
 
 // ---------------------------------------------------------------- stiffness, multigrid
@@ -494,25 +548,35 @@ export const cgTol = (m) => (m.it < 5 ? 1e-3 : m.beta && m.beta < m.betaMax ? 3e
    per case the compliance and every element's unit-E strain energy. Call after m.xPhys is set. */
 export function solveCases(m, ks, tol = cgTol(m)) {
   assemble(m);
-  return ks.map((k) => { solve(m, m.loads[k], m.U[k], tol); const ce = new Float64Array(m.nact); strainEnergy(m, m.U[k], ce); return { k, ce, cg: m.cgIters }; });
+  return ks.map((k) => { solve(m, m.loads[k], m.U[k], tol); const ce = new Float64Array(m.nact); strainEnergy(m, m.U[k], ce); return { k, ce, cg: m.cgIters, d: m.pnorm ? maxDisp(m, m.U[k], m.xPhys) : 0 }; });
 }
 /* The design half: summed compliance and its sensitivity from the cases' strain energies, the OC update, and the
    projection's continuation. */
-export function design(m, ces) {
+export function design(m, ces, disp = null) {
   const { nact, nvar, x, xT, xPhys, passive, vof, vfree, E0, Emin, penal, move } = m;
   const dce = new Float64Array(nact), cases = [];
   let c = 0;
   for (const ce of ces) {
     let ck = 0;
-    for (let a = 0; a < nact; a++) {
-      ck += (Emin + Math.pow(xPhys[a], penal) * (E0 - Emin)) * ce[a];
-      if (!passive[a]) dce[a] += -penal * Math.pow(xPhys[a], penal - 1) * (E0 - Emin) * ce[a];
-    }
+    for (let a = 0; a < nact; a++) ck += (Emin + Math.pow(xPhys[a], penal) * (E0 - Emin)) * ce[a];
     cases.push(ck); c += ck;
   }
+  /* The cases' weights. Summed compliance: 1 each. Minimum maximum displacement (m.pnorm, disp the largest nodal
+     displacement D_k of the part in each case): the largest D_k through a p-norm, each D_k's sensitivity taken as its
+     case's compliance sensitivity scaled by D_k / c_k (the displacement field keeps its shape as the part stiffens), so
+     case k is weighted by (D_k / D_max)^(p-1) D_k / c_k: the worst cases take the material. */
+  const wk = ces.map(() => 1);
+  if (m.pnorm && disp && disp.every((d) => d > 0)) {
+    const dm = Math.max(...disp);
+    disp.forEach((dk, k) => { wk[k] = Math.pow(dk / dm, m.pnorm - 1) * dk / Math.max(1e-30, cases[k]); });
+    const s = Math.max(...wk); for (let k = 0; k < wk.length; k++) wk[k] /= s;
+  }
+  ces.forEach((ce, k) => { const w = wk[k]; for (let a = 0; a < nact; a++) if (!passive[a]) dce[a] += -w * penal * Math.pow(xPhys[a], penal - 1) * (E0 - Emin) * ce[a]; });
   // element sensitivities -> per variable (through the projection) -> through the filter
   const gc = new Float64Array(nvar), gv = new Float64Array(nvar), dc = new Float64Array(nvar), dv = new Float64Array(nvar);
-  for (let a = 0; a < nact; a++) { if (passive[a]) continue; const v = vof[a], dp = dproj(m, xT[v]); gc[v] += dce[a] * dp; gv[v] += dp; }
+  const xc = m.cast ? m.cast.xC : xT;
+  for (let a = 0; a < nact; a++) { if (passive[a]) continue; const v = vof[a], dp = dproj(m, xc[v]); gc[v] += dce[a] * dp; gv[v] += dp; }
+  if (m.cast) { const t = new Float64Array(nvar); castT(m, xT, gc, t); gc.set(t); castT(m, xT, gv, t); gv.set(t); }
   filterT(m, gc, dc); filterT(m, gv, dv);
   /* optimality criteria: bisection on the volume multiplier (volume of the projected design). Every variable has its
      own move limit: it shrinks when the variable turns back (an oscillation) and grows back while it keeps going. */
@@ -570,7 +634,7 @@ export function settled(m, history) {
 /* Both halves in one thread (tests, Node). */
 export function step(m) {
   const r = solveCases(m, m.loads.map((_, k) => k));
-  return Object.assign(design(m, r.map((x) => x.ce)), { cg: m.cgIters });
+  return Object.assign(design(m, r.map((x) => x.ce), r.map((x) => x.d)), { cg: m.cgIters });
 }
 
 /* von Mises [Pa] of the design (solid material, E0) for each displacement field (default: the load cases' current ones):
@@ -609,9 +673,15 @@ export function evaluate(m, xs, ks = m.loads.map((_, k) => k)) {
   m.xPhys.set(xs); assemble(m);
   const Us = ks.map((k) => { const u = Float64Array.from(m.U[k]); solve(m, m.loads[k], u, 1e-7, 1000); return u; });
   const compliance = ks.map((k, i) => { let c = 0; const f = m.loads[k], u = Us[i]; for (let d = 0; d < m.ndof; d++) c += f[d] * u[d]; return c; });
-  const s = stress(m, Us);
+  const s = stress(m, Us), disp = Us.map((u) => maxDisp(m, u, xs));
   m.xPhys.set(keep); assemble(m);
-  return { compliance, stress: s };
+  return { compliance, stress: s, disp };
+}
+/* The largest displacement magnitude [m] at a node of the part (elements with xs > 0.5; all of them while none is). */
+export function maxDisp(m, u, xs) {
+  let d = 0, any = false; for (let a = 0; a < m.nact && !any; a++) any = xs[a] > 0.5;
+  for (let a = 0; a < m.nact; a++) if (!any || xs[a] > 0.5) for (let c = 0; c < 8; c++) { const n = 3 * m.enode[8 * a + c]; d = Math.max(d, u[n] * u[n] + u[n + 1] * u[n + 1] + u[n + 2] * u[n + 2]); }
+  return Math.sqrt(d);
 }
 
 /* The 0/1 part (x > 0.5) with every boss joined to it. A member thinner than the filter can stay grey to the end and
@@ -626,6 +696,31 @@ export function solid01(m, xPhys = m.xPhys) {
   const nbr = (a, f) => { const e = act[a], i = e % nx, j = ((e - i) / nx) % ny, k = (e - i - nx * j) / (nx * ny);
     if (i > 0) f(at[e - 1]); if (i < nx - 1) f(at[e + 1]); if (j > 0) f(at[e - nx]); if (j < ny - 1) f(at[e + nx]); if (k > 0) f(at[e - nx * ny]); if (k < nz - 1) f(at[e + nx * ny]); };
   let added = 0;
+  /* Solid elements that touch only along an edge or at a corner are a hinge in a mesh of bricks (two or one shared
+     nodes): a thin diagonal member left that way by the threshold folds, and the part becomes a mechanism. Each such
+     joint gets the densest of the elements between them, so they share a face (a plate's column as a whole). */
+  const cell = (i, j, k) => (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : at[i + nx * (j + ny * k)]);
+  const solid = (c) => c >= 0 && xs[c] > 0;
+  const fillOne = (cands) => { let best = -1; for (const c of cands) if (c >= 0 && passive[c] !== -1 && (best < 0 || xPhys[c] > xPhys[best])) best = c; if (best < 0) return false;
+    const v = vof[best]; for (let q = 0; q < nact; q++) if (vof[q] === v && !xs[q] && passive[q] !== -1) { xs[q] = 1; added++; } return true; };
+  for (let sweep = 0; sweep < 4; sweep++) {
+    let changed = false;
+    for (let a = 0; a < nact; a++) {
+      if (!xs[a]) continue;
+      const e = act[a], i = e % nx, j = ((e - i) / nx) % ny, k = (e - i - nx * j) / (nx * ny);
+      for (const [di, dj, dk] of [[1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1]]) {   // edge neighbours (each pair once)
+        if (!solid(cell(i + di, j + dj, k + dk))) continue;
+        const mids = di && dj ? [cell(i + di, j, k), cell(i, j + dj, k)] : di ? [cell(i + di, j, k), cell(i, j, k + dk)] : [cell(i, j + dj, k), cell(i, j, k + dk)];
+        if (!mids.some(solid) && fillOne(mids)) changed = true;
+      }
+      for (const [di, dj, dk] of [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]]) {   // corner neighbours: through a face, then an edge
+        if (!solid(cell(i + di, j + dj, k + dk))) continue;
+        const faces = [cell(i + di, j, k), cell(i, j + dj, k), cell(i, j, k + dk)], edges = [cell(i + di, j + dj, k), cell(i + di, j, k + dk), cell(i, j + dj, k + dk)];
+        if (![...faces, ...edges].some(solid) && fillOne(faces)) changed = true;
+      }
+    }
+    if (!changed) break;
+  }
   for (let pass = 0; pass < 8; pass++) {
     // components of the solid elements; the bosses (passive solids) tell which matter
     const comp = new Int32Array(nact).fill(-1), boss = []; let nc = 0;
