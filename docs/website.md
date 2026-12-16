@@ -205,6 +205,15 @@ body itself (not the voxels) to the Drawings page, which stays its own page. The
 any part (ribbon: Verify); the studio under 6 Export & verify. Check: the quick-mesh rocker's exported STL verified
 at 133.3 g, safety factor 10.0 and 0.103 mm against the optimizer's own 10.4 and 0.0945 mm; in node its safety factor
 went 12.8, 12.2, 11.5 at 3,700, 10,800 and 19,600 elements (the optimizer: 10.4).
+**Frequency** (`modes` in `simp3d.js`, `TopoRun.modes` on a CPU worker of its own, setting `fmin` in Hz): the lowest
+natural frequency of the 0/1 part held at its fixtures, lumped mass (an empty element is not in the model, so no false
+modes), inverse iteration on the multigrid-CG solves (warm started at v / w^2; 3 to 8 steps). `check.mjs` checks it on
+the cantilever against Euler-Bernoulli: 99.5-100.1 % at 1, 2 and 4 elements deep. With Minimize mass it is a limit like
+the safety factor's; with the other goals a result under it has material added back (volume fraction x (fmin / f1)^2,
+up to 4 times, the projection softened to beta 2 first: at full sharpness the design has no sensitivity off its edges
+to grow, and the optimality-criteria bisection ran its multiplier to 0 (0 / 0); it now stops before). Worked out only
+with a limit set, and always in Export & verify. Rocker, quick mesh: solid design space 663 Hz, optimized at 25 %
+800 Hz (2.7 s); with an 850 Hz limit it came out 164.9 g and 898 Hz (from 133.3 g).
 SIMP on a voxel grid of 8-node hexahedra, solved in parallel Web Workers, for the stiffest
 part at the material kept or the lightest that keeps a safety factor on yield; the surface exports as STL and the new
 part's mass goes into the car. **Drawing ↗** (also on the workspace's Topology tab and on each imported part in Build)

@@ -58,7 +58,7 @@ async function topoRun() {
   TOPO.prob = P; TOPO.res = null; TOPO.live = { history: [] };
   TOPO.msg = `${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm, ${P.meta.cases.length} load case(s)…`;
   let last = 0;
-  const run = (TOPO.run = new C.TopoRun(P.spec, { maxit: +TOPO.opt.maxit || 200, tol: 0.01, goal: C.goalOf(TOPO.opt, P.mat) }, (r) => {
+  const run = (TOPO.run = new C.TopoRun(P.spec, C.runOpt(TOPO.opt, P.mat), (r) => {
     TOPO.live = { it: r.it, xPhys: Float32Array.from(r.xPhys), history: [...TOPO.live.history, { it: r.it, c: r.compliance, ch: r.change, v: r.volume }] };
     TOPO.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.grey != null ? `, grey ${(100 * r.grey).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
     topoMsg();
@@ -119,7 +119,7 @@ async function topoVerify() {
   const C = TOPO.core; if (!TOPO.vcad || TOPO.verifying || TOPO.run) return;
   let P; try { P = C.verifyProblem(TOPO.loads[S.car], TOPO.opt, TOPO.custom, TOPO.vcad, S.car, TOPO.vo); } catch (e) { TOPO.vmsg = e.message; render(); return; }
   TOPO.verifying = true; TOPO.vmsg = `Solving ${P.meta.cases.length} load case(s) on ${P.meta.elements.toLocaleString()} elements…`; render();
-  try { const out = await new C.TopoRun(P.spec, { tol: 0.01 }).verify(); TOPO.ver = C.summariseVerify(P, out, TOPO.vcad, TOPO.vo, TOPO.opt); TOPO.showVer = true; TOPO.vmsg = `${TOPO.ver.loose ? "It moves as a mechanism: check the fixtures. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`; }
+  try { const out = await new C.TopoRun(P.spec, { tol: 0.01, rho: P.mat.rho }).verify(); TOPO.ver = C.summariseVerify(P, out, TOPO.vcad, TOPO.vo, TOPO.opt); TOPO.showVer = true; TOPO.vmsg = `${TOPO.ver.loose ? "It moves as a mechanism: check the fixtures. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`; }
   catch (e) { TOPO.vmsg = "Verification failed: " + e.message; }
   TOPO.verifying = false; render();
 }
@@ -140,7 +140,7 @@ function topoVerifyUI() {
   if (TOPO.vcad) out.push(stuRow("Units", tSel({ mm: "mm", m: "m", in: "inch" }, TOPO.vcad.units, (v) => { TOPO.vcad.units = v; TOPO.ver = null; render(); }, "Units")),
     el("div", { class: "stu-btns" }, el("button", { class: "btn small ghost-light", onclick: () => { const f = TOPO.core.fitVerify(TOPO.loads[S.car], TOPO.opt, TOPO.custom, TOPO.vcad, S.car, TOPO.vo); TOPO.vmsg = f ? `Fitted by ${f.matched} of ${f.of} holes (rms ${f.rms} mm).` : "No holes match the pickups: left in car axes."; TOPO.ver = null; render(); } }, "Fit by its holes")));
   if (TOPO.vmsg) out.push(el("p", { class: "stu-note" }, TOPO.vmsg));
-  if (r) out.push(stuKv("Rebuilt part", `${fmt(r.mass_g, 4)} g`), stuKv("Safety factor", fmt(r.sf, 3)), stuKv("Von Mises p99", `${fmt(Math.max(...r.p99_MPa), 3)} MPa`), stuKv("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`),
+  if (r) out.push(stuKv("Rebuilt part", `${fmt(r.mass_g, 4)} g`), stuKv("Safety factor", fmt(r.sf, 3)), stuKv("Von Mises p99", `${fmt(Math.max(...r.p99_MPa), 3)} MPa`), stuKv("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`), r.f1_Hz ? stuKv("Lowest natural frequency", `${fmt(r.f1_Hz, 3)} Hz`) : null,
     el("div", { class: "stu-subs" }, el("button", { class: TOPO.showVer ? "" : "on", onclick: () => { TOPO.showVer = false; render(); } }, "Optimized"), el("button", { class: TOPO.showVer ? "on" : "", onclick: () => { TOPO.showVer = true; render(); } }, "Verified (stress)")),
     el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoVerifyDrawing }, "Drawing of the verified part ↗")));
   return out;
@@ -295,7 +295,7 @@ function topoHead(part, o, P, space_g) {
   if (step === 1) return P ? [P.meta.slab ? `A ${fmt(+o.thick, 3)} mm plate around the pickups: ${fmt(space_g, 3)} g of ${P.mat.name}.` : `${o.space === "cad" ? "Your CAD body" : "A box around the pickups"}: ${fmt(space_g, 3)} g of ${P.mat.name}.`,
     `${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm; the part keeps ${fmt(100 * o.volfrac, 3)} % of it (${fmt(o.volfrac * space_g, 3)} g), of which the bosses are ${fmt(P.meta.bossFrac * space_g, 3)} g.`] : ["The design space could not be built.", TOPO.msg || ""];
   if (step === 2) return [o.goal === "light" ? `The lightest ${part.name} at a safety factor of ${fmt(o.sf, 3)}.` : o.goal === "disp" ? `The ${part.name} that moves least in its worst case, ${fmt(100 - 100 * o.volfrac, 3)} % lighter than the space.` : `The stiffest ${part.name}, ${fmt(100 - 100 * o.volfrac, 3)} % lighter than the space.`, `In ${P?.mat?.name || "the material"}${space_g ? `; ${fmt(o.volfrac * space_g, 3)} g to ${o.goal === "light" ? "start from" : "keep"}` : ""}.`];
-  if (step === 3) return [`${P?.meta?.elements?.toLocaleString?.() || "?"} elements, smallest member ${P?.meta?.member_mm ? fmt(P.meta.member_mm, 3) + " mm" : fmt(+o.rmin, 3) + " elements"}${+o.umax > 0 ? `, at most ${fmt(+o.umax, 3)} mm of displacement` : ""}.`, `${o.extrude ? "One profile through the plate (machined from plate)." : "Any 3-D shape."}${(() => { const t = TOPO.core.mfgNote(o, part); return t ? " " + t[0].toUpperCase() + t.slice(1) + "." : ""; })()}${P?.meta?.symOff?.length ? ` The pickups are not mirror images across ${P.meta.symOff.join(", ")}: mirrored members there carry nothing.` : ""} The bosses round the pickups are kept solid; at most ${o.maxit} iterations.`];
+  if (step === 3) return [`${P?.meta?.elements?.toLocaleString?.() || "?"} elements, smallest member ${P?.meta?.member_mm ? fmt(P.meta.member_mm, 3) + " mm" : fmt(+o.rmin, 3) + " elements"}${+o.umax > 0 ? `, at most ${fmt(+o.umax, 3)} mm of displacement` : ""}${+o.fmin > 0 ? `, a lowest natural frequency over ${fmt(+o.fmin, 3)} Hz` : ""}.`, `${o.extrude ? "One profile through the plate (machined from plate)." : "Any 3-D shape."}${(() => { const t = TOPO.core.mfgNote(o, part); return t ? " " + t[0].toUpperCase() + t.slice(1) + "." : ""; })()}${P?.meta?.symOff?.length ? ` The pickups are not mirror images across ${P.meta.symOff.join(", ")}: mirrored members there carry nothing.` : ""} The bosses round the pickups are kept solid; at most ${o.maxit} iterations.`];
   if (step === 4) return TOPO.run ? [`Optimizing the ${part.name}…`, TOPO.msg] : r ? [`${r.out.converged ? "Converged" : "Done"} in ${r.out.history.length} iterations, ${fmt(r.out.seconds, 3)} s.`, "The raw density field: next, the part as it is machined."] : [`Ready to optimize the ${part.name}.`, TOPO.msg || "Press Optimize: it runs in your browser on several cores, a minute or two at the standard mesh."];
   if (!r) return ["No design yet.", "Optimize the part first (step 5)."];
   if (step === 5) return [`${fmt(r.mass_g, 3)} g of ${r.mat.name}, safety factor ${fmt(r.sf, 3)}.`, `${r.meta.slab && r.meta.extrude ? `A ${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm plate profile: mill or water-jet it.` : "A free 3-D shape: cast or print it, or machine it in 5 axes."} ${r.part.count || 2} on the car; the design space was ${fmt(r.space_g, 4)} g.`];
@@ -373,7 +373,8 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
       stuRow(o.goal === "light" ? "Start at a reduction of" : "Target mass reduction", tNum(red, (v) => topoSet("volfrac", Math.min(0.9, Math.max(0.02, 1 - v / 100))), { min: 10, max: 98, step: 1 }), space_g ? `% · ${fmt(o.volfrac * space_g, 3)} g` : "%"),
       o.goal === "light" ? stuRow("Safety factor", tNum(o.sf, (v) => topoSet("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), "on yield") : null,
       stuRow("Largest displacement", tNum(+o.umax || 0, (v) => topoSet("umax", Math.max(0, v)), { min: 0, step: 0.01 }), "mm"),
-      el("p", { class: "stu-note" }, `Of the design space's ${space_g ? fmt(space_g, 3) + " g" : "mass"}. Displacement 0: no limit; ${o.goal === "light" ? "otherwise the lightest part must keep it in every case." : "otherwise it is checked on the result (Minimize mass keeps it as a limit)."}`),
+      stuRow("Lowest frequency", tNum(+o.fmin || 0, (v) => topoSet("fmin", Math.max(0, v)), { min: 0, step: 10 }), "Hz"),
+      el("p", { class: "stu-note" }, `Of the design space's ${space_g ? fmt(space_g, 3) + " g" : "mass"}. Displacement 0: no limit; ${o.goal === "light" ? "otherwise the lightest part must keep it in every case." : "otherwise it is checked on the result (Minimize mass keeps it as a limit)."} Frequency 0: no limit; otherwise the part's first mode must stay above it${o.goal === "light" ? "" : " (material is added back if it is under, so the part comes out heavier)"}.`),
       el("h4", {}, "Manufacturing"),
       stuRow("Smallest member", tNum(+(+memb).toFixed(2), (v) => topoSet("member_mm", Math.max(0, v)), { min: 0, step: 0.5 }), "mm"),
       el("p", { class: "stu-note" }, `About the density filter's diameter${hm ? `; at least ${fmt(2.2 * hm, 3)} mm at this mesh` : ""}. Larger: fewer, thicker members.`),
@@ -401,6 +402,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
     if (busy || r) { TOPO.conv = el("div", { style: "margin-top:6px" }); kids.push(el("h4", {}, "Convergence"), TOPO.conv, el("p", { class: "stu-note" }, "Orange: summed compliance (lower is stiffer). Teal: the largest density change.")); }
   } else if (step === 5 && r) {
     kids.push(el("h4", {}, "The part"), stuKv("Mass", `${fmt(r.mass_g, 4)} g`), stuKv("Safety factor", fmt(r.sf, 3)), stuKv("Von Mises p99", `${fmt(Math.max(...r.p99_MPa), 3)} MPa`), r.dmax_mm > 0 ? stuKv("Largest displacement", `${fmt(r.dmax_mm, 3)} mm${r.loose ? " (a mechanism!)" : +o.umax > 0 ? (r.dmax_mm <= +o.umax ? " (within limit)" : " (over the limit)") : ""}`) : null,
+      r.f1_Hz ? stuKv("Lowest natural frequency", `${fmt(r.f1_Hz, 3)} Hz${+o.fmin > 0 ? (r.f1_Hz >= +o.fmin ? " (over the limit)" : " (under the limit)") : ""}`) : null,
       r.loose ? el("p", { class: "stu-note", style: "color:#ffb4a8" }, "The part moves as a mechanism: a force its fixtures cannot hold. Hold it at another point (Fixtures & loads), or check your forces.") : null,
       stuKv("Material", r.mat.name), r.meta.slab ? stuKv("Plate", `${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm`) : null, stuKv("On the car", `${r.part.count || 2}`),
       el("h4", {}, "Show"), el("div", { class: "stu-subs" }, el("button", { class: o.colour !== "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "density"; TOPO.save(); topoDrawShape(); render(); } }, "The part"), el("button", { class: o.colour === "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "stress"; TOPO.save(); render(); } }, "Stress")),

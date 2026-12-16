@@ -21,7 +21,7 @@ import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
 import { openDrawing, fromTopology, fromMeshes, topologyMeta } from "./topo/drawing.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, verifyProblem, fitVerify, summariseVerify, verifyOpt, extrasOf, placePoint, GOALS, GOAL_NOTE, PULLS, pullKey, pullOf, AXN, regionsOf, newRegion, regionMesh, mfgNote, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, runOpt, verifyProblem, fitVerify, summariseVerify, verifyOpt, extrasOf, placePoint, GOALS, GOAL_NOTE, PULLS, pullKey, pullOf, AXN, regionsOf, newRegion, regionMesh, mfgNote, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -62,7 +62,7 @@ async function optimize(app) {
   try { P = problem(app); } catch (e) { T.msg = e.message; app.log("Topology: " + e.message, "err"); changed("status"); return; }
   T.prob = P; T.res = null; T.live = { history: [] }; T.msg = `${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm, ${P.meta.cases.length} load case(s)…`;
   const goal = goalOf(T.opt, P.mat);
-  const run = (T.run = new TopoRun(P.spec, { maxit: +T.opt.maxit || 200, tol: 0.01, goal }, (r) => {
+  const run = (T.run = new TopoRun(P.spec, Object.assign(runOpt(T.opt, P.mat), { goal }), (r) => {
     T.live = { it: r.it, xPhys: Float32Array.from(r.xPhys), compliance: r.compliance, volume: r.volume, change: r.change, seconds: r.seconds, history: [...T.live.history, { it: r.it, c: r.compliance, ch: r.change, v: r.volume }] };
     T.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.grey != null ? `, grey ${(100 * r.grey).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
     changed("live");
@@ -139,12 +139,14 @@ function mountSetup(host, app) {
       row("Objective", sel(GOALS, o.goal, (v) => set("goal", v)), null, GOAL_NOTE[o.goal]));
     // ---- constraints and manufacturing controls
     const red = Math.round(100 * (1 - oe.volfrac)), memb = +o.member_mm > 0 ? +o.member_mm : 2 * o.rmin * h_mm;
-    const ctlSec = study(4, "Constraints & controls", true, `${o.goal === "light" ? `SF ${o.sf}` : `${red} % lighter`}${+o.umax > 0 ? ` · ≤ ${o.umax} mm` : ""} · member ${fmt(memb, 2)} mm · ${o.extrude ? "plate" : "3-D"}${mfgNote(o, part) ? " · " + mfgNote(o, part) : ""}`, false,
+    const ctlSec = study(4, "Constraints & controls", true, `${o.goal === "light" ? `SF ${o.sf}` : `${red} % lighter`}${+o.umax > 0 ? ` · ≤ ${o.umax} mm` : ""}${+o.fmin > 0 ? ` · ≥ ${o.fmin} Hz` : ""} · member ${fmt(memb, 2)} mm · ${o.extrude ? "plate" : "3-D"}${mfgNote(o, part) ? " · " + mfgNote(o, part) : ""}`, false,
       row(o.goal === "light" ? "Mass reduction to start from" : "Target mass reduction", num(red, (v) => set("volfrac", Math.min(0.9, Math.max(0.02, 1 - v / 100))), { min: 10, max: 98, step: 1 }), "%",
         Pm ? `Of the design space (${fmt(space_g, 3)} g of ${Pm.mat.name}): the part keeps ${100 - red} %, about ${fmt(oe.volfrac * space_g, 3)} g, of which the bosses round the pins are ${fmt(Pm.meta.bossFrac * space_g, 3)} g.` : pErr?.message ? pErr.message + "." : ""),
       o.goal === "light" ? row("Safety factor on yield", num(o.sf, (v) => set("sf", Math.max(1, v)), { min: 1, max: 10, step: 0.1 }), null, "On the 99th-percentile von Mises stress of the worst load case.") : null,
       row("Largest displacement", num(+o.umax || 0, (v) => set("umax", Math.max(0, v)), { min: 0, step: 0.01 }), "mm",
         o.goal === "light" ? "A limit the lightest part must keep in every load case (0: none)." : "Checked on the result in every load case (0: none); with the objective Minimize mass it is a limit the optimizer keeps."),
+      row("Lowest natural frequency", num(+o.fmin || 0, (v) => set("fmin", Math.max(0, v)), { min: 0, step: 10 }), "Hz",
+        o.goal === "light" ? "The 0/1 part's first mode, held at its fixtures, must stay above this (0: none): a limit like the safety factor." : "The 0/1 part's first mode, held at its fixtures (0: none). If the result is under it, material is added back (up to 4 times), so the part comes out heavier than the target."),
       row("Smallest member", num(+o.member_mm || +memb.toFixed(2), (v) => set("member_mm", Math.max(0, v)), { min: 0, step: 0.5 }), "mm",
         `The thinnest member it may leave (about the density filter's diameter). ${h_mm ? `At this mesh (${fmt(h_mm, 3)} mm elements) the least is ${fmt(2.2 * h_mm, 3)} mm; ` : ""}larger gives fewer, thicker members (easier to machine). ${+o.member_mm > 0 ? "" : `Now set in elements (${o.rmin}).`}`),
       +o.member_mm > 0 ? el("button", { class: "btn small", onclick: () => set("member_mm", 0) }, "Set it in elements instead") : row("…or in elements", num(o.rmin, (v) => set("rmin", Math.max(1.1, v)), { min: 1.1, max: 4, step: 0.1 }), "elements"),
@@ -270,7 +272,7 @@ async function verify(app) {
   T.verifying = true; app.commandsChanged(); T.vmsg = `Solving ${P.meta.cases.length} load case(s) on ${P.meta.elements.toLocaleString()} elements of ${fmt(P.meta.grid.h_mm, 3)} mm…`; changed("result");
   app.status(`Topology: verifying ${T.vcad.name}…`, "busy");
   try {
-    const out = await new TopoRun(P.spec, { tol: 0.01 }).verify();
+    const out = await new TopoRun(P.spec, { tol: 0.01, rho: P.mat.rho }).verify();
     T.ver = summariseVerify(P, out, T.vcad, T.vo, T.opt); T.showVer = true;
     const r = T.ver;
     T.vmsg = `${r.loose ? "It moves as a mechanism: a force its fixtures cannot hold. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`;
@@ -302,7 +304,8 @@ function verifyBlock(app) {
     kids.push(el("div", { class: "tp-kpis" },
       kpi("Rebuilt part", `${fmt(r.mass_g, 4)} g`, T.res ? `optimized shape ${fmt(T.res.mass_g, 4)} g (${less >= 0 ? less.toFixed(0) + " % lighter" : (-less).toFixed(0) + " % heavier"})` : `voxels ${fmt(r.voxel_g, 4)} g`),
       kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
-      kpi("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`, r.loose ? "a mechanism: check the fixtures" : +o.umax > 0 ? (r.dmax_mm <= +o.umax ? `within the ${o.umax} mm limit` : `over the ${o.umax} mm limit`) : "worst load case")),
+      kpi("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`, r.loose ? "a mechanism: check the fixtures" : +o.umax > 0 ? (r.dmax_mm <= +o.umax ? `within the ${o.umax} mm limit` : `over the ${o.umax} mm limit`) : "worst load case"),
+      r.f1_Hz ? kpi("Lowest natural frequency", `${fmt(r.f1_Hz, 3)} Hz`, +o.fmin > 0 ? (r.f1_Hz >= +o.fmin ? `over the ${o.fmin} Hz limit` : `under the ${o.fmin} Hz limit`) : "first mode, held at its fixtures") : null),
       el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "von Mises p99 [MPa]"), el("th", {}, "largest disp. [mm]"))),
         el("tbody", {}, r.cases.map((c, i) => el("tr", { class: i === r.worst ? "ch" : "" }, el("td", {}, c.name), el("td", {}, fmt(c.p99, 3)), el("td", {}, Number.isFinite(c.disp) ? fmt(c.disp, 3) : "–"))))),
       el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: T.showVer || null, onchange: (e) => { T.showVer = e.target.checked; changed("view"); } }), " show it in the view, coloured by stress"),
@@ -509,6 +512,7 @@ function mountResults(host, app) {
         kpi("Optimized part", `${fmt(r.mass_g, 4)} g`, r.cad_g ? `CAD body ${fmt(r.cad_g, 4)} g · ${less.toFixed(0)} % lighter` : `design space ${fmt(r.space_g, 4)} g`),
         kpi("Safety factor", fmt(r.sf, 3), `on yield (${r.mat.yield_MPa} MPa), 99th-percentile von Mises ${fmt(Math.max(...r.p99_MPa), 3)} MPa`),
         Number.isFinite(r.dmax_mm) && r.dmax_mm > 0 ? kpi("Largest displacement", `${fmt(r.dmax_mm, 3)} mm`, r.loose ? "it moves as a mechanism: a force the fixtures cannot hold (hold it at another point, or check your forces)" : +o.umax > 0 ? (r.dmax_mm <= +o.umax ? `within the ${o.umax} mm limit` : `over the ${o.umax} mm limit`) : "worst load case, any point of the part") : null,
+        r.f1_Hz ? kpi("Lowest natural frequency", `${fmt(r.f1_Hz, 3)} Hz`, +o.fmin > 0 ? (r.f1_Hz >= +o.fmin ? `over the ${o.fmin} Hz limit` : `under the ${o.fmin} Hz limit: more material, or hold it at another point`) : "first mode of the 0/1 part, held at its fixtures (linear, no damping)") : null,
         kpi("Mesh", `${r.meta.elements.toLocaleString()} elements`, `${fmt(r.meta.grid.h_mm, 3)} mm, ${r.out.history.length} iterations${r.out.converged ? "" : r.out.stopped ? " (stopped)" : " (limit)"}`)),
         el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "compliance [J]"), el("th", {}, "von Mises p99 [MPa]"), el("th", {}, "largest disp. [mm]"))),
           el("tbody", {}, r.cases.map((c, i) => el("tr", { class: i === r.worst ? "ch" : "" }, el("td", {}, c.name), el("td", {}, fmt(c.compliance, 3)), el("td", {}, fmt(c.p99, 3)), el("td", {}, Number.isFinite(c.disp) ? fmt(c.disp, 3) : "–"))))),

@@ -32,7 +32,7 @@ export const isComposite = (key) => /^cf-/.test(key || "");
 /* The material library for a loads file, with the carbon laminates set for the resin and process chosen (../core/composite.js). */
 export const matsOf = (loads) => resinMats(loads?.materials || DEFAULT_MATS);
 export const OPT_VERSION = 2;
-export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, umax: 0, member_mm: 0, frozen: [], extra: [], sym: [false, false, false], pull: null, extrude: true,
+export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, umax: 0, fmin: 0, member_mm: 0, frozen: [], extra: [], sym: [false, false, false], pull: null, extrude: true,
   off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, byPart: {}, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
 /* The options with the ones saved in the browser. Settings saved before the plate design space (version 1) keep the
    part, loads and view but take the new solver settings (volume fraction, mesh, filter, plate), which they predate. */
@@ -270,6 +270,9 @@ export function summariseVerify(P, out, vcad, vo, o) {
   const body_g = Math.abs(v / 6) * P.mat.rho * 1e-6;
   return Object.assign(r, { verify: true, voxel_g: r.mass_g, mass_g: body_g > 0 ? body_g : r.mass_g, name: vcad.name });
 }
+/* The run's options for a study: its goal, and a frequency limit with the material's density (the lowest natural
+   frequency is worked out only with a limit set; Export & verify always works it out). */
+export const runOpt = (o, mat) => ({ maxit: +o.maxit || 200, tol: 0.01, goal: goalOf(o, mat), fmin: +o.fmin > 0 ? +o.fmin : 0, rho: +o.fmin > 0 ? mat.rho : 0 });
 export const GOAL_NOTE = {
   stiff: "Minimum summed compliance over the load cases (the most stiffness) for the mass kept: SolidWorks' best stiffness to weight ratio.",
   disp: "Minimum of the largest displacement of the part over the load cases, for the mass kept: the worst case takes the material (a p-norm of each case's largest nodal displacement). Stiffer in the worst case, a little less in the others.",
@@ -303,7 +306,7 @@ export function summarise(P, out) {
   const loose = dmax > 0.02 * Math.max(meta.grid.nx, meta.grid.ny, meta.grid.nz) * meta.grid.h_mm;
   const made = meta.slab && meta.extrude ? volume(partMesh(r0)) : null;   // mm^3 of the machined part
   return { val, vm, out, meta, mass_g: made ? Math.abs(made) * mat.rho * 1e-6 : solid * h3 * mat.rho * 1e3, voxel_g: solid * h3 * mat.rho * 1e3, space_g: meta.elements * h3 * mat.rho * 1e3, cad_g: meta.cadElements ? meta.cadElements * h3 * mat.rho * 1e3 : null,
-    p99_MPa: p99.map((s) => s / 1e6), worst, disp_mm: (out.disp || []).map((d) => d * 1e3), dmax_mm: dmax, loose, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6, disp: (out.disp?.[i] ?? NaN) * 1e3 })),
+    p99_MPa: p99.map((s) => s / 1e6), worst, disp_mm: (out.disp || []).map((d) => d * 1e3), dmax_mm: dmax, f1_Hz: Number.isFinite(out.f1) && out.f1 > 0 ? out.f1 : null, loose, sf: mat.yield_MPa / Math.max(1e-9, Math.max(...p99) / 1e6), cases: meta.cases.map((n, i) => ({ name: n, compliance: out.cases[i], p99: p99[i] / 1e6, disp: (out.disp?.[i] ?? NaN) * 1e3 })),
     part: P.part, mat };
 }
 /* The car's mass change when `count` parts of g0 grams each become the optimized part. */

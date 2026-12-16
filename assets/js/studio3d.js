@@ -895,43 +895,225 @@ MODELS.packstudio = (K) => {
   };
 };
 
+/* Tires: each tire's contact patch as a semi-translucent outline on the road, for the inside and outside tires through
+   straights and corners. Per tire, over the simulated lap (computed once when the studio opens):
+     load       the lap's Fz (inner/outer, front/rear)
+     forces     lateral: the axle's share of m·ay, split by load; longitudinal: drive on the rears (the lap's per-wheel
+                drive force when it has one), braking split by the brake bias
+     grip       μ from the tire inputs (peak μ, load sensitivity, camber window, temperature window), scaled so the
+                lap's limit corners use all of it (the lap itself runs the full MF 6.1 tire)
+     slip       brush model with the inputs' cornering and slip stiffness: slip angle and slip ratio for the force,
+                and how much of the patch is sliding (adhesion at the front of the patch, sliding at the back)
+     size       patch length from the vertical deflection Fz / kt (tire stiffness table), width from the tread
+     heat       tread surface and carcass temperatures from the tire-dynamics inputs: sliding and rolling heat in,
+                air (speed dependent), road and carcass out
+   Drawn: the outline (colour = tread temperature, thicker = more of the grip in use), its leading part teal (gripping)
+   and trailing part orange (sliding), the tread pushed sideways by the slip angle (shown ×4), shorter on the unloaded
+   shoulder with camber, and a readout beside each tire. */
 MODELS.tirestudio = (K) => {
   const car = carAround(K, { solidWheels: true }), lap = lapOf(K), cs = car.cs;
   const m = K.cur("vehicle:mass.mass_no_driver", 211) + K.cur("vehicle:mass.driver_mass", 68), ff = K.cur("vehicle:mass.front_weight_fraction", 0.5), L = -cs.rear.x;
-  const keys = { fl: ["front", 1], fr: ["front", -1], rl: ["rear", 1], rr: ["rear", -1] };
-  const patches = {}, arrs = {}, pg = new THREE.Group(), ag = new THREE.Group();
-  for (const [k, [a, s]] of Object.entries(keys)) { const w = cs[a].w, p = mesh(new THREE.CircleGeometry(1, 32), mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.6, side: THREE.DoubleSide }));
-    p.position.set(w.x_offset, s * w.half_track, 0.003); pg.add(p); patches[k] = p; const ar = arrow(C.teal); ag.add(ar); arrs[k] = ar; }
+  const ti = (k, d) => K.cur("vehicle:tires." + k, d), td = (k, d) => K.cur("vehicle:tire_dynamics." + k, d);
+  const T_ = { mu0: ti("mu0", 1.65), muFz: ti("mu_fz", -0.00047), fz0: ti("fz0", 1000), gOpt: ti("gamma_opt_deg", -0.5), kG: ti("k_gamma", 0.00625), Ca: ti("cornering_stiffness_per_load", 25),
+    Ck: td("slip_stiffness_per_load", 30), R0: ti("tire_radius", 0.2032), wid: ti("width", 0.1905), plf: td("patch_length_factor", 0.9), pwf: td("patch_width_fraction", 0.98),
+    opt: td("optimum_temp_C", 60), win: td("temp_window_C", 30), gLoss: td("grip_temp_loss", 0.15), gMin: td("grip_temp_min", 0.7),
+    Cs: td("heat_cap_surface", 600), Cc: td("heat_cap_carcass", 9000), gsc: td("g_surface_carcass", 25), h0: td("h_air_0", 10), hv: td("h_air_v", 6), Aair: td("area_air", 0.3),
+    hRoad: td("h_road", 3000), gca: td("g_carcass_air", 8), fHeat: td("heat_to_tire_fraction", 0.5), hyst: td("hysteresis_coef", 0.01),
+    Tamb: td("ambient_temp_C", 25), Ttrack: td("track_temp_C", 35), T0: td("start_temp_C", 25), bias: K.cur("vehicle:brakes.front_bias", 0.6) };
+  const ktOf = (a, Fz) => { const P = ti("kt_pressures", null), Ls = ti("kt_loads", null), Rt = ti("kt_rates", null), p = ti(`pressure_${a}`, 69000);
+    if (!P || !Ls || !Rt) return 120000; const ip = P.reduce((b, x, i) => (Math.abs(x - p) < Math.abs(P[b] - p) ? i : b), 0), row = Rt[ip];
+    if (Fz <= Ls[0]) return row[0]; for (let i = 1; i < Ls.length; i++) if (Fz <= Ls[i]) return lerp(row[i - 1], row[i], (Fz - Ls[i - 1]) / (Ls[i] - Ls[i - 1])); return row[row.length - 1]; };
+  const KEYS = [["fl", "front", 1], ["fr", "front", -1], ["rl", "rear", 1], ["rr", "rear", -1]];
+  const DT = 0.02, at = (t, k, d) => (lap ? lap.at(t, k, d) : d);
+  const steerAt = (t) => { const v = at(t, "v", 10), ay = at(t, "ay", 0); return v > 2 ? clamp(Math.atan((L * ay) / (v * v)) + (at(t, "understeer_grad_deg_g", 0) * ay / G0) * D2R, -0.4, 0.4) : 0; };
+  const gripF = (Ts) => Math.max(T_.gMin, 1 - T_.gLoss * ((Ts - T_.opt) / T_.win) ** 2);
+  const muRaw = (Fz, cam, Ts) => (T_.mu0 + T_.muFz * (Fz - T_.fz0)) * Math.max(0.5, 1 - T_.kG * (cam - T_.gOpt) ** 2) * gripF(Ts);
+  /* the forces each tire carries at time t (no temperature in them) */
+  function loads(t) {
+    const v = at(t, "v", 10), ay = at(t, "ay", 0), ax = at(t, "ax", 0), out = sideOut(ay), o = {};
+    const Fz = {}, cam = {}; for (const [k, a, s] of KEYS) { const io = s === out ? "o" : "i"; Fz[k] = Math.max(20, at(t, `Fz_${a[0]}${io}`, m * G0 * (a === "front" ? ff : 1 - ff) / 2)); cam[k] = at(t, `camber_${a[0]}${io}`, -1); }
+    const Fx_tot = m * ax + at(t, "drag_N", 0), hasDrive = lap && lap.ch.F_rear_inner;
+    for (const [k, a, s] of KEYS) {
+      const isOut = s === out, mate = KEYS.find((q) => q[1] === a && q[2] === -s)[0], share = Fz[k] / (Fz[k] + Fz[mate]);
+      const Fy = m * ay * (a === "front" ? ff : 1 - ff) * share;
+      let Fx = 0;
+      if (Fx_tot >= 0) Fx = a === "rear" ? (hasDrive ? at(t, isOut ? "F_rear_outer" : "F_rear_inner", 0) : Fx_tot / 2) : 0;
+      else Fx = Fx_tot * (a === "front" ? T_.bias : 1 - T_.bias) * share;
+      o[k] = { Fz: Fz[k], cam: cam[k], Fy, Fx, out: isOut, kap: a === "rear" && lap && lap.ch.slip_inner ? at(t, isOut ? "slip_outer" : "slip_inner", 0) : null };
+    }
+    return { v, ay, ax, o };
+  }
+  // the grip scale: the lap's hardest 1 % of moments use all of it
+  const n = lap ? Math.max(2, Math.ceil(lap.T / DT)) : 2, demand = [];
+  for (let i = 0; i < n; i++) { const S = loads(i * DT); for (const [k] of KEYS) { const q = S.o[k]; demand.push(Math.hypot(q.Fx, q.Fy) / (muRaw(q.Fz, q.cam, T_.opt) * q.Fz)); } }
+  demand.sort((a, b) => a - b); const muScale = Math.max(0.3, (demand[Math.floor(demand.length * 0.99)] || 1) / 0.98);
+  /* the lap, sample by sample: forces → grip → slip → patch → heat. warm: start from the end of a first lap. */
+  function run(warm) {
+    const D = {}; for (const [k] of KEYS) D[k] = { Ts: T_.T0, Tc: T_.T0, s: [] };
+    for (let pass = 0; pass < (warm ? 2 : 1); pass++) for (let i = 0; i < n; i++) {
+      const t = i * DT, S = loads(t);
+      for (const [k, a] of KEYS) { const q = S.o[k], d = D[k], mu = muRaw(q.Fz, q.cam, d.Ts) * muScale, Fmax = mu * q.Fz;
+        const u = Math.min(0.995, Math.hypot(q.Fx, q.Fy) / Fmax), uy = Math.min(0.995, Math.abs(q.Fy) / Fmax), ux = Math.min(0.995, Math.abs(q.Fx) / Fmax);
+        const alpha = Math.sign(q.Fy) * (1 - Math.cbrt(1 - uy)) * 3 * mu / T_.Ca;                       // tan of the slip angle
+        const kap = q.kap ?? Math.sign(q.Fx) * (1 - Math.cbrt(1 - ux)) * 3 * mu / T_.Ck;
+        const slide = 1 - Math.cbrt(1 - u), dz = q.Fz / ktOf(a, q.Fz), len = T_.plf * 2 * Math.sqrt(2 * T_.R0 * dz), w = T_.pwf * T_.wid;
+        // heat: the slip power into the tread, rolling loss into the carcass; air, road and carcass take it away
+        const qs = T_.fHeat * (Math.abs(q.Fy * S.v * alpha) + Math.abs(q.Fx * S.v * kap)), qc = T_.hyst * q.Fz * S.v, hA = (T_.h0 + T_.hv * Math.pow(Math.max(0, S.v), 0.8)) * T_.Aair;
+        for (let j = 0; j < 4; j++) { const h = DT / 4;
+          const dTs = (qs - hA * (d.Ts - T_.Tamb) - T_.hRoad * len * w * (d.Ts - T_.Ttrack) - T_.gsc * (d.Ts - d.Tc)) / T_.Cs, dTc = (qc + T_.gsc * (d.Ts - d.Tc) - T_.gca * (d.Tc - T_.Tamb)) / T_.Cc;
+          d.Ts += dTs * h; d.Tc += dTc * h; }
+        if (pass === (warm ? 1 : 0)) d.s.push({ dz, Fz: q.Fz, Fy: q.Fy, Fx: q.Fx, cam: q.cam, out: q.out, mu, u, alpha, kap, slide, len, w, Ts: d.Ts, Tc: d.Tc });
+      }
+    }
+    return D;
+  }
+  let warm = false, D = run(warm);
+  const sample = (k, tau) => { const s = D[k].s, x = (((tau % (n * DT)) + n * DT) % (n * DT)) / DT, i = Math.min(s.length - 1, Math.floor(x)), j = Math.min(s.length - 1, i + 1), f = x - Math.floor(x), A = s[i], B = s[j], o = {};
+    for (const key of Object.keys(A)) o[key] = typeof A[key] === "number" ? A[key] + (B[key] - A[key]) * f : A[key]; return o; };
+
+  // ------------------------------------------------------------------ the drawing: each tire deforms on the road, its patch outlined where the tread meets it
+  const TEMP = ramp([0x3b82f6, 0x2dd4bf, 0xfacc15, 0xef4444]);           // cold, in the window, warm, hot
+  const tempF = (Ts) => clamp(((Ts - T_.opt) / T_.win + 1) / 3, 0, 1);
+  const NP = 64, EXG = 4, kx = td("carcass_kx", 175000), ky = td("carcass_ky", 70000);
+  /* A tire that deforms, in the wheel's frame (x forward, y the axle, z up; it leans and steers with the wheel).
+     The beads stay clamped on the rim. Where the tread meets the road it is pressed flat; the sidewalls take that
+     deflection, shortening between bead and tread and bowing outward (an inextensible wall of height H shortened by D
+     bows out by about √(3·D·(H−D)/8)), the wall on the side the tread is pushed towards bowing more. Cornering and
+     drive or braking force push the tread over the rim (carcass stiffness), most at the road and fading round the
+     tire, and in the patch the tread is pushed sideways by the slip angle. */
+  function softTire(Rt, wt, Rr) {
+    const k = Math.min(0.03, wt * 0.18), H = Rt - Rr, ht = wt / 2 - k, prof = [];
+    const add = (r, y) => prof.push({ r, y, t: (r - Rr) / H, sw: clamp((Math.abs(y) - ht) / k, 0, 1), sd: Math.sign(y), yc: clamp(y, -ht, ht) });
+    const NS = 8, NT = 16;
+    for (let i = 0; i <= NS; i++) add(Rr + (Rt - k - Rr) * i / NS, -wt / 2);                                         // inner sidewall, bead up
+    for (let i = 1; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI / 2; add(Rt - k + k * Math.cos(a), -ht + k * Math.sin(a)); }
+    for (let i = 1; i < NT; i++) add(Rt, -ht + (2 * ht * i) / NT);                                                    // tread
+    for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; add(Rt - k + k * Math.cos(a), ht + k * Math.sin(a)); }
+    for (let i = 1; i <= NS; i++) add(Rt - k - (Rt - k - Rr) * i / NS, wt / 2);                                       // outer sidewall, down to the bead
+    const NA = 150, J = prof.length, phis = [];                                                                       // angles packed close at the road
+    for (let i = 0; i < NA; i++) { const u = -1 + (2 * i) / NA; phis.push(Math.PI * Math.sign(u) * Math.abs(u) ** 1.7); }
+    const pos = new Float32Array(NA * J * 3), col = new Float32Array(NA * J * 3), idx = [];
+    for (let i = 0; i < NA; i++) for (let j = 0; j < J - 1; j++) { const a = i * J + j, b = ((i + 1) % NA) * J + j; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
+    const obj = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }));
+    const base = new THREE.Color(0x1b1f26), cT = new THREE.Color(), cG = new THREE.Color(C.teal), cS = new THREE.Color(C.orange), cc = new THREE.Color();
+    const Rof = (y) => { const e = Math.abs(y) - ht; return e <= 0 ? Rt : e >= k ? 0 : Rt - k + Math.sqrt(k * k - e * e); };
+    /* this moment's state: lean th, axle height Hc, the forces; aOf(y) the patch's half length across the tread */
+    function state(o, th, Hc) {
+      const sn = Math.sin(th), co = Math.cos(th), tA = o.alpha * EXG;
+      const aOf = (y) => { const R = Rof(y), h = (Hc + y * sn) / co; return R > h ? Math.sqrt(R * R - h * h) : 0; };
+      const xsOf = (y) => aOf(y) * (2 * o.slide - 1);                                                                 // grip ahead of xs, sliding behind
+      const defl = (x, y) => { const a = aOf(y); if (a <= 0) return 0; const xs = a * (2 * o.slide - 1); x = clamp(x, -a, a);
+        return x >= xs ? tA * (a - x) : tA * (a - xs) * ((x + a) / Math.max(1e-5, xs + a)) ** 2; };
+      return { o, th, Hc, sn, co, aOf, xsOf, defl, ex: clamp(o.Fx / kx, -0.3 * H, 0.3 * H), ey: clamp(o.Fy / ky, -0.45 * H, 0.45 * H) };
+    }
+    function deform(S) {
+      const { sn, co, Hc } = S; cT.copy(base).lerp(TEMP(tempF(S.o.Ts)), 0.2);
+      for (let i = 0; i < NA; i++) { const ph = phis[i], c = Math.cos(ph), s = Math.sin(ph), wc = Math.max(0, c) ** 2;
+        for (let j = 0; j < J; j++) { const P_ = prof[j], o3 = (i * J + j) * 3;
+          const pen = c > 0 ? Rt * c * co - (Hc + P_.yc * sn) : -1;                                                     // how far the tread here would sink into the road
+          const D = pen > 0 ? (0.5 * (pen + Math.sqrt(pen * pen + 1.6e-5)) - 0.002) / (Math.max(c, 0.3) * co) : 0;
+          const t = P_.t, r = P_.r - t * D, tw = t ** 1.5 * wc;
+          const bow = D > 0 && P_.sw > 0 ? 0.7 * Math.sqrt((3 * D * Math.max(0, H - D)) / 8) * clamp(1 + (P_.sd * S.ey * 1.5) / H, 0, 2.5) * Math.sin(Math.PI * clamp(t, 0, 1)) : 0;
+          let x = r * s + S.ex * tw, y = P_.y + P_.sd * P_.sw * bow + S.ey * tw, z = -r * c, inC = 0;
+          if (pen > 0 && P_.sw < 1) { inC = clamp(pen / 0.002, 0, 1); y += inC * S.defl(x - S.ex, P_.yc); }
+          const wz = Hc + y * sn + z * co; if (wz < 0) z -= wz / co;                                                   // nothing goes through the road
+          pos[o3] = x; pos[o3 + 1] = y; pos[o3 + 2] = z;
+          cc.copy(t > 0.97 && P_.sw < 1 ? cT : base); if (inC > 0) cc.lerp(x - S.ex >= S.xsOf(P_.yc) ? cG : cS, 0.75 * inC);
+          col[o3] = cc.r; col[o3 + 1] = cc.g; col[o3 + 2] = cc.b; } }
+      geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+    }
+    /* the patch outline on the road (in the wheel's frame): across the tread where it reaches the road, front edge then back */
+    function outline(S) {
+      let y0 = null, y1 = null; const NY = 200;
+      for (let i = 0; i <= NY; i++) { const y = -wt / 2 + (wt * i) / NY; if (S.aOf(y) > 0) { if (y0 === null) y0 = y; y1 = y; } }
+      if (y0 === null) return null;
+      const half = NP / 2, pts = [];
+      for (let e = 0; e < 2; e++) for (let i = 0; i < half; i++) { const f = 0.5 - 0.5 * Math.cos((Math.PI * i) / (half - 1)), y = e ? y1 + (y0 - y1) * f : y0 + (y1 - y0) * f, a = S.aOf(y), x = e ? -a : a;
+        const Y = y + S.ey + S.defl(x, y); pts.push({ X: x + S.ex, Y, xs: S.xsOf(y) + S.ex, a }); }
+      return pts;
+    }
+    return { obj, state, deform, outline, Rt, H };
+  }
+  const fan = (cnt) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array((cnt + 1) * 3), 3));
+    const idx = []; for (let i = 0; i < cnt; i++) idx.push(0, 1 + i, 1 + ((i + 1) % cnt)); g.setIndex(idx); return g; };
+  const band = (cnt) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(cnt * 2 * 3), 3));
+    const idx = []; for (let i = 0; i < cnt; i++) { const a = 2 * i, b = 2 * ((i + 1) % cnt); idx.push(a, a + 1, b, b, a + 1, b + 1); } g.setIndex(idx); return g; };
+  // seen through the tire (it sits under it), and semi-translucent
+  const tm = (c, op) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+  const patchG = new THREE.Group(), readG = new THREE.Group(), P = {};
+  for (const [k, a, s] of KEYS) {
+    const wh = car.wheels[k], w = cs[a].w, spin = wh.userData.spin; spin.remove(spin.children[0]);                    // the rigid tire goes; the soft one stays upright with the wheel
+    const tire = softTire(w.tire_diameter / 2, w.tire_width, w.rim_diameter / 2); wh.add(tire.obj);
+    const g = new THREE.Group(); g.matrixAutoUpdate = false;
+    const grip = mesh(fan(NP), tm(C.teal, 0.3)), slid = mesh(fan(NP), tm(C.orange, 0.4)), line = mesh(band(NP), tm(C.teal, 0.6)), halo = mesh(band(NP), tm(0xffffff, 0.12));
+    [grip, slid, halo, line].forEach((x, i) => { x.renderOrder = 20 + i; g.add(x); }); patchG.add(g);
+    const cv = document.createElement("canvas"); cv.width = 340; cv.height = 196; const tex = new THREE.CanvasTexture(cv);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0.92 })); spr.scale.set(0.5, 0.288, 1);
+    spr.position.set(w.x_offset + (a === "front" ? 0.18 : -0.18), s * (w.half_track + 0.45), 0.1); readG.add(spr);
+    P[k] = { g, wh, tire, grip, slid, line, halo, cv, tex, a, s, label: k.toUpperCase() };
+  }
+  const setFan = (m_, pts, cx, cy, zOf, keepFront) => { const p = m_.geometry.attributes.position; p.setXYZ(0, cx, cy, zOf(cy));
+    pts.forEach((q, i) => { const x = keepFront ? Math.max(q.X, q.xs) : Math.min(q.X, q.xs); p.setXYZ(i + 1, x, q.Y, zOf(q.Y)); }); p.needsUpdate = true; m_.geometry.computeBoundingSphere(); };
+  const setBand = (m_, pts, hw, zOf) => { const p = m_.geometry.attributes.position, N = pts.length;
+    pts.forEach((q, i) => { const a = pts[(i + N - 1) % N], b = pts[(i + 1) % N], tx = b.X - a.X, ty = b.Y - a.Y, l = Math.hypot(tx, ty) || 1, nx = ty / l, ny = -tx / l;
+      const ya = q.Y - ny * hw, yb = q.Y + ny * hw; p.setXYZ(2 * i, q.X - nx * hw, ya, zOf(ya)); p.setXYZ(2 * i + 1, q.X + nx * hw, yb, zOf(yb)); }); p.needsUpdate = true; m_.geometry.computeBoundingSphere(); };
+  function drawPatch(k, o, S) {
+    const Q = P[k], pts = Q.tire.outline(S); Q.g.visible = !!pts; Q.g.matrix.copy(Q.wh.matrixWorld); if (!pts) return;
+    const zOf = (y) => -(S.Hc + y * S.sn) / S.co + 0.0005, a0 = S.aOf(0), xs0 = S.xsOf(0) + S.ex;
+    setFan(Q.grip, pts, (a0 + S.ex + xs0) / 2, S.ey, zOf, true); setFan(Q.slid, pts, (xs0 - a0 + S.ex) / 2, S.ey, zOf, false);
+    Q.slid.visible = o.slide > 0.01; Q.slid.material.opacity = 0.18 + 0.45 * o.slide;
+    const lw = 0.002 + 0.004 * o.u; setBand(Q.line, pts, lw, zOf); setBand(Q.halo, pts, lw * 2.6, zOf);
+    const c = TEMP(tempF(o.Ts)); Q.line.material.color.copy(c); Q.halo.material.color.copy(c);
+  }
+  let lastTxt = 0;
+  function drawReadout(k, o, S) {
+    const Q = P[k], g = Q.cv.getContext("2d"), W = Q.cv.width, H = Q.cv.height;
+    g.clearRect(0, 0, W, H); g.fillStyle = "rgba(0,14,47,.82)"; g.beginPath(); g.roundRect(2, 2, W - 4, H - 4, 18); g.fill();
+    g.strokeStyle = "#" + TEMP(tempF(o.Ts)).getHexString(); g.lineWidth = 3; g.stroke();
+    const straight = Math.abs(o.Fy) < 150;
+    g.fillStyle = "#ee6921"; g.font = "700 26px system-ui, sans-serif"; g.fillText(`${Q.label} · ${straight ? "straight" : o.out ? "outer" : "inner"}`, 16, 34);
+    g.fillStyle = "#e6ecf7"; g.font = "500 21px ui-monospace, monospace";
+    g.fillText(`Fz ${fmt(o.Fz)} N  α ${fmt(Math.atan(o.alpha) / D2R, 1)}°`, 16, 66);
+    g.fillText(`μ ${fmt(o.mu, 2)}  ${fmt(o.u * 100)} % used`, 16, 94);
+    g.fillText(`slide ${fmt(o.slide * 100)} %  κ ${fmt(o.kap * 100, 1)} %`, 16, 122);
+    g.fillText(`tread ${fmt(o.Ts)} °C  core ${fmt(o.Tc)} °C`, 16, 150);
+    g.fillText(`squash ${fmt(o.dz * 1000)}  over rim ${fmt(S.ey * 1000)} mm`, 16, 178);
+    Q.tex.needsUpdate = true;
+  }
+
   const fl = car.wheels.fl; K.context.remove(fl); const flG = new THREE.Group(); flG.add(fl);
+  const ag = new THREE.Group(), arrs = {}; for (const [k] of KEYS) { const ar = arrow(C.teal); ag.add(ar); arrs[k] = ar; }
   const slip = new THREE.Group(), head = arrow(C.white), vel = arrow(C.yellow); slip.add(head, vel);
+  const ground = (k) => { const p = car.wheels[k].position; return v3(p.x, p.y, 0.012); };
   const tr = `${fmt(cs.front.w.tire_diameter / 0.0254)} × ${fmt(cs.front.w.tire_width / 0.0254, 1)}-${fmt(cs.front.w.rim_diameter / 0.0254)}`;
-  K.add("tire", `Tire ${tr}`, "The slick the lap simulation and the multibody car drive on (its MF 6.1 fit is in the diagram view). It leans with the lap's camber and turns with the steering.", flG, () => fl.position.clone().add(v3(0.1, 0.05, cs.front.R * 1.6)), C.dark);
-  K.add("patch", "Contact patches", "Where each tire meets the road, sized by the load on it (the lap's Fz). Bigger on the outside of a corner: load transfer.", pg, () => patches.fl.position.clone(), C.orange);
-  K.add("forces", "Cornering forces", "Each tire's share of the cornering force, in proportion to its load.", ag, () => patches.rr.position.clone().add(v3(0, 0, 0.05)), C.teal);
-  K.add("slip", "Slip angle", "White: where the front tire points. Yellow: where it is actually going. The angle between them is the slip angle.", slip, () => fl.position.clone().add(v3(0.35, 0, 0.02)), C.yellow);
-  const Fs = { front: m * G0 * ff / 2, rear: m * G0 * (1 - ff) / 2 };
+  K.add("tire", `Tire ${tr}`, `The slick the lap simulation and the multibody car drive on (its MF 6.1 fit is in the diagram view). It leans with the lap's camber and turns with the steering, and deforms with the load, real size: the beads stay on the rim, the tread is squashed flat on the road (load ÷ the tire table's vertical stiffness), the sidewalls shorten and bow out, and cornering and drive or braking push the tread over the rim (carcass stiffness ${fmt(ky / 1000)} N/mm sideways, ${fmt(kx / 1000)} N/mm fore and aft). The tread is tinted by its temperature.`, flG, () => fl.position.clone().add(v3(0.1, 0.05, cs.front.R * 1.6)), C.dark);
+  K.add("patch", "Contact patches", `Where each tire's tread meets the road, outlined on the tire itself (seen through it, since it is underneath): its shape from the tire squashed against the road, so it grows with load and is longer on the loaded shoulder with camber; its colour from the tread temperature (blue cold, teal at the ${fmt(T_.opt)} °C optimum, yellow warm, red hot); thicker as more of the grip is used. Teal inside, and on the tread: the part gripping; orange: the part sliding. The tread in the patch is pushed sideways by the slip angle (shown ×${EXG}).`, patchG, () => ground("fr"), C.teal);
+  K.add("readouts", "Patch readouts", "Beside each tire: inner or outer, load, slip angle, friction coefficient and how much of it is used, how much of the patch slides, slip ratio, tread and core temperatures, how far the tire is squashed and how far the tread is pushed over the rim.", readG, () => readG.children[0].position.clone(), C.white);
+  K.add("forces", "Tire forces", "Each tire's force on the car: cornering plus drive or braking, in proportion to its load.", ag, () => ground("rr").add(v3(0, 0, 0.05)), C.teal);
+  K.add("slip", "Slip angle", "White: where the front tire points. Yellow: where it is actually going. The angle between them is the slip angle.", slip, () => fl.position.clone().add(v3(0.35, 0, 0.02 - fl.position.z)), C.yellow);
   let aw = 0;
   return {
-    timeline: lap, view: [1.2, 0.9, 0.55], zoom: 0.8, focus: [K.context],
-    update(tau, dt) {
-      const v = lap ? lap.at(tau, "v") : 10, ay = lap ? lap.at(tau, "ay") : 0, beta = lap ? lap.at(tau, "beta_deg") : 0, out = sideOut(ay);
-      const Fz = { f: [lap ? lap.at(tau, "Fz_fi") : Fs.front, lap ? lap.at(tau, "Fz_fo") : Fs.front], r: [lap ? lap.at(tau, "Fz_ri") : Fs.rear, lap ? lap.at(tau, "Fz_ro") : Fs.rear] };
-      const cam = { f: [lap ? lap.at(tau, "camber_fi") : -1, lap ? lap.at(tau, "camber_fo") : -1], r: [lap ? lap.at(tau, "camber_ri") : -1, lap ? lap.at(tau, "camber_ro") : -1] };
-      const steer = v > 2 ? clamp(Math.atan(L * ay / (v * v)), -0.35, 0.35) : 0, Ftot = Object.values(Fz).flat().reduce((a, b) => a + b, 0) || 1, Fy = m * ay;
+    timeline: lap, view: [0.85, 0.62, 0.3], zoom: 0.62, focus: [flG, car.wheels.fr, car.wheels.rl, car.wheels.rr, readG],
+    ui({ tools, btn }) {
+      const b = btn("Cold tires", "Start the lap on cold tires, or on tires warmed by a lap before it", () => { warm = !warm; D = run(warm); b.textContent = warm ? "Warm tires" : "Cold tires"; b.classList.toggle("on", warm); lastTxt = 0; });
+      tools.prepend(b);
+    },
+    update(tau, dt, rdt) {
+      const v = at(tau, "v", 10), ay = at(tau, "ay", 0), ax = at(tau, "ax", 0), steer = steerAt(tau);
       aw -= (v / cs.front.R) * dt * 0.35; car.spin(aw);
-      for (const [k, [a, s]] of Object.entries(keys)) {
-        const ax = a === "front" ? "f" : "r", isOut = s === out, z = Fz[ax][isOut ? 1 : 0], w = cs[a].w, p = patches[k];
-        const len = 0.07 * Math.sqrt(Math.max(50, z) / Fs[a]), wid = w.tire_width * 0.42;
-        p.scale.set(len, wid, 1); p.material.emissiveIntensity = 0.3 + clamp(z / 1500, 0, 1);
-        p.material.color.copy(HEAT(clamp(z / 1600, 0, 1))); p.material.emissive.copy(p.material.color);
-        const fy = Fy * z / Ftot; arrs[k].userData.set(p.position.clone().add(v3(0, 0, 0.01)), p.position.clone().add(v3(0, fy / 2500, 0.01)));
-        const wh = car.wheels[k] || fl; const c = cam[ax][isOut ? 1 : 0] * D2R;
-        wh.rotation.set(s * -c, 0, a === "front" ? steer : 0, "ZXY");
-      }
-      const P0 = fl.position.clone().add(v3(0, 0, -cs.front.R + 0.02)), hd = v3(Math.cos(steer), Math.sin(steer), 0), vv = v3(Math.cos(steer - (beta * D2R) - (v > 2 ? Math.atan(0.03 * ay / Math.max(3, v)) : 0)), Math.sin(steer - beta * D2R), 0);
+      lastTxt -= rdt; const txt = lastTxt <= 0; if (txt) lastTxt = 0.15;
+      const O = {};
+      for (const [k, a] of KEYS) { const o = (O[k] = sample(k, tau)), Q = P[k], wh = Q.wh, th = Q.s * -o.cam * D2R, Hc = (Q.tire.Rt - o.dz) * Math.cos(th);
+        wh.rotation.set(th, 0, a === "front" ? steer : 0, "ZXY"); wh.position.z = Hc; wh.updateMatrixWorld(true);
+        const S = Q.tire.state(o, th, Hc); Q.tire.deform(S); drawPatch(k, o, S); if (txt) drawReadout(k, o, S);
+        const p0 = ground(k); arrs[k].userData.set(p0, p0.clone().add(v3(o.Fx / 2500, o.Fy / 2500, 0))); }
+      const P0 = v3(fl.position.x, fl.position.y, 0.02), hd = v3(Math.cos(steer), Math.sin(steer), 0), aF = Math.atan(O.fl.alpha), vv = v3(Math.cos(steer - aF), Math.sin(steer - aF), 0);
       head.userData.set(P0, P0.clone().addScaledVector(hd, 0.45)); vel.userData.set(P0, P0.clone().addScaledVector(vv, 0.42));
-      const fo = lap ? lap.at(tau, "Fz_fo") : 0, fi = lap ? lap.at(tau, "Fz_fi") : 0;
-      return hudLine(Math.abs(ay) < 2 ? "Straight" : ay > 0 ? "Left-hand corner" : "Right-hand corner", `${fmt(Math.abs(ay) / G0, 2)} g lateral`, `front outer ${fmt(fo)} N`, `front inner ${fmt(fi)} N`, `steer ≈ ${fmt(steer / D2R, 1)}°`, `${fmt(v * 3.6)} km/h`);
+      const outF = O.fl.out ? O.fl : O.fr, inF = O.fl.out ? O.fr : O.fl, ad = (o) => fmt(Math.abs(Math.atan(o.alpha) / D2R), 1);
+      const what = Math.abs(ay) < 2 ? (ax < -2 ? "Braking" : ax > 1 ? "Accelerating" : "Straight") : ay > 0 ? "Left-hand corner" : "Right-hand corner";
+      return hudLine(what, `${fmt(Math.abs(ay) / G0, 2)} g lateral`, `${fmt(ax / G0, 2)} g long.`, Math.abs(ay) >= 2 ? `front outer α ${ad(outF)}° / inner ${ad(inF)}°` : `front α ${ad(outF)}°`,
+        `outer ${fmt(outF.u * 100)} % / inner ${fmt(inF.u * 100)} % of grip`, `${fmt(v * 3.6)} km/h`, `tires real size, slip ×${EXG}`);
     },
   };
 };

@@ -7,7 +7,7 @@
       (Peterson, net section, d / W = 0.25: Kt = 2.43). The hole is made of cubes, a staircase, as every optimized part is.
    Prints this element (incompatible modes) and the plain trilinear brick side by side; exits non-zero when this
    element misses the beam (2 to 4 deep) by more than 5 % in deflection or 8 % in stress. */
-import { setup, evaluate } from "./simp3d.js";
+import { setup, evaluate, modes } from "./simp3d.js";
 
 const E = 71.7e9, nu = 0.33;
 const grid = (nx, ny, nz) => ({ NN: (nx + 1) * (ny + 1) * (nz + 1), node: (i, j, k) => i + (nx + 1) * (j + (ny + 1) * k) });
@@ -44,6 +44,16 @@ for (const n of [8, 16, 32]) {   // elements across the hole
   const sNet = P / ((W - n) * h * h * nz), exact = 2.43 * sNet;
   const [a, p] = [false, true].map((c) => solveSolid(nx, ny, nz, h, mask, fixed, f, c));
   console.log(`  ${n} elements across the hole: ${(100 * Math.max(...a.s) / exact).toFixed(0)} % | ${(100 * Math.max(...p.s) / exact).toFixed(0)} %`);
+}
+console.log("The same cantilever's first natural frequency (lumped mass) as % of Euler-Bernoulli, 1.875^2/2pi sqrt(EI / rho A L^4)");
+const rho = 2810, fExact = 1.8751 ** 2 / (2 * Math.PI) * Math.sqrt(E * I / (rho * b * b * L ** 4));
+for (const n of [1, 2, 4]) {
+  const nx = 10 * n, h = b / n, { NN, node } = grid(nx, n, n), fixed = new Uint8Array(3 * NN);
+  for (let k = 0; k <= n; k++) for (let j = 0; j <= n; j++) fixed.fill(1, 3 * node(0, j, k), 3 * node(0, j, k) + 3);
+  const { m } = solveSolid(nx, n, n, h, new Uint8Array(nx * n * n).fill(1), fixed, new Float64Array(3 * NN), false);
+  const r = modes(m, new Float64Array(m.nact).fill(1), rho), pc = 100 * r.f1 / fExact;
+  console.log(`  ${n} deep: ${r.f1.toFixed(0)} Hz against ${fExact.toFixed(0)} Hz, ${pc.toFixed(1)} % (${r.its} iterations)`);
+  if (n >= 2 && Math.abs(pc - 100) > 6) fail = true;
 }
 if (fail) { console.error("FAIL: the element misses the beam"); process.exit(1); }
 console.log("ok");

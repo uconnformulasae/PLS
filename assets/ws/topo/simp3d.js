@@ -586,7 +586,7 @@ export function design(m, ces, disp = null) {
   const xnew = new Float64Array(nvar), xtn = new Float64Array(nvar), xp = new Float64Array(nact);
   for (let v = 0; v < nvar; v++) if (dc[v] > 0) dc[v] = 0;
   let vol = 0;
-  while ((l2 - l1) / (l1 + l2) > 1e-6) {
+  while ((l2 - l1) / (l1 + l2) > 1e-6 && l2 > 1e-40) {   // (a volume the design cannot reach in one step: the multiplier runs to 0, stop before 0 / 0)
     const lm = 0.5 * (l1 + l2);
     for (let v = 0; v < nvar; v++) {
       if (!vfree[v]) { xnew[v] = x[v]; continue; }
@@ -682,6 +682,37 @@ export function maxDisp(m, u, xs) {
   let d = 0, any = false; for (let a = 0; a < m.nact && !any; a++) any = xs[a] > 0.5;
   for (let a = 0; a < m.nact; a++) if (!any || xs[a] > 0.5) for (let c = 0; c < 8; c++) { const n = 3 * m.enode[8 * a + c]; d = Math.max(d, u[n] * u[n] + u[n + 1] * u[n + 1] + u[n + 2] * u[n + 2]); }
   return Math.sqrt(d);
+}
+
+/* The lowest natural frequency [Hz] of a design xs (usually the 0/1 part) held at its fixtures: K phi = w^2 M phi.
+   The stiffness as for the stresses; the mass lumped, each element's rho h^3 x shared by its 8 nodes (an empty element
+   is not in the model at all, so it adds no false mode). Inverse iteration, each step one multigrid-CG solve warm
+   started from the last, the Rayleigh quotient w^2 = u.Mv / u.Mu (with u = K^-1 M v) until it settles to 1e-4 (the frequency to 0.005 %).
+   rho in kg/m^3. Returns {f1 (Hz), its, mode (unit displacement per dof of the mode, for a view)}. */
+export function modes(m, xs, rho, maxit = 80) {
+  const keep = Float64Array.from(m.xPhys);
+  m.xPhys.set(xs); assemble(m);
+  const n = m.ndof, M = new Float64Array(n), free = m.mg[0].free, h3 = m.h * m.h * m.h;
+  for (let a = 0; a < m.nact; a++) { const x = xs[a] > 1e-3 || m.passive[a] === 1 ? Math.max(xs[a], m.passive[a] === 1 ? 1 : 0) : 0; if (!x) continue; const me = rho * h3 * x / 8; for (let c = 0; c < 8; c++) { const b = 3 * m.enode[8 * a + c]; M[b] += me; M[b + 1] += me; M[b + 2] += me; } }
+  for (let d = 0; d < n; d++) if (!free[d]) M[d] = 0;
+  // start: a smooth shape (the nodes' coordinates summed), so the first mode is in it whatever its direction
+  let v = new Float64Array(n), u = new Float64Array(n), f = new Float64Array(n);
+  for (let i = 0; i < m.nN; i++) { const s = 1 + m.coords[3 * i] + m.coords[3 * i + 1] + m.coords[3 * i + 2]; v[3 * i] = s; v[3 * i + 1] = 0.7 * s; v[3 * i + 2] = 0.4 * s; }
+  let lam = 0, its = 0;
+  for (; its < maxit; its++) {
+    for (let d = 0; d < n; d++) f[d] = M[d] * v[d];
+    solve(m, f, u, 1e-7, 1000);
+    let uMv = 0, uMu = 0; for (let d = 0; d < n; d++) { uMv += u[d] * f[d]; uMu += M[d] * u[d] * u[d]; }
+    if (!(uMu > 0)) break;
+    const l = uMv / uMu, s = 1 / Math.sqrt(uMu);
+    for (let d = 0; d < n; d++) v[d] = u[d] * s;
+    for (let d = 0; d < n; d++) u[d] = v[d] / l;   // warm start of the next solve: K^-1 M v is near v / w^2
+    const done = lam > 0 && Math.abs(l - lam) <= 1e-4 * l; lam = l;
+    if (done) { its++; break; }
+  }
+  m.xPhys.set(keep); assemble(m);
+  let vmax = 0; for (let d = 0; d < n; d++) vmax = Math.max(vmax, Math.abs(v[d]));
+  return { f1: lam > 0 ? Math.sqrt(lam) / (2 * Math.PI) : 0, its, mode: Float32Array.from(v, (x) => x / (vmax || 1)) };
 }
 
 /* The 0/1 part (x > 0.5) with every boss joined to it. A member thinner than the filter can stay grey to the end and

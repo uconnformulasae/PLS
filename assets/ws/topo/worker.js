@@ -2,7 +2,7 @@
    design the coordinator (run.js) sends. Module worker: new Worker(url, {type: "module"}).
    spec.gpu: the solves run on the GPU (gpu.js), all load cases in this one worker, sharing one stiffness per design;
    if the GPU cannot be set up the worker answers {type: "nogpu"} and the coordinator falls back to CPU workers. */
-import { setup, solveCases, stress, evaluate, buildHierarchy, maxDisp } from "./simp3d.js";
+import { setup, solveCases, stress, evaluate, buildHierarchy, maxDisp, modes } from "./simp3d.js";
 import { GpuSolver } from "./gpu.js";
 
 let m = null, g = null, queue = Promise.resolve();
@@ -35,6 +35,8 @@ async function handle(d) {
     if (g) for (let k = 0; k < m.loads.length; k++) m.U[k] = await g.readU(k);
     const s = stress(m); self.postMessage({ type: "stress", s }, s.map((x) => x.buffer)); return;
   }
+  // the lowest natural frequency of a design (a CPU worker of its own, started for this)
+  if (d.type === "modes") { const r = modes(m, d.xs, d.rho); self.postMessage({ type: "modes", f1: r.f1, its: r.its, mode: r.mode }, [r.mode.buffer]); return; }
   // a given design (the 0/1 part): compliance and stresses of each of this worker's cases, tightly solved
   if (d.type === "evaluate") {
     if (g) {
