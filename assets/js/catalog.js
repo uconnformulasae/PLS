@@ -686,8 +686,8 @@ const CATALOG = (() => {
           el("button", { class: "btn ghost-light small", onclick: () => exportPack(t.id).catch((e) => alert(e.message || e)) }, "Export pack"),
           p._shared || TEAM.canPush ? el("button", { class: "btn ghost-light small", title: "Write this pack to the site's shared catalog (needs write access)", onclick: () => publish(t.id) }, "Publish") : null),
         el("div", { class: "showroom" }, cars.map((c) => carCard(p, c)),
-          t.id === "uconn" && !st.q && st.cls === "all" ? el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: "uconn", base: "ic", status: "built", name: "CT-16 IC", year: 2025, record: true }; render(); } },
-            el("b", {}, "Older UConn cars"), el("span", {}, "Add CT-14 to CT-16 as records: their own specs and results, the baseline untouched.")) : null,
+          t.id === "uconn" && !st.q && st.cls === "all" ? el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: "uconn", base: "ic", status: "built", name: "CT-14 IC", year: 2023, record: true }; render(); } },
+            el("b", {}, "Older UConn cars"), el("span", {}, "Add CT-14 and older as records: their own specs and results, the baseline untouched.")) : null,
           el("button", { class: "carcard empty", onclick: () => { st.form = { kind: "car", team: t.id }; render(); } }, el("b", {}, "+ Add a car"), el("span", {}, `to ${t.name}`))));
     });
     const form = !st.form ? null : st.form.kind === "final" ? finalForm() : st.form.kind === "picture" ? pictureForm() : teamForm();
