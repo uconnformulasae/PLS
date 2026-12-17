@@ -19,6 +19,7 @@
     "specs": { "vehicle:geometry.wheelbase": 1.5494, "vehicle:geometry.track_front": 1.1938, "vehicle:geometry.track_rear": 1.1684, "vehicle:tires.tire_radius": 0.2032 },
     "overrides": {},
     "image": { "kind": "upload", "name": "CT-15 IC side-view wireframe", "src": "assets/data/catalog/img/ct15-ic.png" },
-    "files": [ { "name": "CT-15 IC 3 View Drawing Final.pdf", "kind": "drawing", "size": 459576, "url": "assets/data/catalog/files/uconn/ct15-ic/CT-15 IC 3 View Drawing Final.pdf" } ] }
+    "files": [ { "name": "CT-15 IC 3 View Drawing Final.pdf", "kind": "drawing", "size": 459576, "url": "assets/data/catalog/files/uconn/ct15-ic/CT-15 IC 3 View Drawing Final.pdf" } ],
+    "final": [{"comp": "FSAE Michigan 2024", "date": "2024-05-15", "events": {"acceleration": {"points": 91.3, "tmin_s": 4.206, "time_s": 4.337}, "skidpad": {"points": 64.1, "tmin_s": 5.18, "time_s": 5.328}, "autocross": {"points": 94.2, "tmin_s": 46.911, "time_s": 51.03}, "endurance": {"points": 226.7, "tmin_s": 1395.891, "time_s": 1364.914}, "efficiency": {"points": 27.7}}, "statics": {"cost": 76.3, "presentation": 67.1, "design": 100}, "penalties": [{"event": "endurance", "kind": "time", "count": 1, "seconds": 120, "reason": ""}], "laps": [], "notes": "", "place": 4, "field": 108, "total": 747.45, "result": {"times": {"acceleration": 4.337, "skidpad": 5.328, "autocross": 51.03, "endurance": 1484.914}, "points": {"efficiency": 27.7, "cost": 76.3, "presentation": 67.1, "design": 100, "acceleration": 91.346, "skidpad": 64.119, "autocross": 94.179, "endurance": 226.706}}, "saved": "2026-12-17"}] }
  ]
 }
