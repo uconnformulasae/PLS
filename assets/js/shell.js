@@ -90,12 +90,13 @@ function drawNav() {
     nav = el("nav", { class: "mainnav", "aria-label": "Sections" });
     const top = $("header.top");
     top.insertBefore(nav, $(".top-controls"));
-    top.insertBefore(el("button", { class: "btn ghost-light small navtoggle", "aria-label": "Menu", onclick: () => top.classList.toggle("navopen") }, "Menu"), nav);
+    top.insertBefore(el("button", { class: "btn ghost-light small navtoggle", "aria-label": "Menu", "aria-haspopup": "true", onclick: (e) => { const o = top.classList.toggle("navopen"); e.currentTarget.setAttribute("aria-expanded", o); } }, "Menu ", el("i", { class: "caret" })), nav);
     $(".top-controls").prepend(el("a", { class: "wslink", href: "workspace.html", title: "The engineering workspace (model tree, 3-D, topology)" }, "Workspace"),
       el("a", { class: "wslink", href: "data.html", title: "Data analysis: logged runs against the lap sim" }, "Data"),
       el("a", { class: "wslink", href: "drawings.html", title: "Machining drawings of the parts you design or import" }, "Drawings"));
-    document.addEventListener("click", (e) => { if (!e.target.closest(".mainnav .dd")) closeMenus(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".mainnav .dd")) closeMenus();
+      if (!e.target.closest(".mainnav, .navtoggle")) top.classList.remove("navopen"); });          // the Menu dropdown closes on a click outside it
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); top.classList.remove("navopen"); } });
     /* The menus fold into the Menu button whenever they do not fit beside the logo and the controls, whatever the
        window's width (more sections, a larger font), so no item ever runs under another. */
     const compact = () => {

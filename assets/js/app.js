@@ -544,32 +544,51 @@ async function doPreview() {
 // ------------------------------------------------------------------ render
 function about() {
   const go = (id) => { S.page = id; location.hash = `${S.car}/${id}`; render(); window.scrollTo(0, 0); };
-  const GUIDE = [["overview", "Run the whole car on acceleration, skidpad, autocross and endurance. Start here for lap times and points."],
-    ["drivers", "Pick who is driving: mass, seating position, sight line, and their personal grip and shift numbers."],
-    ["lap", "Plot any channel the simulation produces along any event."],
-    ["multibody", "The car as a multibody system: the minimum-lap-time racing line, and a time-domain check of pitch, roll and yaw."],
-    ["powertrain", "Engine or motor, gearing and differential, with a draggable breathing curve and gear sliders."],
-    ["energy", "Endurance lap by lap: accumulator state for the EV, cooling and fuel for the IC car."],
-    ["tires", "The grip envelope the solver drives on and the wheel loads."],
-    ["suspension", "Drag the hard points or type them in; kinematics are re-solved against the frame."],
-    ["aero", "Downforce, drag and balance, where the loads act, and each wing element modelled on its own."],
-    ["brakes", "Balance, rotor temperatures, pad friction and the corner hardware."],
-    ["chassis", "Move, add or remove frame joints, change tube sizes and materials, and see mass and stiffness."],
-    ["topology", "Topology-optimize a rocker or upright for the loads the lap puts on it, and see what its mass does to the lap."],
-    ["studies", "Sweep any input and see what it does to each event."],
-    ["optimise", "Set the prediction against the built car's logged runs, find what matters, and search for a better set-up."],
-    ["data", "Export hard points, the frame and inputs for CAD and the config files; import geometry and test results."],
-    ["team", "Publish car designs, drivers and corner assemblies so the whole team sees them."],
-    ["inputs", "Every input of the model in one searchable list."]];
-  const cards = GUIDE.filter(([id]) => PAGES.some((x) => x.id === id)).map(([id, text]) => { const p = PAGES.find((x) => x.id === id);
-    return el("button", { class: "guide", onclick: () => go(id) }, el("b", {}, val(p.label)), el("span", {}, text)); });
+  /* The home page's blocks: every section of the site, grouped by what you come to do. A page id opens that page;
+     a .html name opens one of the site's other pages (they have their own header). */
+  const GUIDE = [
+    ["Start here", [
+      ["garage", "Every car in the catalog: the CT-17 IC and EV baselines, past UConn cars with their competition results, and other teams' cars. Open one, simulate it or compare up to four."],
+      ["overview", "The whole car on acceleration, skidpad, autocross and endurance: times, points, where the lap is limited and what the model assumes."],
+      ["build", "Build a car subsystem by subsystem; any step you skip keeps the current car's set-up. Then run it."],
+      ["race", "Your build against the baseline on each event, lap by lap: where it gains and where it loses."]]],
+    ["Design the car", [
+      ["studios", "Each part in its own 3-D studio: engine, gearbox, differential, tires on the BRAID rims, suspension, brakes, chassis, wings, cooling and fuel, e-drive and accumulator. Watch it work, change it and put it in the car."],
+      ["suspension", "Drag the hard points or type them in; camber, roll centre, bump steer and motion ratios are re-solved."],
+      ["chassis", "Move, add or remove frame joints, change tube sizes and materials, and see mass, CG and torsional stiffness."],
+      ["aero", "Downforce, drag and balance, each wing element on its own, where the loads act, and the endplate editor."],
+      ["powertrain", "Engine or motor, gearbox, chain and differential, with a draggable breathing curve and the gear ratios."],
+      ["drivers", "Who is in the car: mass, seating position, sight line, and their own grip and shift numbers."],
+      ["topology", "Topology-optimize an upright or rocker for the loads the lap puts on it, and see what its mass does to the lap."]]],
+    ["Analyze the lap", [
+      ["lap", "Every channel the simulation produces, along any event, stacked on one axis."],
+      ["multibody", "The car as a multibody system: the minimum-lap-time racing line, and pitch, roll and yaw in the time domain."],
+      ["tires", "The grip envelope the solver drives on, the wheel loads, slip, contact patch and tire temperatures."],
+      ["brakes", "Balance against the ideal split, rotor temperatures, pad friction and the corner hardware."],
+      ["energy", "Endurance lap by lap: coolant, oil and fuel for the IC car, state of charge and pack temperature for the EV."],
+      ["studies", "Sweep any input and see what it does to each event's time and points."],
+      ["optimise", "Set the prediction against logged runs, find which inputs matter, and let the optimizer search for a better set-up."]]],
+    ["Data, drawings & team", [
+      ["data.html", "Data", "Logged runs from the car: laps, channels, math and filters, and the real car set against the lap simulation."],
+      ["workspace.html", "Workspace", "The engineering workspace: the car's model tree, the 3-D model and the simulation project in one place."],
+      ["drawings.html", "Drawings", "Machining drawings of the parts you design here or import from CAD, every dimension editable, exported as PDF, DXF, SVG or PNG."],
+      ["data", "Export hard points, the frame and inputs for CAD and the config files; import geometry and test results."],
+      ["team", "Publish car designs, drivers and corner assemblies so the whole team sees them."],
+      ["inputs", "Every input of the model in one searchable list, with units and where each value comes from."]]]];
+  const block = ([id, a, b]) => {
+    if (/\.html$/.test(id)) return el("a", { class: "guide", href: id }, el("b", {}, a + " ↗"), el("span", {}, b));
+    const p = PAGES.find((x) => x.id === id); if (!p) return null;
+    return el("button", { class: "guide", onclick: () => go(id) }, el("b", {}, val(p.label)), el("span", {}, a));
+  };
+  const cards = GUIDE.map(([g, list]) => { const bs = list.map(block).filter(Boolean);
+    return bs.length ? el("div", { class: "guidegroup" }, el("h4", {}, g), el("div", { class: "guides" }, bs)) : null; }).filter(Boolean);
   // The wording of this page is Haley's (edited in the GitHub clone): keep it when changing the layout.
   return [el("div", { class: "card wide prose", html: `
 <h3>WHAT IS THIS?</h3>
 <p>A website interface for a custom, UConn Formula SAE predictive lap simulation for the design of both the IC and EV cars, with CT-17 IC and CT-17 EV as the baseline. The page opens with these baseline results already computed.
 When you change an input and press <b>Run simulation</b>, the same Python model the notebooks use (<code>fsae_vd</code>, <code>fsae_pt</code>, <code>fsae_ev</code>) runs inside your browser.
 The first run downloads the Python runtime (about 40 MB, cached afterwards) and takes longer than the ones after it.</p>` }),
-    el("div", { class: "card wide" }, el("h3", {}, "SECTIONS"), el("div", { class: "guides" }, cards)),
+    el("div", { class: "card wide" }, el("h3", {}, "SECTIONS"), ...cards),
     el("div", { class: "card wide prose", html: `
 <h3>WHAT RUNS HERE?</h3>
 <ul><li>Quasi-steady-state four-wheel vehicle model, tire and traction envelope, hardpoint kinematics, component aero model.</li>

@@ -223,6 +223,9 @@ svg.view .grid.major { stroke: #dbe1ec; }
 svg.view .tick { fill: #9aa3b5; font-family: var(--font); } svg.view .tick.name { fill: var(--ink-2); font-weight: 700; }
 .guides { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 10px; }
 .guide { text-align: left; border: 1px solid var(--line); border-left: 4px solid var(--navy); border-radius: 8px; background: #fff; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.guidegroup + .guidegroup { margin-top: 16px; }
+.guidegroup h4 { margin: 0; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
+a.guide { text-decoration: none; color: inherit; }
 .guide:hover { border-color: var(--navy); background: #f7f9fd; } .guide b { color: var(--navy); font-size: 14px; } .guide span { color: var(--ink-2); font-size: 12.5px; }
 .grid.inner { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 6px; }
 .driverchip { font-size: 12.5px; color: var(--ink-2); border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 5px 12px; cursor: pointer; white-space: nowrap; }

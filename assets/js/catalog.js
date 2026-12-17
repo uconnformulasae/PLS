@@ -281,7 +281,11 @@ const CATALOG = (() => {
   // ---------------------------------------------------------------- page
   const fmtT = (ev, e) => (ev && ev[e] && ev[e].time_s != null ? ev[e].time_s.toFixed(e === "endurance" ? 0 : 2) + " s" : "—");
   const pts = (ev) => (ev ? Object.values(ev).reduce((a, d) => a + (d.points || 0), 0) : null);
-  const eventsOf = (c) => c.events || (isBaseline(c) && !Object.keys(c.overrides || {}).length && S.base[c.base] ? S.base[c.base].events : null);
+  /* a car's event results: its own (a saved run, or typed in with the car), the site's baseline run for the CT-17s,
+     or for a record the latest competition under Final results (its times as run and the points it scored) */
+  const lastFinal = (c) => { const L = (c.final || []).filter((f) => f && f.events && Object.keys(f.events).length); return L.length ? L[L.length - 1] : null; };
+  const eventsOf = (c) => c.events || (isBaseline(c) && !Object.keys(c.overrides || {}).length && S.base[c.base] ? S.base[c.base].events : null)
+    || (isRecord(c) && lastFinal(c) ? lastFinal(c).events : null);
   const RESULT_EVENTS = ["acceleration", "skidpad", "autocross", "endurance"];
   const frame = () => ["tl", "tr", "bl", "br"].map((k) => el("i", { class: "tick " + k }));
   const CAR_PATH = "M18 35 C18 27 40 24 70 24 L110 20 C140 17 175 19 200 24 L246 27 C262 29 272 32 272 35 C272 38 262 41 246 43 L200 46 C175 51 140 53 110 50 L70 46 C40 46 18 43 18 35 Z M8 28 L8 42 M8 35 L40 35 M282 22 L282 48 M272 35 L282 35 M150 28 C162 28 168 31 168 35 C168 39 162 42 150 42 C138 42 132 39 132 35 C132 31 138 28 150 28 Z M60 10 h22 v8 h-22 Z M60 52 h22 v8 h-22 Z M214 8 h26 v10 h-26 Z M214 52 h26 v10 h-26 Z";
@@ -503,7 +507,7 @@ const CATALOG = (() => {
       carPicture(c, accent),
       el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, fmtT(ev, "autocross"))), el("div", {}, el("dt", {}, "Accel"), el("dd", {}, fmtT(ev, "acceleration"))),
         el("div", {}, el("dt", {}, "Mass, no driver"), el("dd", {}, fmtSpec(specVal(c, "vehicle:mass.mass_no_driver"), 1) + " kg")),
-        el("div", {}, el("dt", {}, isRecord(c) ? "Comp. points" : "Dyn. points"), el("dd", {}, ev ? pts(ev).toFixed(0) : isRecord(c) ? "—" : "run it"))),
+        el("div", {}, el("dt", { title: isRecord(c) && ev ? "Points the car scored in the dynamic events (efficiency included); the total with the statics is in Final" : null }, isRecord(c) && !ev ? "Comp. points" : "Dyn. points"), el("dd", {}, ev ? pts(ev).toFixed(0) : isRecord(c) ? "—" : "run it"))),
       finalStrip(p, c),
       c.files && c.files.length ? el("div", { class: "files" }, c.files.map((f) => el("button", { class: "file", title: `Download ${f.name}`, onclick: () => getAttachment(f) }, f.kind.toUpperCase(), " ", f.name))) : null,
       el("div", { class: "acts" },

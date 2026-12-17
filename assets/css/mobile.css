@@ -16,6 +16,35 @@
 .top.compact .mainnav .dd:not(.open) .ddpanel.mega { display: none; }
 .mainnav .mnav-x.first { border-top: 1px solid rgba(255, 255, 255, .12); margin-top: 4px; }
 
+/* ---------- the folded menu: a dropdown panel under the Menu button on the right, over the page (not a full-width
+   sheet that pushes the page down). Applies wherever the menus fold: .compact (shell.js) and 900 px and below. */
+.top.compact .navtoggle { margin-left: auto; }
+.navtoggle { gap: 8px; align-items: center; }
+.navtoggle .caret { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .2s; }
+.top.navopen .navtoggle .caret { transform: translateY(1px) rotate(225deg); }
+.top.compact.navopen .navtoggle, .top.navopen .navtoggle { background: rgba(255, 255, 255, .14); }
+.top.compact.navopen .mainnav {
+  position: absolute; top: calc(100% + 6px); right: max(12px, env(safe-area-inset-right)); left: auto; z-index: 60;
+  width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - var(--hdr-h, 64px) - 18px); overflow-y: auto; overscroll-behavior: contain;
+  flex-basis: auto; padding: 8px 14px 10px; border-radius: 14px; background: var(--navy); border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 24px 60px rgba(0, 8, 30, .5); animation: mnav-in .18s var(--ease, ease-out); }
+.top.compact.navopen .mainnav .ddpanel.mega { max-height: none; overflow: visible; padding: 8px 0 4px; background-image: none; border: 0; }
+.top.compact.navopen .mainnav .ddcols { columns: 1; }
+@supports (height: 100dvh) { .top.compact.navopen .mainnav { max-height: calc(100dvh - var(--hdr-h, 64px) - 18px); } }
+@media (max-width: 900px) {
+  .navtoggle { margin-left: auto; }
+  .top.navopen .mainnav {
+    position: absolute; top: calc(100% + 6px); right: max(12px, env(safe-area-inset-right)); left: auto; z-index: 60;
+    width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - var(--hdr-h, 64px) - 18px); overflow-y: auto; overscroll-behavior: contain;
+    flex-basis: auto; padding: 8px 14px 10px; border-radius: 14px; background: var(--navy); border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 24px 60px rgba(0, 8, 30, .5); animation: mnav-in .18s var(--ease, ease-out); }
+  .top.navopen .mainnav .ddpanel.mega { max-height: none; overflow: visible; padding: 8px 0 4px; background-image: none; border: 0; }
+  .top.navopen .mainnav .ddcols { columns: 1; }
+}
+@supports (height: 100dvh) { @media (max-width: 900px) { .top.navopen .mainnav { max-height: calc(100dvh - var(--hdr-h, 64px) - 18px); } } }
+@keyframes mnav-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .top.navopen .mainnav { animation: none; } }
+
 /* ---------- phones: the header on one row (logo · car · Menu), the status line scrolls away with the page */
 @media (max-width: 600px) {
   .top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px;
@@ -26,7 +55,8 @@
   .top .seg { width: auto; max-width: 100%; }
   .top .seg button { flex: 1 1 auto; padding: 8px 9px; font-size: 12.5px; }
   .top .navtoggle { grid-column: 3; grid-row: 1; min-height: 36px; }
-  .top .mainnav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain; }
+  .top .mainnav { justify-content: flex-start; }
+  .top.navopen .mainnav { grid-column: auto; grid-row: auto; }   /* out of the header's grid: the dropdown floats on the right */
   .statusbar { position: static; }
   .v3-tools { left: 10px; right: 10px; justify-content: flex-end; }
   .v3-hud { top: 54px; right: 10px; left: 10px; }
