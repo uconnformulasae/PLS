@@ -506,3 +506,7 @@ img.carpic.big { width: 100%; max-height: 300px; object-fit: contain; background
 .pen-row .pen-why { width: 100%; }
 @media (max-width: 900px) { .pen-row { grid-template-columns: 1fr 1fr; } }
 .fin .fin-ev label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+/* Garage: importing a car from its files */
+.gmsg.imp { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.gmsg.imp img.carpic { width: 220px; height: auto; max-height: 150px; object-fit: contain; background: #fff; border-radius: 6px; }
+.gmsg.imp .files { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }

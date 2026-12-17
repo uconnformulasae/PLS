@@ -11,8 +11,14 @@
  },
  "cars": [
   { "id": "ct17-ic", "name": "CT-17 IC", "year": 2026, "base": "ic", "status": "built", "baseline": true,
-    "notes": "The 2026 combustion car: the site's IC baseline (IC/configs/ct17_baseline.yaml on main).", "overrides": {} },
+    "notes": "The 2026 combustion car: the site's IC baseline (IC/configs/ct17_baseline.yaml in PLS-sim).", "overrides": {} },
   { "id": "ct17-ev", "name": "CT-17 EV", "year": 2026, "base": "ev", "status": "built", "baseline": true,
-    "notes": "The 2026 electric car: the site's EV baseline (ev/configs on main). Several EV inputs are still placeholders.", "overrides": {} }
+    "notes": "The 2026 electric car: the site's EV baseline (EV/configs in PLS-sim). Several EV inputs are still placeholders.", "overrides": {} },
+  { "id": "ct15-ic", "name": "CT-15 IC", "year": 2024, "base": "ic", "status": "built", "sim": false,
+    "notes": "Yamaha R6. Length 112.8 in, height 48.1 in (CT-15 IC 3-view drawing, final). From the A0-15IC full car model (SolidWorks, 1291 parts).",
+    "specs": { "vehicle:geometry.wheelbase": 1.5494, "vehicle:geometry.track_front": 1.1938, "vehicle:geometry.track_rear": 1.1684, "vehicle:tires.tire_radius": 0.2032 },
+    "overrides": {},
+    "image": { "kind": "upload", "name": "CT-15 IC side-view wireframe", "src": "assets/data/catalog/img/ct15-ic.png" },
+    "files": [ { "name": "CT-15 IC 3 View Drawing Final.pdf", "kind": "drawing", "size": 459576, "url": "assets/data/catalog/files/uconn/ct15-ic/CT-15 IC 3 View Drawing Final.pdf" } ] }
  ]
 }

@@ -172,7 +172,7 @@ const CATALOG = (() => {
   }
   async function attach(teamId, car, file) {
     const text = /\.(csv|txt|tir|ya?ml|json|dat)$/i.test(file.name) && file.size < 512e3 ? await file.text() : null;
-    const kind = /hard|optimum/i.test(file.name) ? "hardpoints" : /tube|frame/i.test(file.name) ? "frame" : /dyno/i.test(file.name) ? "dyno" : /\.tir$/i.test(file.name) ? "tire" : /\.(step|stp|iges|igs|stl|obj|glb|gltf|sldprt|sldasm)$/i.test(file.name) ? "cad" : /\.ya?ml$/i.test(file.name) ? "config" : "other";
+    const kind = /\.(step|stp|iges|igs|stl|obj|glb|gltf|sldprt|sldasm)$/i.test(file.name) ? "cad" : /hard|optimum/i.test(file.name) ? "hardpoints" : /tube|frame/i.test(file.name) ? "frame" : /dyno/i.test(file.name) ? "dyno" : /\.tir$/i.test(file.name) ? "tire" : /\.ya?ml$/i.test(file.name) ? "config" : /\.pdf$/i.test(file.name) ? "drawing" : /\.(png|jpe?g|webp|gif)$/i.test(file.name) ? "image" : "other";
     const f = { name: file.name, kind, size: file.size };
     if (text != null) f.text = text; else { f.key = `${teamId}/${car.id}/${file.name}`; await putFile(f.key, file); }
     const p = localPack(teamId), c = p.cars.find((x) => x.id === car.id) || (p.cars.push(clean(car)), p.cars[p.cars.length - 1]);
@@ -194,20 +194,88 @@ const CATALOG = (() => {
   }
   async function getAttachment(f) {
     if (f.text != null) return download(f.name, f.text);
+    if (f.url) { const a = el("a", { href: f.url, download: f.name, target: "_blank", rel: "noopener" }); document.body.append(a); a.click(); a.remove(); return; }
     const b = await getFile(f.key); if (!b) return alert("That file is not in this browser any more.");
     const a = el("a", { href: URL.createObjectURL(b), download: f.name }); document.body.append(a); a.click(); a.remove();
   }
+  const PUBLISH_MAX = 10e6;                      // binary files up to this size are published with the pack (drawings, pictures)
+  const bytesB64 = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+  const safeName = (n) => String(n).replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, " ").trim();
   async function publish(id) {
     if (typeof TEAM === "undefined" || !TEAM.token() || !TEAM.canPush) return alert("Publishing to the site's shared catalog needs a GitHub sign-in with write access (Team page). Other teams: export the pack and open a pull request that adds it to assets/data/catalog/ (see docs/catalog.md).");
-    const p = st.packs[id], out = clean({ format: FORMAT, version: 1, team: p._localTeam || p.team, cars: p.cars.filter((c) => !c._teamDesign).map((c) => Object.assign({}, c, { files: (c.files || []).filter((f) => f.text != null) })) });
-    if (!confirm(`Publish ${out.team.name} (${out.cars.length} cars) to the shared catalog for everyone?\n\nAttached CAD and other binary files stay in this browser; text files (hard points, .tir, dyno CSV, YAML) are published.`)) return;
-    const path = (f) => `/repos/${TEAM.repo}/contents/assets/data/catalog/${f}`, ref = "?ref=" + encodeURIComponent(TEAM.branch);
-    const put = async (f, obj, msg) => { const cur = await TEAM.api("GET", path(f) + ref); return TEAM.api("PUT", path(f), { message: msg, content: TEAM.b64(JSON.stringify(obj, null, 1)), branch: TEAM.branch, sha: cur ? cur.sha : undefined }); };
+    const p = st.packs[id], out = clean({ format: FORMAT, version: 1, team: p._localTeam || p.team, cars: p.cars.filter((c) => !c._teamDesign) });
+    // every attached file: text goes inside the pack, a binary file up to 10 MB goes next to it in the repository, a bigger one (CAD) stays in this browser
+    const uploads = [], local = [];
+    for (const c of out.cars) for (const f of c.files || []) {
+      if (f.text != null || f.url) continue;
+      const src = p.cars.find((x) => x.id === c.id), orig = src && (src.files || []).find((x) => x.name === f.name);
+      if (orig && orig.key && f.size <= PUBLISH_MAX) uploads.push({ c, f, key: orig.key }); else local.push(`${c.name}: ${f.name}`);
+    }
+    for (const c of out.cars) c.files = (c.files || []).filter((f) => f.text != null || f.url || uploads.some((u) => u.f === f));
+    const mb = (n) => (n / 1e6).toFixed(1) + " MB";
+    if (!confirm(`Publish ${out.team.name} (${out.cars.length} cars) to the shared catalog for everyone?\n\n` +
+      (uploads.length ? `Files published with it (${uploads.length}): ${uploads.map((u) => u.f.name + " " + mb(u.f.size)).join(", ")}\n\n` : "") +
+      (local.length ? `Kept in this browser only (over 10 MB, e.g. CAD): ${local.join(", ")}\n\n` : "") + "Specs, results, pictures and text files (hard points, .tir, dyno CSV, YAML) are published.")) return;
+    const path = (f) => `/repos/${TEAM.repo}/contents/assets/data/catalog/${f.split("/").map(encodeURIComponent).join("/")}`, ref = "?ref=" + encodeURIComponent(TEAM.branch);
+    const putRaw = async (f, b64, msg) => { const cur = await TEAM.api("GET", path(f) + ref); return TEAM.api("PUT", path(f), { message: msg, content: b64, branch: TEAM.branch, sha: cur ? cur.sha : undefined }); };
+    const put = (f, obj, msg) => putRaw(f, TEAM.b64(JSON.stringify(obj, null, 1)), msg);
     await teamBusy("Publishing to the catalog", async () => {
+      for (const u of uploads) {
+        const blob = await getFile(u.key); if (!blob) { u.c.files = u.c.files.filter((x) => x !== u.f); continue; }
+        const rel = `files/${out.team.id}/${u.c.id}/${safeName(u.f.name)}`;
+        await putRaw(rel, bytesB64(await blob.arrayBuffer()), `Catalog: ${u.c.name}, ${u.f.name}`);
+        u.f.url = "assets/data/catalog/" + rel; delete u.f.key;
+      }
       await put(`${out.team.id}.json`, out, `Catalog: ${out.team.name} (${out.cars.length} cars)`);
       const t = await TEAM.api("GET", path("index.json") + ref, null, true), idx = t ? JSON.parse(t) : { format: "lapsim-catalog", version: 1, packs: [] };
       if (!idx.packs.some((e) => e.id === out.team.id)) { idx.packs.push({ id: out.team.id, file: `${out.team.id}.json` }); await put("index.json", idx, `Catalog: add ${out.team.name}`); }
     });
+  }
+
+  // ---------------------------------------------------------------- import a car from its files: a CAD zip, a SolidWorks assembly, drawings, pictures
+  /* What a browser can take from a SolidWorks assembly by itself: the preview picture SolidWorks saves in it and the
+     number of parts. Its 3-D shapes live in the part files, so a lone .SLDASM has no geometry; dimensions come from
+     the drawing (typed into the form). Everything is attached to the new car; Publish shares files up to 10 MB. */
+  const IMPORT_EXT = /\.(sldasm|sldprt|pdf|png|jpe?g|webp|svg|step|stp|iges|igs|stl|csv|tir|ya?ml|json|txt)$/i;
+  async function swPreview(file) {
+    const { readStreams } = await import("../ws/sldprt.js");
+    const st2 = await readStreams(await file.arrayBuffer()), png = st2.PreviewPNG;
+    const xml = st2["swXmlContents/COMPINSTANCETREE"], parts = xml ? (new TextDecoder().decode(xml).match(/<sw:?swReference\b|<swReference\b/g) || []).length : null;
+    if (!png) return { parts };
+    // crop the white margin SolidWorks leaves around the model
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(new Blob([png], { type: "image/png" })); });
+    const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight; const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height).data; let x0 = cv.width, y0 = cv.height, x1 = 0, y1 = 0;
+    for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) { const k = 4 * (y * cv.width + x); if (d[k + 3] > 0 && (d[k] < 245 || d[k + 1] < 245 || d[k + 2] < 245)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    if (x1 <= x0) return { parts };
+    const m = 8, w = x1 - x0 + 1 + 2 * m, h = y1 - y0 + 1 + 2 * m, c2 = document.createElement("canvas"); c2.width = w; c2.height = h;
+    const g2 = c2.getContext("2d"); g2.fillStyle = "#fff"; g2.fillRect(0, 0, w, h); g2.drawImage(cv, x0 - m, y0 - m, w, h, 0, 0, w, h);
+    return { parts, image: c2.toDataURL("image/png") };
+  }
+  async function importCar(list) {
+    st.msg = "Reading the files…"; render();
+    let files = [];
+    for (const f of list) {
+      if (/\.zip$/i.test(f.name)) { const Z = await jszip(), z = await Z.loadAsync(f);
+        for (const e of Object.values(z.files)) { const nm = e.name.split("/").pop(); if (!e.dir && IMPORT_EXT.test(nm) && !/^\._|__MACOSX/.test(e.name)) files.push(new File([await e.async("blob")], nm)); } }
+      else if (IMPORT_EXT.test(f.name)) files.push(f);
+    }
+    if (!files.length) throw new Error("no CAD, drawing or picture in the files (.SLDASM, .SLDPRT, .PDF, .PNG, .JPG, STEP / STL…). SolidWorks drawings (.SLDDRW) cannot be read in a browser: save them as PDF.");
+    const asm = files.filter((f) => /\.sldasm$/i.test(f.name)).sort((a, b) => (/full|car/i.test(b.name) - /full|car/i.test(a.name)) || b.size - a.size)[0];
+    let pv = {};
+    if (asm) { st.msg = `Reading ${asm.name} (${(asm.size / 1e6).toFixed(0)} MB)…`; render(); try { pv = await swPreview(asm); } catch (e) { console.warn("SolidWorks preview", e); } }
+    const firstImg = files.find((f) => /\.(png|jpe?g|webp|svg)$/i.test(f.name));
+    const image = pv.image ? { kind: "upload", data: pv.image, name: asm.name + " (SolidWorks preview)" } : firstImg ? { kind: "upload", data: await readPicture(firstImg), name: firstImg.name } : null;
+    const stem = (asm || files[0]).name, m = /(?:ct|car)?[\s_-]*(\d{2})[\s_-]*(ic|ev)\b/i.exec(files.map((f) => f.name).join(" "));
+    const name = m ? `CT-${m[1]} ${m[2].toUpperCase()}` : stem.replace(/\.[^.]+$/, "");
+    const base = m && /ev/i.test(m[2]) ? "ev" : "ic";
+    const drawings = files.filter((f) => /\.pdf$/i.test(f.name)).sort((a, b) => (/final/i.test(b.name) - /final/i.test(a.name)));
+    const notes = [`Imported from ${list.map((f) => f.name).join(", ")}`, pv.parts ? `${pv.parts} parts in ${asm.name}` : null].filter(Boolean).join("; ") + ". Dimensions from the drawing.";
+    // drafts of the same drawing (initial draft, an unmarked copy) are not attached when a final one is there
+    const keep = files.filter((f) => !/\.pdf$/i.test(f.name) || f === drawings[0] || !/final/i.test(drawings[0].name));
+    st.form = { kind: "car", record: true, base, status: "built", name, vals: { name, notes, base, status: "built" }, pending: { files: keep, image, drawings } };
+    st.msg = `${files.length} file${files.length === 1 ? "" : "s"} read${asm ? `: ${asm.name}` + (pv.parts ? ` (${pv.parts} parts)` : "") + (pv.image ? ", its preview is the picture" : "") : ""}. Check the name, type the specs from the drawing, then Add the car.`;
+    render(); scrollTo({ top: 0, behavior: "smooth" });
   }
 
   // ---------------------------------------------------------------- page
@@ -224,7 +292,7 @@ const CATALOG = (() => {
   const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th");
   function carPicture(c, accent) {
     const im = c.image;
-    if (im && im.kind === "upload" && im.data) return el("img", { class: "carpic", src: im.data, alt: `${c.name}`, loading: "lazy" });
+    if (im && im.kind === "upload" && (im.data || im.src)) return el("img", { class: "carpic", src: im.data || im.src, alt: `${c.name}`, loading: "lazy" });
     if (im && im.kind === "wireframe") { const w = wireframe(c, accent, true); if (w) return w; }
     return carSvg(accent);
   }
@@ -311,7 +379,7 @@ const CATALOG = (() => {
         el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Drawn from the model"), wf || el("div", { class: "muted" }, "The base model is still loading…"),
           el("button", { class: "btn primary small", disabled: !wf, onclick: async () => { st.form = null; await saveCarField(f.team, c, "image", { kind: "wireframe" }, `${c.name} now shows its model wireframe (it follows the car's specs when they change).`); } }, "Use this wireframe"),
           wf ? el("button", { class: "btn ghost-light small", onclick: () => { const t = new XMLSerializer().serializeToString(wf); download(`${slug(c.name)}-wireframe.svg`, `<?xml version="1.0"?>\n` + (t.includes("xmlns=") ? t : t.replace("<svg", `<svg xmlns="http://www.w3.org/2000/svg"`)).replace("</style>", `</style><rect x="-1e5" y="-1e5" width="2e5" height="2e5" style="fill:#000e2f"/>`), "image/svg+xml"); } }, "Download SVG") : null),
-        el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Your own"), c.image && c.image.kind === "upload" ? el("img", { class: "carpic big", src: c.image.data, alt: c.name }) : el("div", { class: "muted small" }, "No picture uploaded."),
+        el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Your own"), c.image && c.image.kind === "upload" ? el("img", { class: "carpic big", src: c.image.data || c.image.src, alt: c.name }) : el("div", { class: "muted small" }, "No picture uploaded."),
           el("label", { class: "btn primary small" }, "Upload a picture", file))),
       el("div", { class: "acts" }, c.image ? el("button", { class: "btn ghost-light small", onclick: async () => { st.form = null; await saveCarField(f.team, c, "image", null, `${c.name}'s picture removed.`); } }, "Back to the plain outline") : null,
         el("button", { class: "btn ghost-light", onclick: () => { st.form = null; render(); } }, "Close")));
@@ -495,7 +563,7 @@ const CATALOG = (() => {
     const v0 = f.vals || {};
     const pre = (k, key, m) => { if (k in v0) return v0[k]; if (!ed) return ""; const x = rec ? ed.specs && ed.specs[key] : ed.overrides && ed.overrides[key]; return x == null || Array.isArray(x) ? "" : fmt(x * m, 6); };
     const preEv = (e, k) => { const n = `${e}_${k}`; if (n in v0) return v0[n]; const d = ed && ed.events && ed.events[e]; return d && d[k === "t" ? "time_s" : "points"] != null ? String(d[k === "t" ? "time_s" : "points"]) : ""; };
-    const keepVals = () => { const d = Object.fromEntries(new FormData(form)); return Object.assign({}, f, { vals: d, team: d.team }); };
+    const keepVals = () => { const d = Object.fromEntries(new FormData(form)); return Object.assign({}, f, { vals: d, team: d.team }); };   // keeps f.pending (imported files)
     const form = el("form", { onsubmit: async (e) => { e.preventDefault(); const d = new FormData(form), ov = {}, sp = {};
       for (const [k, , , key, m] of specsFor(base)) { const v = d.get(k); if (v === "" || v == null || !isFinite(+v)) continue; const x = +(+v / m).toPrecision(8);
         if (rec) sp[key] = x; else { const b = baseVal(base, key); if (b == null || Math.abs(x - b) > 1e-9 * Math.max(1, Math.abs(b))) ov[key] = x; } }
@@ -507,7 +575,10 @@ const CATALOG = (() => {
       if (rec) { Object.assign(car, { sim: false, specs: sp, overrides: {}, events: Object.keys(events).length ? events : undefined, results: Object.keys(events).length ? "competition" : undefined }); }
       else { Object.assign(car, { overrides: ov }); delete car.sim; delete car.specs; delete car.results; if (!ed || !same(ov, ed.overrides || {})) delete car.events; }
       if (ed && d.get("team") !== f.team) await removeCar(f.team, ed.id);
-      st.form = null; await addCar(d.get("team"), car);
+      const pend = f.pending; st.form = null; await addCar(d.get("team"), car);
+      if (pend) { const tid = d.get("team"), c0 = st.packs[tid].cars.find((x) => x.id === car.id) || car;
+        for (const file of pend.files) { try { await attach(tid, c0, file); } catch (er) { console.warn("attach", file.name, er); } }
+        if (pend.image) await saveCarField(tid, c0, "image", pend.image, ""); }
       st.msg = rec ? `${name} ${ed ? "updated" : "added"} as a record: ${Object.keys(sp).length} spec(s), ${Object.keys(events).length} competition result(s). The baseline cars are unchanged.`
         : `${name} ${ed ? "updated" : "added"} to ${st.packs[d.get("team")].team.name} with ${Object.keys(ov).length} input(s) different from the ${BASES[base]}. Open it and Run simulation for its results.`;
       render(); } },
@@ -533,7 +604,15 @@ const CATALOG = (() => {
         el("label", {}, `${EVENT_NAMES[ev]} points`, el("input", { name: ev + "_p", type: "number", step: "any", min: 0, value: preEv(ev, "p") }))])) : null,
       !rec ? el("label", { class: "check" }, el("input", { type: "checkbox", name: "withbuild" }), ` Also include the ${Object.keys(S.overrides[base] || {}).length} change(s) made to the ${base.toUpperCase()} car on this site`) : null,
       el("div", { class: "acts" }, el("button", { class: "btn primary", type: "submit" }, ed ? "Save the car" : "Add the car"), el("button", { class: "btn ghost-light", type: "button", onclick: () => { st.form = null; render(); } }, "Cancel")));
-    box.append(el("span", { class: "kicker" }, ed ? "Edit a car" : "Add a car"), el("h2", {}, ed ? `Edit ${ed.name}` : "Add a car to the catalog"),
+    const pend = f.pending, openFile = (file) => window.open(URL.createObjectURL(file), "_blank", "noopener");
+    const pendBox = pend ? el("div", { class: "gmsg imp" },
+      pend.image ? el("img", { class: "carpic", src: pend.image.data, alt: "Picture from the files" }) : null,
+      el("div", {}, el("b", {}, "From the files: "), `${pend.files.length} file${pend.files.length === 1 ? "" : "s"} will be attached to this car`,
+        pend.image ? ", with the picture shown." : ".", " Big CAD files stay in this browser; Publish shares the drawings and pictures (up to 10 MB each).",
+        el("div", { class: "files" }, pend.files.map((x) => el("span", { class: "file" }, x.name, ` ${(x.size / 1e6).toFixed(1)} MB`))),
+        pend.drawings && pend.drawings.length ? el("div", { class: "acts" }, pend.drawings.map((x) => el("button", { class: "btn ghost-light small", type: "button", onclick: () => openFile(x) }, "Open " + x.name))) : null,
+        pend.drawings && pend.drawings.length ? el("div", { class: "muted small" }, "Read the wheelbase, track and other numbers off the drawing and type them below.") : null)) : null;
+    box.append(el("span", { class: "kicker" }, ed ? "Edit a car" : pend ? "Import a car" : "Add a car"), el("h2", {}, ed ? `Edit ${ed.name}` : "Add a car to the catalog"), pendBox,
       el("p", {}, rec ? "A record keeps a past car as it was: type the specs and results you have. It does not change the baseline cars and nothing is filled in from the CT-17."
         : "Every model car runs on the UConn vehicle model: type the numbers you have; anything left blank keeps the base model's value, shown greyed. Attach hard points, frame tubes, a dyno sheet, a .tir or CAD afterwards with Attach on the car's card."), form);
     return box;
@@ -553,6 +632,8 @@ const CATALOG = (() => {
       el("button", { class: "btn primary small", onclick: () => { st.form = { kind: "car" }; render(); } }, "Add car"),
       el("button", { class: "btn ghost-light small", title: "Save the car as it is on the site now", onclick: () => saveBuild() }, "Save current build"),
       el("button", { class: "btn ghost-light small", onclick: () => { st.form = { kind: "team" }; render(); } }, "New team"),
+      el("label", { class: "btn ghost-light small", title: "A car from its files: a CAD zip, a SolidWorks assembly (.SLDASM), drawings (PDF) or pictures. The picture and part count are read from the assembly." }, "Import car files",
+        el("input", { type: "file", multiple: true, hidden: true, accept: ".zip,.sldasm,.sldprt,.pdf,.png,.jpg,.jpeg,.webp,.svg,.step,.stp,.stl,.iges,.igs", onchange: (e) => { const fl = [...e.target.files]; e.target.value = ""; if (fl.length) importCar(fl).catch((er) => { st.msg = "Not imported: " + (er.message || er); render(); }); } })),
       el("label", { class: "btn ghost-light small" }, "Import pack", fileIn));
     const head = el("section", { class: "panel bp" }, ...frame(), el("span", { class: "kicker" }, `Garage · ${teams.length} team${teams.length === 1 ? "" : "s"} · ${teams.reduce((n, p) => n + p.cars.length, 0)} cars`),
       el("h2", {}, "The catalog"), el("p", {}, "Every team's cars on one vehicle model. Open a car to analyse it, compare up to four, or add your own team and keep its catalog here; export the pack to share it."), bar,

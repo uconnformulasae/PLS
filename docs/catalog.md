@@ -18,8 +18,26 @@ compared with any other.
    - **People with write access** (signed in on the Team page) can click **Publish** instead. It writes the same two
      files to the repository directly.
 
-   Only text attachments are published (hard points, frame tubes, dyno CSV, `.tir`, YAML). CAD files stay in the
-   `.zip`.
+   Text attachments (hard points, frame tubes, dyno CSV, `.tir`, YAML) go inside the pack. Other files up to 10 MB
+   (drawing PDFs, pictures, small CAD) are written next to it, to `assets/data/catalog/files/<team>/<car>/`, and the
+   pack points at them with a `url`. Bigger files (a full-car SolidWorks assembly) stay in the browser and in the
+   exported `.zip`: GitHub is not the place for them.
+
+## Adding a car from its CAD files
+
+**Import car files** in the Garage takes a car straight from what a team already has: the CAD zip, a SolidWorks
+assembly (`.SLDASM`), drawings as PDF, pictures (or several of these at once).
+
+- From the assembly it reads the preview picture SolidWorks saves in the file (it becomes the car's picture, margins
+  cropped) and the number of parts. An assembly keeps its parts' shapes in the part files, so a lone `.SLDASM` gives
+  no 3-D geometry and no dimensions.
+- The name and class are guessed from the file names (`15IC` -> CT-15 IC). It opens the Add car form as a record with
+  those filled in, and a button to open each drawing: type the wheelbase, track and other specs from it.
+- **Add the car** attaches the files: the final drawing (drafts are left out when a file says "final"), the
+  assemblies, the pictures. SolidWorks drawings (`.SLDDRW`) cannot be read in a browser: save them as PDF.
+- Then **Publish** (write access) or **Export pack** and a pull request puts it in the shared catalog, as above.
+
+The CT-15 IC in UConn's pack was added this way from the A0-15IC full car model zip.
 
 ## Pack format (version 1)
 
@@ -88,6 +106,8 @@ Every car can carry two more optional fields (Picture and Final results on its c
 ```jsonc
 "image": { "kind": "wireframe" },                        // drawn live from the model: frame, suspension, wheels, body, wings
 "image": { "kind": "upload", "name": "ct17.png", "data": "data:image/png;base64,..." },   // resized to 1200 x 800 at most
+"image": { "kind": "upload", "name": "ct15.png", "src": "assets/data/catalog/img/ct15-ic.png" },   // or a picture file on the site
+"files": [ { "name": "drawing.pdf", "kind": "drawing", "size": 459576, "url": "assets/data/catalog/files/uconn/ct15-ic/drawing.pdf" } ],
 "final": [ {                                             // one entry per competition, newest last
   "comp": "FSAE Michigan 2026", "date": "2026-05-16", "place": 4, "field": 111, "total": 793.3,
   "events": { "autocross": { "time_s": 40.508, "tmin_s": 39.031 }, "efficiency": { "points": 35.8 } },   // raw times + best time
