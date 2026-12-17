@@ -34,7 +34,8 @@ assembly (`.SLDASM`), drawings as PDF, pictures (or several of these at once).
 - The name and class are guessed from the file names (`15IC` -> CT-15 IC). It opens the Add car form as a record with
   those filled in, and a button to open each drawing: type the wheelbase, track and other specs from it.
 - **Add the car** attaches the files: the final drawing (drafts are left out when a file says "final"), the
-  assemblies, the pictures. SolidWorks drawings (`.SLDDRW`) cannot be read in a browser: save them as PDF.
+  assemblies, the pictures. A SolidWorks drawing (`.SLDDRW`) gives the picture of its first sheet when nothing
+  better is there; pick another sheet, crop and restyle it with **Picture**.
 - Then **Publish** (write access) or **Export pack** and a pull request puts it in the shared catalog, as above.
 
 The CT-15 IC in UConn's pack was added this way from the A0-15IC full car model zip.

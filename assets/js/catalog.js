@@ -39,7 +39,7 @@ const CATALOG = (() => {
   const specVal = (car, key) => (isRecord(car) ? (car.specs && key in car.specs ? car.specs[key] : null) : car.overrides && key in car.overrides ? car.overrides[key] : baseVal(car.base, key));
   /* Measured at a competition and kept with its final results: shown and compared, never fed to the simulation.
      A record with no spec of its own shows its measured weight instead. */
-  const MEAS = { mass_kg: ["Weight at tech (no driver)", "kg"], cylinders: ["Engine cylinders", ""], displacement_cc: ["Engine displacement", "cc"], motors: ["Number of motors", ""], ts_voltage: ["Tractive system voltage", "V"] };
+  const MEAS = { cost_usd: ["Car cost (cost report)", "$"], mass_kg: ["Weight at tech (no driver)", "kg"], cylinders: ["Engine cylinders", ""], displacement_cc: ["Engine displacement", "cc"], motors: ["Number of motors", ""], ts_voltage: ["Tractive system voltage", "V"] };
   const MEAS_IC = ["cylinders", "displacement_cc"], MEAS_EV = ["motors", "ts_voltage"];
   const lastFinalWith = (c, pred) => { const L = (c.final || []).filter(pred); return L.length ? L[L.length - 1] : null; };
   const measured = (c, k) => { const f = lastFinalWith(c, (x) => x.measured && x.measured[k] != null && x.measured[k] !== ""); return f ? { v: +f.measured[k], comp: f.comp } : null; };
@@ -244,7 +244,7 @@ const CATALOG = (() => {
   /* What a browser can take from a SolidWorks assembly by itself: the preview picture SolidWorks saves in it and the
      number of parts. Its 3-D shapes live in the part files, so a lone .SLDASM has no geometry; dimensions come from
      the drawing (typed into the form). Everything is attached to the new car; Publish shares files up to 10 MB. */
-  const IMPORT_EXT = /\.(sldasm|sldprt|pdf|png|jpe?g|webp|svg|step|stp|iges|igs|stl|csv|tir|ya?ml|json|txt)$/i;
+  const IMPORT_EXT = /\.(sldasm|sldprt|slddrw|pdf|png|jpe?g|webp|svg|step|stp|iges|igs|stl|csv|tir|ya?ml|json|txt)$/i;
   async function swPreview(file) {
     const { readStreams } = await import("../ws/sldprt.js");
     const st2 = await readStreams(await file.arrayBuffer()), png = st2.PreviewPNG;
@@ -268,12 +268,13 @@ const CATALOG = (() => {
         for (const e of Object.values(z.files)) { const nm = e.name.split("/").pop(); if (!e.dir && IMPORT_EXT.test(nm) && !/^\._|__MACOSX/.test(e.name)) files.push(new File([await e.async("blob")], nm)); } }
       else if (IMPORT_EXT.test(f.name)) files.push(f);
     }
-    if (!files.length) throw new Error("no CAD, drawing or picture in the files (.SLDASM, .SLDPRT, .PDF, .PNG, .JPG, STEP / STL…). SolidWorks drawings (.SLDDRW) cannot be read in a browser: save them as PDF.");
+    if (!files.length) throw new Error("no CAD, drawing or picture in the files (.SLDASM, .SLDPRT, .PDF, .PNG, .JPG, STEP / STL…).");
     const asm = files.filter((f) => /\.sldasm$/i.test(f.name)).sort((a, b) => (/full|car/i.test(b.name) - /full|car/i.test(a.name)) || b.size - a.size)[0];
     let pv = {};
     if (asm) { st.msg = `Reading ${asm.name} (${(asm.size / 1e6).toFixed(0)} MB)…`; render(); try { pv = await swPreview(asm); } catch (e) { console.warn("SolidWorks preview", e); } }
-    const firstImg = files.find((f) => /\.(png|jpe?g|webp|svg)$/i.test(f.name));
-    const image = pv.image ? { kind: "upload", data: pv.image, name: asm.name + " (SolidWorks preview)" } : firstImg ? { kind: "upload", data: await readPicture(firstImg), name: firstImg.name } : null;
+    const firstImg = files.find((f) => /\.(png|jpe?g|webp|svg)$/i.test(f.name)), drw = files.find((f) => /\.slddrw$/i.test(f.name));
+    if (!pv.image && !firstImg && drw) { try { const sh = await swImages(drw), cvs = document.createElement("canvas"), im = await loadImg(sh[0].url); cvs.width = im.naturalWidth; cvs.height = im.naturalHeight; cvs.getContext("2d").drawImage(im, 0, 0); pv.image = cvs.toDataURL("image/png"); pv.from = drw.name; } catch (e) { console.warn("SolidWorks drawing", e); } }
+    const image = pv.image ? { kind: "upload", data: pv.image, name: (pv.from || asm.name) + " (SolidWorks preview)" } : firstImg ? { kind: "upload", data: await readPicture(firstImg), name: firstImg.name } : null;
     const stem = (asm || files[0]).name, m = /(?:ct|car)?[\s_-]*(\d{2})[\s_-]*(ic|ev)\b/i.exec(files.map((f) => f.name).join(" "));
     const name = m ? `CT-${m[1]} ${m[2].toUpperCase()}` : stem.replace(/\.[^.]+$/, "");
     const base = m && /ev/i.test(m[2]) ? "ev" : "ic";
@@ -378,14 +379,112 @@ const CATALOG = (() => {
     await saveLocal(p); await load(true); st.msg = msg; render();
     return c;
   }
+
+  // ---------------------------------------------------------------- pictures from drawings: SolidWorks sheets, crop, flip, garage line style
+  /* A SolidWorks drawing (.SLDDRW) keeps a picture of every sheet (Images/Sheet_N, 640 x 480); an assembly or part
+     keeps one preview. lineArt() turns a black-on-white drawing into the Garage's style: the lines in the class
+     colour on a clear background, grey dimension and title-block lines dropped, cropped to the drawing, 1100 px
+     wide, line weight matched to the other cars. */
+  const CLASS_COLOR = { ic: [0xee, 0x69, 0x21], ev: [0x2d, 0xd4, 0xbf] };
+  const pngUrl = (bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  async function swImages(file) {
+    const { readStreams } = await import("../ws/sldprt.js");
+    const sx = await readStreams(await file.arrayBuffer());
+    const sheets = Object.keys(sx).filter((k) => /^Images\/Sheet_\d+$/.test(k)).sort((a, b) => +a.split("_")[1] - +b.split("_")[1]);
+    let names = [];
+    if (sx["SheetPreviews/SheetNames"]) { const t = new TextDecoder("utf-16le").decode(sx["SheetPreviews/SheetNames"].slice(1)); names = t.split(/[\u0000-\u001f�﻿ۿ￿]+/).map((x) => x.trim()).filter((x) => /^[\w .()#-]{1,40}$/.test(x)); }
+    const out = sheets.map((k, i) => ({ name: names[i] || `Sheet ${i + 1}`, url: pngUrl(sx[k]) }));
+    if (!out.length && sx.PreviewPNG) out.push({ name: "Preview", url: pngUrl(sx.PreviewPNG) });
+    if (!out.length) throw new Error(`${file.name}: no sheet or preview picture saved in the file`);
+    return out;
+  }
+  const loadImg = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("not an image the browser can read")); i.src = url; });
+  function lineArt(img, crop, { flip = false, color = CLASS_COLOR.ic, dropGrey = true, width = 1100, stroke = 0.0029 } = {}) {
+    const [x0, y0, w0, h0] = crop || [0, 0, img.naturalWidth, img.naturalHeight];
+    const cv = document.createElement("canvas"); cv.width = w0; cv.height = h0; const g = cv.getContext("2d", { willReadFrequently: true });
+    g.fillStyle = "#fff"; g.fillRect(0, 0, w0, h0); g.drawImage(img, x0, y0, w0, h0, 0, 0, w0, h0);
+    const d = g.getImageData(0, 0, w0, h0).data, n = w0 * h0, dark = new Float32Array(n), core = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { const r = d[4 * i], gg = d[4 * i + 1], b = d[4 * i + 2], L = 0.299 * r + 0.587 * gg + 0.114 * b, m = Math.min(r, gg, b);
+      dark[i] = 255 - Math.min(L, m + 60); core[i] = (Math.max(r, gg, b) - m > 60 ? m < 200 : L < 90) ? 1 : 0; }   // coloured lines count as lines
+    const a = new Float32Array(n);
+    for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) { const i = y * w0 + x; let keep = !dropGrey;
+      if (!keep) for (let dy = -1; dy <= 1 && !keep; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < h0 && xx >= 0 && xx < w0 && core[yy * w0 + xx]) { keep = true; break; } }
+      a[i] = keep ? dark[i] : 0; }
+    // line weight in the source: area / (boundary edges / 2)
+    let area = 0, edges = 0, X0 = w0, X1 = -1, Y0 = h0, Y1 = -1;
+    for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) { const i = y * w0 + x; if (a[i] < 20) continue;
+      if (x < X0) X0 = x; if (x > X1) X1 = x; if (y < Y0) Y0 = y; if (y > Y1) Y1 = y;
+      if (a[i] > 128) { area++; edges += (x === 0 || a[i - 1] <= 128) + (x === w0 - 1 || a[i + 1] <= 128) + (y === 0 || a[i - w0] <= 128) + (y === h0 - 1 || a[i + w0] <= 128); } }
+    if (X1 < 0) throw new Error("no lines found in the selected area");
+    const m = 6; X0 = Math.max(0, X0 - m); Y0 = Math.max(0, Y0 - m); X1 = Math.min(w0 - 1, X1 + m); Y1 = Math.min(h0 - 1, Y1 + m);
+    const cw = X1 - X0 + 1, ch = Y1 - Y0 + 1, k = width / cw, W = width, H = Math.round(ch * k);
+    const src = document.createElement("canvas"); src.width = cw; src.height = ch; const sg = src.getContext("2d"), sd = sg.createImageData(cw, ch);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const o = 4 * (y * cw + x); sd.data[o] = sd.data[o + 1] = sd.data[o + 2] = 0; sd.data[o + 3] = a[(y + Y0) * w0 + x + X0]; }
+    sg.putImageData(sd, 0, 0);
+    const out = document.createElement("canvas"); out.width = W; out.height = H; const og = out.getContext("2d", { willReadFrequently: true });
+    og.imageSmoothingQuality = "high"; if (flip) { og.translate(W, 0); og.scale(-1, 1); } og.drawImage(src, 0, 0, W, H); og.setTransform(1, 0, 0, 1, 0, 0);
+    const od = og.getImageData(0, 0, W, H), A = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) A[i] = od.data[4 * i + 3];
+    // thicken to the target weight: separable max filter of radius r at the output size
+    const have = (edges ? (2 * area) / edges : 1) * k, r = Math.max(0, Math.round((stroke * W - have) / 2));
+    let B = A;
+    if (r > 0) { const T = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = 0; for (let j = Math.max(0, x - r); j <= Math.min(W - 1, x + r); j++) v = Math.max(v, A[y * W + j]); T[y * W + x] = v; }
+      B = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = 0; for (let j = Math.max(0, y - r); j <= Math.min(H - 1, y + r); j++) v = Math.max(v, T[j * W + x]); B[y * W + x] = v; } }
+    for (let i = 0; i < W * H; i++) { od.data[4 * i] = color[0]; od.data[4 * i + 1] = color[1]; od.data[4 * i + 2] = color[2]; od.data[4 * i + 3] = Math.min(255, B[i] * 1.15); }
+    og.putImageData(od, 0, 0);
+    return out.toDataURL("image/png");
+  }
+  /* The picture editor: choose a sheet, drag a box round the car, flip it, keep it as it is or make it garage line art. */
+  function pictureEditor(f, c) {
+    const ed = f.editor, img = ed.img, box = el("div", { class: "picedit" });
+    const cv = el("canvas", { class: "picsrc", width: img.naturalWidth, height: img.naturalHeight, title: "Drag a box round the car to crop to it" });
+    const g = cv.getContext("2d");
+    const draw = () => { g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0);
+      if (ed.crop) { const [x, y, w, h] = ed.crop; g.fillStyle = "rgba(0,14,47,.45)"; g.fillRect(0, 0, cv.width, y); g.fillRect(0, y + h, cv.width, cv.height - y - h); g.fillRect(0, y, x, h); g.fillRect(x + w, y, cv.width - x - w, h);
+        g.strokeStyle = "#ee6921"; g.lineWidth = Math.max(2, cv.width / 400); g.strokeRect(x, y, w, h); } };
+    let start = null; const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.addEventListener("pointerdown", (e) => { start = pt(e); cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener("pointermove", (e) => { if (!start) return; const [x, y] = pt(e); ed.crop = [Math.min(x, start[0]), Math.min(y, start[1]), Math.abs(x - start[0]), Math.abs(y - start[1])].map(Math.round); draw(); });
+    cv.addEventListener("pointerup", () => { start = null; if (ed.crop && (ed.crop[2] < 8 || ed.crop[3] < 8)) ed.crop = null; draw(); preview(); });
+    const prev = el("img", { class: "carpic big", alt: "Preview" }), note = el("div", { class: "muted small" });
+    const opts = () => ({ flip: ed.flip, color: CLASS_COLOR[c.base] || CLASS_COLOR.ic, dropGrey: ed.dropGrey });
+    const result = () => { if (ed.style === "lines") return lineArt(img, ed.crop, opts());
+      const [x, y, w, h] = ed.crop || [0, 0, img.naturalWidth, img.naturalHeight], k = Math.min(1, 1200 / w, 800 / h), o = document.createElement("canvas"); o.width = Math.round(w * k); o.height = Math.round(h * k);
+      const og = o.getContext("2d"); if (ed.flip) { og.translate(o.width, 0); og.scale(-1, 1); } og.drawImage(img, x, y, w, h, 0, 0, o.width, o.height); return o.toDataURL("image/png"); };
+    const preview = () => { try { prev.src = result(); note.textContent = ""; } catch (er) { note.textContent = er.message || String(er); } };
+    const chk = (label, key, title) => el("label", { class: "chk", title }, el("input", { type: "checkbox", checked: !!ed[key], onchange: (e) => { ed[key] = e.target.checked; preview(); } }), " ", label);
+    box.append(
+      ed.sheets && ed.sheets.length > 1 ? el("div", { class: "seg fin-tabs" }, ed.sheets.map((sh, i) => el("button", { type: "button", class: ed.sheet === i ? "on" : "", onclick: async () => { ed.sheet = i; ed.img = await loadImg(sh.url); ed.crop = null; render(); } }, sh.name))) : null,
+      el("div", { class: "picrow" }, el("div", { class: "picopt" }, el("h4", { class: "kicker" }, `${ed.name}: drag a box round the car`), cv),
+        el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "As it will show"), el("div", { class: "picprev" }, prev), note)),
+      el("div", { class: "acts" },
+        el("label", { class: "chk" }, el("input", { type: "radio", name: "pstyle", checked: ed.style === "lines", onchange: () => { ed.style = "lines"; preview(); } }), " Garage line drawing (class colour, clear background)"),
+        el("label", { class: "chk" }, el("input", { type: "radio", name: "pstyle", checked: ed.style !== "lines", onchange: () => { ed.style = "as-is"; preview(); } }), " As it is"),
+        chk("Flip (nose to the left)", "flip", "The Garage shows every car facing left"),
+        chk("Drop grey dimension lines", "dropGrey", "Keeps only the black lines of the drawing")),
+      el("div", { class: "acts" },
+        el("button", { class: "btn primary small", type: "button", onclick: async () => { const data = result(); st.form = null; await saveCarField(f.team, c, "image", { kind: "upload", data, name: ed.name }, `${ed.name} is now ${c.name}'s picture.`); } }, "Use this picture"),
+        el("button", { class: "btn ghost-light small", type: "button", onclick: () => { delete f.editor; render(); } }, "Back")));
+    draw(); preview();
+    return box;
+  }
+  async function openPictureFile(f, file) {
+    let sheets = null, url;
+    if (/\.(slddrw|sldasm|sldprt)$/i.test(file.name)) { st.msg = `Reading ${file.name} (${(file.size / 1e6).toFixed(0)} MB)…`; render(); sheets = await swImages(file); url = sheets[0].url; st.msg = ""; }
+    else if (/svg/.test(file.type) || /\.svg$/i.test(file.name)) url = await readPicture(file);
+    else url = URL.createObjectURL(file);
+    const img = await loadImg(url), drawing = !!sheets || /\.(png|gif)$/i.test(file.name);
+    f.editor = { name: file.name, img, sheets, sheet: 0, crop: null, flip: false, dropGrey: true, style: drawing ? "lines" : "as-is" };
+    render();
+  }
   function pictureForm() {
     const f = st.form, p = st.packs[f.team], c = p && p.cars.find((x) => x.id === f.car); if (!c) { st.form = null; return null; }
     const accent = (p.team.colors && p.team.colors.accent) || null, wf = wireframe(c, accent, false);
-    const file = el("input", { type: "file", accept: "image/*,.svg", hidden: true, onchange: async (e) => { const x = e.target.files[0]; if (!x) return;
-      try { const data = await readPicture(x); st.form = null; await saveCarField(f.team, c, "image", { kind: "upload", data, name: x.name }, `${x.name} is now ${c.name}'s picture.`); }
-      catch (er) { st.msg = "Picture not used: " + (er.message || er); render(); } } });
+    const file = el("input", { type: "file", accept: "image/*,.svg,.slddrw,.sldasm,.sldprt", hidden: true, onchange: async (e) => { const x = e.target.files[0]; e.target.value = ""; if (!x) return;
+      try { await openPictureFile(f, x); } catch (er) { st.msg = "Picture not used: " + (er.message || er); render(); } } });
+    if (f.editor) return el("section", { class: "panel bp form" }, ...frame(), el("span", { class: "kicker" }, "Picture"), el("h2", {}, `${c.name}: the car's picture`), pictureEditor(f, c));
     const box = el("section", { class: "panel bp form" }, ...frame(), el("span", { class: "kicker" }, "Picture"), el("h2", {}, `${c.name}: the car's picture`),
-      el("p", {}, "Upload a wireframe, render or photo of the real car (PNG, JPG, SVG; resized to fit), or use a wireframe drawn from the model: the frame tubes, suspension links, wheels, body and wings of the ", BASES[c.base],
+      el("p", {}, "Upload a wireframe, render or photo of the real car (PNG, JPG, SVG), or a SolidWorks drawing (.SLDDRW: pick the sheet) or assembly (its saved preview). Crop it, flip it to face left and turn it into the Garage's line style before saving. Or use a wireframe drawn from the model: the frame tubes, suspension links, wheels, body and wings of the ", BASES[c.base],
         ", moved to this car's wheelbase, track and tire size, with any frame or hard points attached to it. The picture is kept with the car and goes with it when the pack is exported or published."),
       el("div", { class: "picrow" },
         el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Drawn from the model"), wf || el("div", { class: "muted" }, "The base model is still loading…"),
@@ -409,7 +508,14 @@ const CATALOG = (() => {
     for (const e of FIN_EVENTS) { times[e] = val(e, "time_s"); tmin[e] = val(e, "tmin_s"); if (val(e, "points") != null && (times[e] == null || tmin[e] == null)) given[e] = val(e, "points"); }
     if (val("efficiency", "points") != null) other.efficiency = val("efficiency", "points");
     for (const e of FIN_STATIC) if (w.statics && w.statics[e] != null && w.statics[e] !== "") other[e] = +w.statics[e];
-    return PEN.apply(times, w.penalties || [], tmin, other, given);
+    const r = PEN.apply(times, w.penalties || [], tmin, other, given);
+    /* The officials' points, when typed, are the score (they already include the penalties); the points the rules give
+       from the times stay in r.computed, shown next to them when the two differ. Clear the points to see what a
+       penalty would have cost. */
+    r.computed = Object.assign({}, r.points); r.official = {};
+    for (const e of FIN_EVENTS) { const o = val(e, "points"); if (o == null || (w.penalties || []).some((q) => q.event === e && /^dn[fa]$/.test(q.kind))) continue; r.official[e] = true; r.points[e] = o; }
+    r.total = Object.values(r.points).reduce((a, b) => a + (b || 0), 0) - ((r.deducted && r.deducted.overall) || 0);
+    return r;
   }
   function placeIn(w, base, team, total) {
     if (!MI || !MI[base] || !/michigan/i.test(w.comp || "") || !/2026/.test(w.comp || "")) return null;
@@ -432,7 +538,7 @@ const CATALOG = (() => {
   }
   function measLine(m, base) {
     const kg = m.mass_kg != null && m.mass_kg !== "" ? +m.mass_kg : null;
-    const bits = [kg != null ? `${kg.toFixed(1)} kg (${Math.round(kg / 0.45359237)} lb)` : null,
+    const bits = [m.cost_usd != null && m.cost_usd !== "" ? "$" + Math.round(+m.cost_usd).toLocaleString("en-US") : null, kg != null ? `${kg.toFixed(1)} kg (${Math.round(kg / 0.45359237)} lb)` : null,
       base !== "ev" && m.cylinders ? `${m.cylinders} cyl` : null, base !== "ev" && m.displacement_cc ? `${m.displacement_cc} cc` : null,
       base === "ev" && m.motors ? `${m.motors} motor${+m.motors === 1 ? "" : "s"}` : null, base === "ev" && m.ts_voltage ? `${m.ts_voltage} V` : null].filter(Boolean);
     return bits.length ? el("span", { class: "meas", title: "Measured at the competition (recorded, not used by the simulation)" }, bits.join(" · ")) : null;
@@ -443,7 +549,7 @@ const CATALOG = (() => {
     const kg = num("mass_kg"), lb = el("input", { type: "number", step: "any", min: 0, value: m.mass_kg != null && m.mass_kg !== "" ? +(m.mass_kg / 0.45359237).toFixed(1) : "",
       oninput: (e) => { m.mass_kg = e.target.value === "" ? null : +(+e.target.value * 0.45359237).toFixed(2); kg.value = m.mass_kg ?? ""; } });
     const sync = (key) => { if (key === "mass_kg") lb.value = m.mass_kg != null ? +(m.mass_kg / 0.45359237).toFixed(1) : ""; };
-    return el("div", { class: "fgrid specs" }, el("label", {}, "Weight at tech, no driver [kg]", kg), el("label", {}, "… or in lb", lb),
+    return el("div", { class: "fgrid specs" }, el("label", { title: "The car's total cost from its cost report" }, "Car cost [$]", num("cost_usd", { step: 1 })), el("label", {}, "Weight at tech, no driver [kg]", kg), el("label", {}, "… or in lb", lb),
       ...(base === "ev" ? [el("label", {}, "Number of motors", num("motors", { step: 1 })), el("label", {}, "Tractive system voltage [V]", num("ts_voltage"))] : [el("label", {}, "Engine cylinders", num("cylinders", { step: 1 })), el("label", {}, "Engine displacement [cc]", num("displacement_cc", { step: 1 }))]));
   }
   function finalForm() {
@@ -456,19 +562,22 @@ const CATALOG = (() => {
     const sum = el("div", { class: "fin-sum" });
     const recompute = () => {
       const r = scoreFinal(w), pl = placeIn(w, c.base, p.team, r.total), laps = parseLaps(w.lapsText != null ? w.lapsText : (w.laps || []).join(", "));
-      const cell = (e) => { const t = r.times[e], a = r.added[e]; return t === undefined ? "—" : t === null ? "DNF" : (e === "endurance" ? mmss(t) : t.toFixed(3) + " s") + (a ? ` (+${fmt(a, 3)} s)` : ""); };
+      const cell = (e) => { const t = r.times[e], a = r.added[e], q = w.penalties.find((x) => x.event === e && /^dn[fa]$/.test(x.kind));
+        if (q) return q.kind === "dna" ? "DNA" : "DNF" + (PEN.dnfNote(q) ? ` (${PEN.dnfNote(q)})` : "");
+        return t === undefined ? "—" : t === null ? "DNF" : (e === "endurance" ? mmss(t) : t.toFixed(3) + " s") + (a ? ` (+${fmt(a, 3)} s)` : ""); };
       sum.replaceChildren(el("div", { class: "kpis" },
         el("div", { class: "kpi" }, el("div", { class: "k" }, "Total"), el("div", { class: "v" }, r.total.toFixed(1)), el("div", { class: "d" }, Object.keys(r.deducted).length ? `after ${Object.values(r.deducted).reduce((a, b) => a + b, 0).toFixed(1)} penalty pts` : "points")),
         el("div", { class: "kpi" }, el("div", { class: "k" }, "Place"), el("div", { class: "v" }, pl ? ord(pl.place) : w.place ? ord(+w.place) : "—"), el("div", { class: "d" }, pl ? `of ${pl.field} (Michigan 2026 ${c.base.toUpperCase()} field)` : w.field ? `of ${w.field}` : "type it below")),
         laps.length ? el("div", { class: "kpi" }, el("div", { class: "k" }, "Endurance laps"), el("div", { class: "v" }, String(laps.length)), el("div", { class: "d" }, `fastest ${fmt(Math.min(...laps), 5)} s · sum ${mmss(laps.reduce((a, b) => a + b, 0))}`)) : null),
-        el("div", { class: "sub" }, FIN_EVENTS.map((e) => `${EVENT_NAMES[e]}: ${cell(e)} → ${r.points[e] != null ? r.points[e].toFixed(1) : "—"} pts`).join(" · ")),
+        el("div", { class: "sub" }, FIN_EVENTS.map((e) => `${EVENT_NAMES[e]}: ${cell(e)} → ${r.points[e] != null ? r.points[e].toFixed(1) : "—"} pts` +
+          (r.official[e] && r.computed[e] != null && Math.abs(r.computed[e] - r.points[e]) > 0.5 ? ` (official; the times give ${r.computed[e].toFixed(1)})` : "")).join(" · ")),
         FIN_EVENTS.some((e) => w.penalties.some((q) => q.event === e && PEN.KINDS[q.kind] && PEN.KINDS[q.kind][1]) && !(w.events[e] && w.events[e].tmin_s)) ? el("div", { class: "muted small" }, "A time penalty changes the points only when the event's best time is filled in (it sets the scoring).") : null);
       return { r, pl, laps };
     };
     const inp = (obj, key, attrs = {}) => el("input", Object.assign({ type: "number", step: "any", min: 0, value: obj[key] ?? "", oninput: (e) => { obj[key] = e.target.value === "" ? null : +e.target.value; recompute(); } }, attrs));
     const evRow = (e) => { const d = w.events[e] = w.events[e] || {};
       return el("div", { class: "fin-ev" }, el("b", {}, EVENT_NAMES[e]), el("label", {}, "Raw time [s]", inp(d, "time_s")), el("label", {}, "Best time at the event [s]", inp(d, "tmin_s")),
-        el("label", {}, "Points (if no times)", inp(d, "points"))); };
+        el("label", { title: "The officials' points: when typed they are the score. Leave blank to score from the times and penalties." }, "Official points", inp(d, "points"))); };
     const useMich = async () => { await mich(); const C = MI && MI[c.base]; if (!C) return alert("The Michigan 2026 results could not be loaded.");
       for (const e of FIN_EVENTS) { w.events[e] = w.events[e] || {}; w.events[e].tmin_s = C.events[e].tmin_s; }
       if (p.team.id === "uconn") { for (const e of FIN_EVENTS) if (w.events[e].time_s == null) w.events[e].time_s = C.events[e].uconn_s;
@@ -531,7 +640,7 @@ const CATALOG = (() => {
     const isCur = S.catalogCar && S.catalogCar.car === c.name && S.catalogCar.team === p.team.name;
     const num = carNumber(c), ms = massShown(c);
     return el("div", { class: "carcard" + (isCur ? " cur" : "") + (picked ? " picked" : "") + (num ? " has-num" : "") },
-      num ? el("div", { class: "carnum", title: `Car number at ${num.comp || "competition"}` }, el("span", {}, "No."), String(num.n)) : null,
+      num ? el("div", { class: "carnum " + (c.base === "ev" ? "ev" : "ic"), title: `Car number at ${num.comp || "competition"}` }, el("span", {}, "No."), String(num.n)) : null,
       el("div", { class: "tags" }, el("span", { class: "tag " + c.base }, c.base === "ev" ? "Electric" : "Combustion"), el("span", { class: "tag na" }, STATUS[c.status] || "Design"),
         isRecord(c) ? el("span", { class: "tag na", title: "A record: its own specs and competition results, not run on the CT-17 model" }, "Record") : null,
         c._local ? el("span", { class: "tag na", title: "Only in this browser until it is exported or published" }, "Local") : null),
@@ -672,7 +781,7 @@ const CATALOG = (() => {
       el("button", { class: "btn ghost-light small", title: "Save the car as it is on the site now", onclick: () => saveBuild() }, "Save current build"),
       el("button", { class: "btn ghost-light small", onclick: () => { st.form = { kind: "team" }; render(); } }, "New team"),
       el("label", { class: "btn ghost-light small", title: "A car from its files: a CAD zip, a SolidWorks assembly (.SLDASM), drawings (PDF) or pictures. The picture and part count are read from the assembly." }, "Import car files",
-        el("input", { type: "file", multiple: true, hidden: true, accept: ".zip,.sldasm,.sldprt,.pdf,.png,.jpg,.jpeg,.webp,.svg,.step,.stp,.stl,.iges,.igs", onchange: (e) => { const fl = [...e.target.files]; e.target.value = ""; if (fl.length) importCar(fl).catch((er) => { st.msg = "Not imported: " + (er.message || er); render(); }); } })),
+        el("input", { type: "file", multiple: true, hidden: true, accept: ".zip,.sldasm,.slddrw,.sldprt,.pdf,.png,.jpg,.jpeg,.webp,.svg,.step,.stp,.stl,.iges,.igs", onchange: (e) => { const fl = [...e.target.files]; e.target.value = ""; if (fl.length) importCar(fl).catch((er) => { st.msg = "Not imported: " + (er.message || er); render(); }); } })),
       el("label", { class: "btn ghost-light small" }, "Import pack", fileIn));
     const head = el("section", { class: "panel bp" }, ...frame(), el("span", { class: "kicker" }, `Garage · ${teams.length} team${teams.length === 1 ? "" : "s"} · ${teams.reduce((n, p) => n + p.cars.length, 0)} cars`),
       el("h2", {}, "The catalog"), el("p", {}, "Every team's cars on one vehicle model. Open a car to analyse it, compare up to four, or add your own team and keep its catalog here; export the pack to share it."), bar,
