@@ -19,7 +19,7 @@ const ROLE_RX = {
   ay: /^(lateral[ _]?acc|g[ _]?force[ _]?lat|lat(eral)?[ _]?(acc(el)?|g)|acc[ _]?y|ay|gps[ _]?lat[ _]?acc)$/i,
   rpm: /^(rpm|engine[ _]?(speed|rpm)|motor[ _]?(speed|rpm))$/i,
   throttle: /^(tps|throttle([ _]?pos(ition)?)?|pps|apps|pedal[ _]?pos(ition)?|accel(erator)?[ _]?pedal)$/i,
-  brake: /^(brake[ _]?(press(ure)?)?[ _]?(f|front)?|front[ _]?brake[ _]?press(ure)?|brake)$/i,
+  brake: /^(brake[ _]?(press(ure)?)?[ _]?(f|front)?|front[ _]?brake[ _]?press(ure)?|f[ _]?brake[ _]?press(ure)?([ _]?corr)?|brake)$/i,
   steer: /^(steer(ing)?([ _]?(angle|pos(ition)?))?)$/i,
   gear: /^(gear|gear[ _]?pos(ition)?)$/i,
   beacon: /^(beacon|lap[ _]?marker|lap[ _]?beacon)$/i,
@@ -47,7 +47,9 @@ export function parseLog(text, name) {
     if (c.length < 2 || c.filter((x) => x && !isNum(x)).length < 2) continue;
     for (const j of [i + 1, i + 2, i + 3]) {
       const d = lines[j] && cells(lines[j], s);
-      if (d && d.length >= c.length * 0.8 && d.filter(isNum).length >= c.length * 0.6) { h = i; sep = s; break; }
+      // as wide as the data under it: RaceStudio's metadata has a "Time","13:22:37" row over a mostly numeric
+      // "Beacon Markers" row, which is not the channel header
+      if (d && d.length >= c.length * 0.8 && c.length >= d.length * 0.8 && d.filter(isNum).length >= c.length * 0.6) { h = i; sep = s; break; }
     }
     if (h >= 0) break;
   }
@@ -100,7 +102,9 @@ function cells(l, sep) {
 export function guessRoles(S) {
   for (const [role, rx] of Object.entries(ROLE_RX)) {
     if (role === "time" || S.roles[role]) continue;
-    const hit = Object.keys(S.ch).find((n) => rx.test(n) || rx.test(n.replace(/\s*\(.*\)$/, "")));
+    // also without an ECU prefix and channel index: "S8_RPM" -> RPM, "S8_tps1" -> tps, "S8_gear" -> gear
+    const bare = (n) => n.replace(/\s*\(.*\)$/, "").replace(/^[A-Za-z]\d?_/, "").replace(/([A-Za-z])1$/, "$1");
+    const hit = Object.keys(S.ch).find((n) => rx.test(n) || rx.test(n.replace(/\s*\(.*\)$/, ""))) || Object.keys(S.ch).find((n) => rx.test(bare(n)));
     if (hit) S.roles[role] = hit;
   }
   if (!S.roles.speed) { const w = Object.keys(S.ch).filter((n) => /wheel.*speed|speed.*(fl|fr|rl|rr)|^ws[ _]/i.test(n)); if (w.length) S.roles.speed = w[0]; }
@@ -124,12 +128,37 @@ const maxAbs = (a) => { let m = 0; for (const v of a) if (Math.abs(v) > m) m = M
 export function derive(S) {
   const t = S.t, n = t.length, put = (name, unit, data, role) => { S.ch[name] = { unit, data, kind: "derived", role }; if (role) S.roles[role] = name; };
   const v = si(S, "speed");
-  if (!S.roles.distance && v) { const s = new Float64Array(n); for (let i = 1; i < n; i++) s[i] = s[i - 1] + 0.5 * (v[i] + v[i - 1]) * Math.max(0, t[i] - t[i - 1]); put("Distance (from speed)", "m", s, "distance"); }
   const la = S.roles.lat && S.ch[S.roles.lat].data, lo = S.roles.lon && S.ch[S.roles.lon].data;
   if (la && lo) {
-    let i0 = 0; while (i0 < n && (!la[i0] || !lo[i0])) i0++;
-    const lat0 = la[i0] || 0, lon0 = lo[i0] || 0, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110574;
-    put("GPS X", "m", lo.map((x) => (x ? (x - lon0) * kx : 0)), "x"); put("GPS Y", "m", la.map((y) => (y ? (y - lat0) * ky : 0)), "y");
+    // no-fix samples: loggers write 0 or a far-off value (AiM: lat 0 / lon -89.997) when the fix drops, and the
+    // position then jumps; hold the last good fix instead (a car is never > ~5 km from its median position, nor
+    // moves faster than 100 m/s between samples)
+    const med = (a) => { const b = Array.from(a).filter((x) => Math.abs(x) > 1).sort((p, q) => p - q); return b.length ? b[b.length >> 1] : 0; };
+    const latM = med(la), lonM = med(lo), kx = 111320 * Math.cos(latM * Math.PI / 180), ky = 110574;
+    const X = new Float64Array(n), Y = new Float64Array(n), good = new Uint8Array(n);
+    let gx = NaN, gy = NaN, gt = -Infinity;
+    for (let i = 0; i < n; i++) {
+      let ok = Math.abs(la[i] - latM) < 0.05 && Math.abs(lo[i] - lonM) < 0.05;
+      const x = (lo[i] - lonM) * kx, y = (la[i] - latM) * ky;
+      if (ok && isFinite(gx) && Math.hypot(x - gx, y - gy) > 100 * Math.max(t[i] - gt, 0.05)) ok = false;
+      if (ok) { gx = x; gy = y; gt = t[i]; good[i] = 1; }
+      X[i] = gx; Y[i] = gy;
+    }
+    const first = good.indexOf(1);
+    if (first >= 0) {
+      for (let i = 0; i < first; i++) { X[i] = X[first]; Y[i] = Y[first]; }
+      const x0 = X[first], y0 = Y[first]; for (let i = 0; i < n; i++) { X[i] -= x0; Y[i] -= y0; }
+      put("GPS X", "m", X, "x"); put("GPS Y", "m", Y, "y");
+      const nb = n - good.reduce((a, b) => a + b, 0);
+      if (nb) { put("GPS fix good", "", Float64Array.from(good)); S.gpsBad = nb / n; }
+    }
+  }
+  if (!S.roles.distance && v) {
+    // GPS speed without a fix is noise (a parked car read 44 m/s): hold the last speed read with a good fix
+    const fx = /gps/i.test(S.roles.speed || "") && S.ch["GPS fix good"]?.data, s = new Float64Array(n);
+    let vh = 0; const vv = Float64Array.from(v, (x, i) => (fx && !fx[i] ? vh : (vh = x)));
+    for (let i = 1; i < n; i++) s[i] = s[i - 1] + 0.5 * (vv[i] + vv[i - 1]) * Math.max(0, t[i] - t[i - 1]);
+    put("Distance (from speed)", "m", s, "distance");
   }
   if (v && !S.roles.ax) put("Long acc (from speed)", "g", smooth(deriv(t, v), 5).map((a) => a / 9.80665), "ax");
   if (v && !S.roles.ay && S.roles.x) {
@@ -144,7 +173,7 @@ export function derive(S) {
 }
 
 // ------------------------------------------------------------------ laps
-/* mode: "auto" | "beacon" | "lap" | "gps" | "none"; gps uses S.gate {x, y} (default: where the car first gets going). */
+/* mode: "auto" | "beacon" | "lap" | "gps" | "none"; gps uses S.gate {x, y} (default: where the car is at the middle of its moving time). */
 export function findLaps(S, mode = "auto") {
   const t = S.t, n = t.length, s = S.roles.distance ? (S.ch[S.roles.distance].data) : null;
   let marks = null, used = "none";
@@ -154,12 +183,21 @@ export function findLaps(S, mode = "auto") {
     if (!S.roles.x) return null;
     const X = S.ch[S.roles.x].data, Y = S.ch[S.roles.y].data, v = si(S, "speed");
     let g = S.gate;
-    if (!g) { let i = 0; while (i < n - 1 && v && v[i] < 5) i++; g = { x: X[i], y: Y[i], i }; }
-    const m = []; let last = -Infinity, near = false, best = -1, bd = Infinity;
+    if (!g) {
+      // the gate: where the car is at the middle of its moving time (on the lap, past the pit exit of an endurance
+      // stint); a car with under 3 s above 5 m/s (a single GPS spike) never got going and has no laps
+      const mov = []; for (let i = 1; i < n; i++) if (v ? v[i] >= 5 : true) mov.push(i);
+      let tm = 0; for (const i of mov) tm += Math.min(t[i] - t[i - 1], 0.5);
+      if (tm < 3) return null;
+      const i = mov[mov.length >> 1]; g = { x: X[i], y: Y[i], i };
+    }
+    // a lap counts only once the car has been > 50 m from the gate (creeping about the pits is not a lap)
+    const m = []; let last = -Infinity, near = false, best = -1, bd = Infinity, away = true;
     for (let i = 0; i < n; i++) {
       const d = Math.hypot(X[i] - g.x, Y[i] - g.y);
+      if (d > 50) away = true;
       if (d < 12) { near = true; if (d < bd) { bd = d; best = i; } }
-      else if (near) { if (t[best] - last > 15) { m.push(best); last = t[best]; } near = false; bd = Infinity; }
+      else if (near) { if (t[best] - last > 15 && away) { m.push(best); last = t[best]; away = false; } near = false; bd = Infinity; }
     }
     return m.length > 1 ? m : null;
   };
