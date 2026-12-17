@@ -15,7 +15,7 @@
 const CATALOG = (() => {
   const FORMAT = "lapsim-team-pack", BASES = { ic: "CT-17 IC model", ev: "CT-17 EV model" };
   const STATUS = { built: "Built", design: "Design", concept: "Concept" };
-  const st = { packs: null, local: {}, team: "all", cls: "all", q: "", sort: "year", pick: [], form: null, msg: "" };
+  const st = { packs: null, local: {}, team: "all", cls: "all", q: "", sort: "year", pick: [], form: null, msg: "", notes: {} };   // notes: card key -> "open" | "edit"
 
   /* Spec fields shown on cards and offered in the quick-add form, mapped to the model's inputs. */
   const SPECS = [
@@ -73,7 +73,7 @@ const CATALOG = (() => {
       if (packs[id]) {
         const byId = new Map(packs[id].cars.map((c) => [c.id, c]));
         for (const c of lp.cars) { const sh = byId.get(c.id);
-          if (sh) Object.assign(sh, { files: c.files || sh.files, overrides: c.overrides || sh.overrides, events: c.events || sh.events, image: c.image || sh.image, final: c.final || sh.final, _localEdits: true });   // files attached here to a shared car
+          if (sh) Object.assign(sh, { files: c.files || sh.files, overrides: c.overrides || sh.overrides, events: c.events || sh.events, image: c.image || sh.image, final: c.final || sh.final, notes: c.notes ?? sh.notes, _localEdits: true });   // files attached here to a shared car
           else packs[id].cars.push(Object.assign({}, c, { _local: true })); }
         packs[id]._localTeam = lp.team; }
       else packs[id] = Object.assign({}, lp, { cars: lp.cars.map((c) => Object.assign({}, c, { _local: true })), _localOnly: true });
@@ -660,8 +660,24 @@ const CATALOG = (() => {
         !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Type in the times, points and penalties this car scored at a competition, kept with the car", onclick: () => { st.form = { kind: "final", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Final results") : null,
         !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Upload a picture or wireframe of the car, or draw one from its model geometry", onclick: () => { st.form = { kind: "picture", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Picture") : null,
         c._local && !c._teamDesign ? el("button", { class: "btn ghost-light small", onclick: () => { st.form = { kind: "car", team: p.team.id, edit: c }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Edit") : null,
+        !c._teamDesign ? el("button", { class: "btn ghost-light small", "aria-pressed": !!st.notes[key], title: c.notes ? "Show this car's notes: where its numbers come from" : "No notes yet: add some", onclick: () => { if (st.notes[key]) delete st.notes[key]; else st.notes[key] = c.notes ? "open" : "edit"; render(); } }, c.notes ? "Notes" : "Notes (0)") : null,
         c._local ? el("button", { class: "btn ghost-light small", onclick: () => confirm(`Delete ${c.name} from this browser?`) && removeCar(p.team.id, c.id) }, "Delete") : null),
-      c.notes ? el("p", { class: "note-line" }, c.notes) : null);
+      st.notes[key] ? notesBox(p, c, key) : null);
+  }
+
+  // a car's notes, hidden until its Notes button is pressed; editable (kept in this browser, shared with Export pack)
+  function notesBox(p, c, key) {
+    if (st.notes[key] === "edit") {
+      const ta = el("textarea", { rows: 5, placeholder: "Where this car's numbers come from, what is assumed, what is still missing" }, c.notes || "");
+      return el("div", { class: "notes-box" },
+        ta,
+        el("div", { class: "acts" },
+          el("button", { class: "btn primary small", onclick: async () => { const v = ta.value.trim(); st.notes[key] = "open"; if (!v) delete st.notes[key]; await saveCarField(p.team.id, c, "notes", v, `${c.name}'s notes saved in this browser (Export pack to share them).`); } }, "Save notes"),
+          el("button", { class: "btn ghost-light small", onclick: () => { if (c.notes) st.notes[key] = "open"; else delete st.notes[key]; render(); } }, "Cancel")));
+    }
+    return el("div", { class: "notes-box" },
+      el("p", { class: "note-line" }, c.notes),
+      el("button", { class: "btn ghost-light small", onclick: () => { st.notes[key] = "edit"; render(); } }, "Edit notes"));
   }
 
   function compareTable() {

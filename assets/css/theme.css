@@ -273,6 +273,8 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   border: 1px solid rgba(255, 255, 255, .14); border-radius: 4px; padding: 4px 6px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
 .carcard .file:hover { border-color: #fff; color: #fff; }
 .carcard .note-line { margin: 0; font-size: 12px; color: var(--on-navy-2); line-height: 1.35; }
+.carcard .notes-box { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); border-radius: 8px; background: rgba(255,255,255,.03); }
+.carcard .notes-box textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; }
 .carcard.empty { cursor: pointer; min-height: 160px; gap: 6px; }
 .bp.form form { position: relative; z-index: 1; }
 .bp.form .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 14px; margin: 8px 0 14px; }
