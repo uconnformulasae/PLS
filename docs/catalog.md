@@ -40,6 +40,11 @@ assembly (`.SLDASM`), drawings as PDF, pictures (or several of these at once).
 
 The CT-15 IC in UConn's pack was added this way from the A0-15IC full car model zip.
 
+A true side profile can also be drawn from a full-car assembly that saved its 3-D display meshes, with the
+sim repository's reader: `python tools/sw_read.py "<car>.SLDASM" --profile car.png --color "#2dd4bf"` (in
+`PLS-sim/IC`; see its README). The CT-17 EV picture was made this way. Put the PNG in
+`assets/data/catalog/img/` and set the car's `"image": {"kind": "upload", "src": "assets/data/catalog/img/<file>.png"}`.
+
 ## Pack format (version 1)
 
 ```json
