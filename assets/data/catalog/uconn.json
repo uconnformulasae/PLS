@@ -11,7 +11,8 @@
  },
  "cars": [
   { "id": "ct17-ic", "name": "CT-17 IC", "year": 2026, "base": "ic", "status": "built", "baseline": true,
-    "notes": "The 2026 combustion car: the site's IC baseline (IC/configs/ct17_baseline.yaml in PLS-sim).", "overrides": {} },
+    "notes": "The 2026 combustion car: the site's IC baseline (IC/configs/ct17_baseline.yaml in PLS-sim).", "overrides": {},
+    "image": { "kind": "upload", "name": "CT-17 IC side view (CT17IC Drawing #2)", "src": "assets/data/catalog/img/ct17-ic.png" } },
   { "id": "ct17-ev", "name": "CT-17 EV", "year": 2026, "base": "ev", "status": "built", "baseline": true,
     "notes": "The 2026 electric car: the site's EV baseline (EV/configs in PLS-sim). Several EV inputs are still placeholders.", "overrides": {} },
   { "id": "ct15-ic", "name": "CT-15 IC", "year": 2024, "base": "ic", "status": "built", "sim": false,
