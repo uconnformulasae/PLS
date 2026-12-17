@@ -37,6 +37,14 @@ const CATALOG = (() => {
   const baseVal = (base, key) => { const d = S.data[base]; const i = d && d.schema.inputs.find((x) => x.key === key); return i ? i.value : null; };
   const isRecord = (c) => c.sim === false;
   const specVal = (car, key) => (isRecord(car) ? (car.specs && key in car.specs ? car.specs[key] : null) : car.overrides && key in car.overrides ? car.overrides[key] : baseVal(car.base, key));
+  /* Measured at a competition and kept with its final results: shown and compared, never fed to the simulation.
+     A record with no spec of its own shows its measured weight instead. */
+  const MEAS = { mass_kg: ["Weight at tech (no driver)", "kg"], cylinders: ["Engine cylinders", ""], displacement_cc: ["Engine displacement", "cc"], motors: ["Number of motors", ""], ts_voltage: ["Tractive system voltage", "V"] };
+  const MEAS_IC = ["cylinders", "displacement_cc"], MEAS_EV = ["motors", "ts_voltage"];
+  const lastFinalWith = (c, pred) => { const L = (c.final || []).filter(pred); return L.length ? L[L.length - 1] : null; };
+  const measured = (c, k) => { const f = lastFinalWith(c, (x) => x.measured && x.measured[k] != null && x.measured[k] !== ""); return f ? { v: +f.measured[k], comp: f.comp } : null; };
+  const carNumber = (c) => { const f = lastFinalWith(c, (x) => x.number != null && x.number !== ""); return f ? { n: f.number, comp: f.comp } : null; };
+  const massShown = (c) => { const v = specVal(c, "vehicle:mass.mass_no_driver"); if (v != null) return { v, from: null }; const m = measured(c, "mass_kg"); return m ? { v: m.v, from: m.comp } : { v: null, from: null }; };
   const isBaseline = (c) => c.baseline === true || (!c._local && /^ct17-(ic|ev)$/.test(c.id));
 
   // ---------------------------------------------------------------- storage (IndexedDB: packs + attached files)
@@ -419,7 +427,24 @@ const CATALOG = (() => {
       f.place ? el("b", {}, ord(f.place) + (f.field ? `/${f.field}` : "")) : null,
       f.total != null ? el("b", {}, f.total.toFixed(1) + " pts") : null,
       (f.penalties || []).length ? el("span", { class: "pen" }, `${f.penalties.length} penalt${f.penalties.length === 1 ? "y" : "ies"}`) : null,
-      L.length > 1 ? el("span", { class: "muted" }, `+${L.length - 1} more`) : null);
+      L.length > 1 ? el("span", { class: "muted" }, `+${L.length - 1} more`) : null,
+      f.measured ? measLine(f.measured, c.base) : null);
+  }
+  function measLine(m, base) {
+    const kg = m.mass_kg != null && m.mass_kg !== "" ? +m.mass_kg : null;
+    const bits = [kg != null ? `${kg.toFixed(1)} kg (${Math.round(kg / 0.45359237)} lb)` : null,
+      base !== "ev" && m.cylinders ? `${m.cylinders} cyl` : null, base !== "ev" && m.displacement_cc ? `${m.displacement_cc} cc` : null,
+      base === "ev" && m.motors ? `${m.motors} motor${+m.motors === 1 ? "" : "s"}` : null, base === "ev" && m.ts_voltage ? `${m.ts_voltage} V` : null].filter(Boolean);
+    return bits.length ? el("span", { class: "meas", title: "Measured at the competition (recorded, not used by the simulation)" }, bits.join(" · ")) : null;
+  }
+  function measFields(w, base) {
+    const m = w.measured = w.measured || {};
+    const num = (key, attrs = {}) => el("input", Object.assign({ type: "number", step: "any", min: 0, value: m[key] ?? "", oninput: (e) => { m[key] = e.target.value === "" ? null : +e.target.value; sync(key); } }, attrs));
+    const kg = num("mass_kg"), lb = el("input", { type: "number", step: "any", min: 0, value: m.mass_kg != null && m.mass_kg !== "" ? +(m.mass_kg / 0.45359237).toFixed(1) : "",
+      oninput: (e) => { m.mass_kg = e.target.value === "" ? null : +(+e.target.value * 0.45359237).toFixed(2); kg.value = m.mass_kg ?? ""; } });
+    const sync = (key) => { if (key === "mass_kg") lb.value = m.mass_kg != null ? +(m.mass_kg / 0.45359237).toFixed(1) : ""; };
+    return el("div", { class: "fgrid specs" }, el("label", {}, "Weight at tech, no driver [kg]", kg), el("label", {}, "… or in lb", lb),
+      ...(base === "ev" ? [el("label", {}, "Number of motors", num("motors", { step: 1 })), el("label", {}, "Tractive system voltage [V]", num("ts_voltage"))] : [el("label", {}, "Engine cylinders", num("cylinders", { step: 1 })), el("label", {}, "Engine displacement [cc]", num("displacement_cc", { step: 1 }))]));
   }
   function finalForm() {
     const f = st.form, p = st.packs[f.team], c = p && p.cars.find((x) => x.id === f.car); if (!c) { st.form = null; return null; }
@@ -451,6 +476,8 @@ const CATALOG = (() => {
       w.comp = w.comp || "FSAE Michigan 2026"; render(); };
     const save = async () => {
       const { r, pl, laps } = recompute(), out = JSON.parse(JSON.stringify(w)); delete out.lapsText;
+      if (out.measured) { for (const k of Object.keys(out.measured)) if (out.measured[k] == null || out.measured[k] === "" || (c.base === "ev" ? MEAS_IC : MEAS_EV).includes(k)) delete out.measured[k]; if (!Object.keys(out.measured).length) delete out.measured; }
+      if (out.number == null || out.number === "") delete out.number;
       Object.assign(out, { laps, total: +r.total.toFixed(2), result: { times: r.times, points: Object.fromEntries(Object.entries(r.points).map(([k, v]) => [k, +(+v).toFixed(3)])) }, saved: new Date().toISOString().slice(0, 10) });
       if (pl) Object.assign(out, pl); else { out.place = w.place ? +w.place : null; out.field = w.field ? +w.field : null; }
       const L = JSON.parse(JSON.stringify(c.final || [])); if (f.idx != null) L[f.idx] = out; else L.push(out);
@@ -467,10 +494,13 @@ const CATALOG = (() => {
       el("p", {}, "What the car actually did, kept with the car: raw times off the timing sheet, the penalties the officials gave (they add to the times, or take points), static scores, endurance laps and what the team remembers. With the event's best time filled in, the points are scored the FSAE way, so the penalties show in the final score."),
       pick,
       el("div", { class: "fgrid" }, el("label", {}, "Competition", text("comp", "e.g. FSAE Michigan 2026", { list: "fin-comps" }), el("datalist", { id: "fin-comps" }, el("option", { value: "FSAE Michigan 2026" }), el("option", { value: "FSAE Michigan 2027" }), el("option", { value: "FSAE California" }), el("option", { value: "Formula Student Germany" }))),
-        el("label", {}, "Date", text("date", "", { type: "date" })), el("label", {}, "Place (if not Michigan 2026)", inp(w, "place", { step: 1, min: 1 })), el("label", {}, "Teams in the class", inp(w, "field", { step: 1, min: 1 }))),
+        el("label", {}, "Date", text("date", "", { type: "date" })), el("label", {}, "Car number", inp(w, "number", { step: 1, min: 0 })), el("label", {}, "Place (if not Michigan 2026)", inp(w, "place", { step: 1, min: 1 })), el("label", {}, "Teams in the class", inp(w, "field", { step: 1, min: 1 }))),
       el("div", { class: "acts" }, el("button", { class: "btn ghost-light small", type: "button", onclick: useMich, title: p.team.id === "uconn" ? "Fills the best times, and the CT-17's times and static scores where blank" : "Fills the best time of each event" }, `Use Michigan 2026 best times (${c.base.toUpperCase()})`)),
       el("h4", { class: "kicker" }, "Dynamic events"), ...FIN_EVENTS.map(evRow),
       el("div", { class: "fgrid specs" }, el("label", {}, "Efficiency points", inp(w.events.efficiency = w.events.efficiency || {}, "points")), ...FIN_STATIC.map((e) => el("label", {}, `${e[0].toUpperCase() + e.slice(1)} points`, inp(w.statics, e)))),
+      el("h4", { class: "kicker" }, "Measured at the competition"),
+      el("p", { class: "muted small" }, "Recorded with the results, not used by the simulation. A past car with no mass spec of its own shows this weight."),
+      measFields(w, c.base),
       el("h4", { class: "kicker" }, "Penalties"), PEN.editor(w.penalties, recompute),
       el("h4", { class: "kicker" }, "Endurance laps"),
       el("textarea", { rows: 2, placeholder: "Lap times, one per line or comma separated (63.2 or 1:03.2)", oninput: (e) => { w.lapsText = e.target.value; recompute(); } }, w.lapsText != null ? w.lapsText : (w.laps || []).join(", ")),
@@ -499,14 +529,16 @@ const CATALOG = (() => {
   function carCard(p, c) {
     const ev = eventsOf(c), key = `${p.team.id}/${c.id}`, picked = st.pick.includes(key), accent = (p.team.colors && p.team.colors.accent) || null;
     const isCur = S.catalogCar && S.catalogCar.car === c.name && S.catalogCar.team === p.team.name;
-    return el("div", { class: "carcard" + (isCur ? " cur" : "") + (picked ? " picked" : "") },
+    const num = carNumber(c), ms = massShown(c);
+    return el("div", { class: "carcard" + (isCur ? " cur" : "") + (picked ? " picked" : "") + (num ? " has-num" : "") },
+      num ? el("div", { class: "carnum", title: `Car number at ${num.comp || "competition"}` }, el("span", {}, "No."), String(num.n)) : null,
       el("div", { class: "tags" }, el("span", { class: "tag " + c.base }, c.base === "ev" ? "Electric" : "Combustion"), el("span", { class: "tag na" }, STATUS[c.status] || "Design"),
         isRecord(c) ? el("span", { class: "tag na", title: "A record: its own specs and competition results, not run on the CT-17 model" }, "Record") : null,
         c._local ? el("span", { class: "tag na", title: "Only in this browser until it is exported or published" }, "Local") : null),
       el("h3", {}, c.name), el("div", { class: "muted small" }, [c.year, c.by ? `by ${c.by}` : null].filter(Boolean).join(" · ")),
       carPicture(c, accent),
       el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, fmtT(ev, "autocross"))), el("div", {}, el("dt", {}, "Accel"), el("dd", {}, fmtT(ev, "acceleration"))),
-        el("div", {}, el("dt", {}, "Mass, no driver"), el("dd", {}, fmtSpec(specVal(c, "vehicle:mass.mass_no_driver"), 1) + " kg")),
+        el("div", {}, el("dt", { title: ms.from ? `Weighed at ${ms.from} (no spec of its own)` : null }, ms.from ? "Mass, weighed" : "Mass, no driver"), el("dd", {}, fmtSpec(ms.v, 1) + " kg")),
         el("div", {}, el("dt", { title: isRecord(c) && ev ? "Points the car scored in the dynamic events (efficiency included); the total with the statics is in Final" : null }, isRecord(c) && !ev ? "Comp. points" : "Dyn. points"), el("dd", {}, ev ? pts(ev).toFixed(0) : isRecord(c) ? "—" : "run it"))),
       finalStrip(p, c),
       c.files && c.files.length ? el("div", { class: "files" }, c.files.map((f) => el("button", { class: "file", title: `Download ${f.name}`, onclick: () => getAttachment(f) }, f.kind.toUpperCase(), " ", f.name))) : null,
@@ -536,6 +568,9 @@ const CATALOG = (() => {
       rows.push(["Final: total points", ...cars.map(([, c]) => (fin(c) && fin(c).total != null ? fin(c).total.toFixed(1) : "—"))]);
       rows.push(["Final: place", ...cars.map(([, c]) => (fin(c) && fin(c).place ? ord(fin(c).place) + (fin(c).field ? ` of ${fin(c).field}` : "") : "—"))]);
       rows.push(["Final: penalties", ...cars.map(([, c]) => (fin(c) ? String((fin(c).penalties || []).length) : "—"))]);
+      rows.push(["Car number", ...cars.map(([, c]) => (carNumber(c) ? String(carNumber(c).n) : "—"))]);
+      for (const [k, [label, unit]] of Object.entries(MEAS)) if (cars.some(([, c]) => measured(c, k)))
+        rows.push([`Measured: ${label}` + (unit ? ` [${unit}]` : ""), ...cars.map(([, c]) => (measured(c, k) ? String(measured(c, k).v) : "—"))]);
     }
     rows.push(["Results from", ...cars.map(([, c]) => (isRecord(c) ? (eventsOf(c) ? "Competition" : "—") : eventsOf(c) ? "Simulation" : "—"))]);
     const keys = SPECS.concat(SPECS_BASE.ic, SPECS_BASE.ev).filter(([, , , k]) => cars.some(([, c]) => specsFor(c.base).some((s) => s[3] === k)));
