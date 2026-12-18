@@ -21,7 +21,7 @@ export async function listDocs() {
   const d = await db();
   return new Promise((res) => {
     const out = [], c = d.transaction("docs").objectStore("docs").openCursor();
-    c.onsuccess = () => { const k = c.result; if (k) { const v = k.value; out.push({ id: v.id, name: v.name, source: v.source, updated: v.updated, created: v.created, part: v.meta?.part }); k.continue(); } else res(out.sort((a, b) => String(b.updated).localeCompare(String(a.updated)))); };
+    c.onsuccess = () => { const k = c.result; if (k) { const v = k.value; out.push({ id: v.id, kind: v.kind, name: v.name, source: v.source, updated: v.updated, created: v.created, part: v.meta?.part }); k.continue(); } else res(out.sort((a, b) => String(b.updated).localeCompare(String(a.updated)))); };
     c.onerror = () => res(out);
   });
 }

@@ -18,6 +18,7 @@ html, body { height: 100%; margin: 0; }
 .dw-item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 0; background: transparent; padding: 4px 6px; border-radius: 5px; cursor: pointer; font-size: 12px; color: var(--text); }
 .dw-item:hover { background: var(--surface); }
 .dw-item.on { background: var(--navy); color: #fff; }
+.dw-item.bad .nm { color: #c0392b; text-decoration: line-through; }   /* hung or crashed the page the last time it opened */
 .dw-item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dw-item small { color: var(--text-3); white-space: nowrap; } .dw-item.on small { color: rgba(255,255,255,.7); }
 .dw-item .x { opacity: .55; border: 0; background: transparent; cursor: pointer; padding: 0 3px; color: inherit; font-size: 12px; }

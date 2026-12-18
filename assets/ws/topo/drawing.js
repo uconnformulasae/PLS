@@ -561,6 +561,16 @@ class Sheet {
     if (img.rgba) { let ww = w, hh = h, xx = x, yy = y; if (filter) { const k = Math.min(w / img.w, h / img.h); ww = img.w * k; hh = img.h * k; xx = x + (w - ww) / 2; yy = y + (h - hh) / 2; }
       const n = this.imgs.push(img) - 1; this.p.push(`q ${pf(ww * PT)} 0 0 ${pf(hh * PT)} ${pf(xx * PT)} ${pf((210 - yy - hh) * PT)} cm /Im${this.no}_${n} Do Q`); }
   }
+  /* Many polylines at once (a car view: tens of thousands): model mm (u right, v up) placed at sheet (ox, oy) for
+     u = v = 0, at scale s. One SVG path (its coordinates cached per view); the PDF and DXF are written only when
+     exported. P: {pts: Float32Array u v..., starts}. */
+  bulk(P, s, ox, oy, w = 0.25, c = "#111") {
+    if (this.mute || !P) return; [ox, oy] = this.T(ox, oy);
+    this.o.push(`<path transform="matrix(${n2(s)} 0 0 ${n2(-s)} ${n2(ox)} ${n2(oy)})" d="${bulkPath(P)}" fill="none" stroke="${c}" stroke-width="${n2(w / s)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+    const L = this.layer(c, w);
+    this.d.push(() => { const o = []; eachLine(P, (q) => { const pts = []; for (let i = 0; i < q.length; i += 2) pts.push([ox + s * q[i], oy - s * q[i + 1]]); const keep = this.d; this.d = o; this.dpoly(pts, L, false); this.d = keep; }); return o.join("\n"); });
+    this.p.push(() => { const o = [`q ${pf(s * PT)} 0 0 ${pf(s * PT)} ${pf(ox * PT)} ${pf((210 - oy) * PT)} cm 1 J 1 j ${pf(w / s)} w ${rgb(c)} RG [] 0 d`]; eachLine(P, (q) => { let t = ""; for (let i = 0; i < q.length; i += 2) t += `${+q[i].toFixed(1)} ${+q[i + 1].toFixed(1)} ${i ? "l" : "m"} `; o.push(t); }); o.push("S Q 0 J 0 j"); return o.join("\n"); });
+  }
   /* A cut face: the loops (sheet mm) hatched at 45 degrees. */
   section(loops, step = 1.6) {
     if (this.mute) return; loops = loops.map((l) => l.map((p) => this.T(p[0], p[1])));
@@ -584,10 +594,13 @@ class Sheet {
       `0\nTABLE\n2\nLTYPE\n70\n2\n${ltype("CONTINUOUS", "Solid line", [])}\n${ltype("CENTER", "Center ____ _ ____", [6, -1, 1, -1])}\n0\nENDTAB`,
       `0\nTABLE\n2\nLAYER\n70\n${DXF_LAYERS.length + 1}\n0\nLAYER\n2\n0\n70\n0\n62\n7\n6\nCONTINUOUS\n` + DXF_LAYERS.map(([n, c, lt]) => `0\nLAYER\n2\n${n}\n70\n0\n62\n${c}\n6\n${lt}`).join("\n") + "\n0\nENDTAB",
       "0\nTABLE\n2\nSTYLE\n70\n1\n0\nSTYLE\n2\nSTANDARD\n70\n0\n40\n0\n41\n1\n50\n0\n71\n0\n42\n2.5\n3\ntxt\n4\n\n0\nENDTAB",
-      "0\nENDSEC", "0\nSECTION\n2\nENTITIES", ...this.d, "0\nENDSEC\n0\nEOF"].join("\n") + "\n";
+      "0\nENDSEC", "0\nSECTION\n2\nENTITIES", ...this.d.map((x) => (typeof x === "function" ? x() : x)), "0\nENDSEC\n0\nEOF"].join("\n") + "\n";
   }
 }
 const tw = (s, size) => String(s).length * size * 0.56;
+const eachLine = (P, fn) => { for (let k = 0; k + 1 < P.starts.length; k++) fn(P.pts.subarray(2 * P.starts[k], 2 * P.starts[k + 1])); };
+const PATHS = new WeakMap();   // a view's SVG path data, made once (not stored with the drawing)
+const bulkPath = (P) => { let d = PATHS.get(P); if (d) return d; const o = []; eachLine(P, (q) => { let t = "M"; for (let i = 0; i < q.length; i += 2) t += `${i ? "L" : ""}${+q[i].toFixed(1)} ${+q[i + 1].toFixed(1)}`; o.push(t); }); d = o.join(""); PATHS.set(P, d); return d; };
 
 // ------------------------------------------------------------------ labels, dimensions, annotation symbols
 const numOf = (s) => { const m = String(s).match(/-?\d*\.?\d+/); return m ? +m[0] : NaN; };
@@ -630,7 +643,8 @@ function dimH(S, id, name, xa, ya, xb, yb, yd, mm, f, extra = {}) {
   const L = Math.abs(xb - xa), inside = L > 9, xl = Math.min(xa, xb), xr = Math.max(xa, xb);
   if (inside) { S.line(xl, yd, xr, yd, 0.13, DIMC); S.arrow(xl, yd, -1, 0, DIMC); S.arrow(xr, yd, 1, 0, DIMC); }
   else { S.line(xl - 5, yd, xr + 5, yd, 0.13, DIMC); S.arrow(xl, yd, 1, 0, DIMC); S.arrow(xr, yd, -1, 0, DIMC); }
-  const w = LW(e), xm = (xl + xr) / 2 + (+e.tx || 0), tx = w + 2 < L || inside ? xm : xr + 6 + w / 2 + (+e.tx || 0);
+  const w = LW(e), xm = (xl + xr) / 2 + (+e.tx || 0), tx = w + 2 < L ? xm : xr + 6 + w / 2 + (+e.tx || 0);   // a value wider than its dimension goes outside, past the right arrow
+  if (!(w + 2 < L)) S.line(xr, yd, tx + w / 2 + 0.5, yd, 0.13, DIMC);
   S.fill([[tx - w / 2 - 0.5, yd - 3.4], [tx + w / 2 + 0.5, yd - 3.4], [tx + w / 2 + 0.5, yd - 0.2], [tx - w / 2 - 0.5, yd - 0.2]]);
   label(S, tx, yd - 0.9, e, "middle");
   S.end();
@@ -642,7 +656,8 @@ function dimV(S, id, name, xa, ya, xb, yb, xd, mm, f, extra = {}) {
   const L = Math.abs(yb - ya), inside = L > 9, yt = Math.min(ya, yb), ybt = Math.max(ya, yb);
   if (inside) { S.line(xd, yt, xd, ybt, 0.13, DIMC); S.arrow(xd, yt, 0, -1, DIMC); S.arrow(xd, ybt, 0, 1, DIMC); }
   else { S.line(xd, yt - 5, xd, ybt + 5, 0.13, DIMC); S.arrow(xd, yt, 0, 1, DIMC); S.arrow(xd, ybt, 0, -1, DIMC); }
-  const w = LW(e), ym = (yt + ybt) / 2 + (+e.tx || 0);
+  const w = LW(e), out = !(w + 2 < L), ym = out ? yt - 6 - w / 2 + (+e.tx || 0) : (yt + ybt) / 2 + (+e.tx || 0);   // too long to fit: above the top arrow
+  if (out) S.line(xd, ym - w / 2 - 0.5, xd, yt, 0.13, DIMC);
   S.fill([[xd - 3.4, ym - w / 2 - 0.5], [xd - 0.2, ym - w / 2 - 0.5], [xd - 0.2, ym + w / 2 + 0.5], [xd - 3.4, ym + w / 2 + 0.5]]);
   label(S, xd - 0.9, ym, e, "middle", -90);
   S.end();
@@ -655,7 +670,7 @@ function ordinates(S, list, row, axis, f, extra) {
   for (const q of items) S.end();   // registered; drawn below one by one (each its own group)
   items.sort((a, b) => a.at - b.at);
   let last = -Infinity;
-  for (const q of items) { q.p = Math.max(q.at + (+q.e.tx || 0), last + 3.4); last = q.p; }
+  for (const q of items) { q.p = Math.max(q.at + (+q.e.tx || 0), last + 4.2); last = q.p; }   // 3 mm values, 4.2 mm apart: clear of each other
   for (const q of items) {
     S.begin(q.id, axis === "x" ? "ordH" : "ordV", q.name, {}, false); S.reg.pop();
     const e = q.e, r = row + (+e.off || 0), jog = Math.abs(q.p - q.at) > 0.05;
@@ -1250,7 +1265,7 @@ export async function toPDF(pages, paper = "A4", title = "drawing") {
       const id = obj(await stream(`/Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask ${sm} 0 R`, rgb3));
       xo.push(`/Im${pi + 1}_${n} ${id} 0 R`);
     }
-    const content = `q ${pf(k)} 0 0 ${pf(k)} ${pf(tx)} ${pf(ty)} cm 1 1 1 rg 0 0 ${pf(297 * PT)} ${pf(210 * PT)} re f\n${pg.ops.join("\n")}\nQ`;
+    const content = `q ${pf(k)} 0 0 ${pf(k)} ${pf(tx)} ${pf(ty)} cm 1 1 1 rg 0 0 ${pf(297 * PT)} ${pf(210 * PT)} re f\n${pg.ops.map((o) => (typeof o === "function" ? o() : o)).join("\n")}\nQ`;
     const cs = obj(await stream("", enc.encode(content)));
     kids.push(obj([enc.encode(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pf(PW * PT)} ${pf(PH * PT)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >>${xo.length ? ` /XObject << ${xo.join(" ")} >>` : ""} >> /Contents ${cs} 0 R >>`)]));
   }
@@ -1310,4 +1325,147 @@ export async function openDrawing(src, meta = {}) {
     t.querySelector("b").textContent = name; t.querySelector("button").onclick = () => t.remove(); document.body.append(t); setTimeout(() => t.remove(), 20000);
     return id;
   } catch (e) { if (w) w.close(); throw e; }
+}
+
+// ------------------------------------------------------------------ full-car drawings (assets/dw/car.js)
+/* Scales a car drawing uses (the CT-15 IC three-view: 1 : 13 on A4). */
+export const CAR_SCALES = [5, 8, 10, 12, 13, 15, 20, 25, 30, 35, 40, 50, 75, 100].map((n) => [String(n), `1 : ${n}`]);
+/* The sheets of a car (car: buildCar's result): 1, the three views together (third-angle: top above the side, the
+   front to the right of the side); 2-4, the top, side and front each on their own sheet with the car's main
+   dimensions (the team's three-view drawings). Same result shape as sheets(). info.carScale: "auto" or a scale's
+   denominator for sheets 2-4. */
+export function carSheets(car, info0, opt = {}) {
+  const ed = opt.edits || {}, info = Object.assign({}, DRAWING_DEFAULTS, info0);
+  if (!info.date) info.date = new Date().toLocaleDateString("en-US", { month: "numeric", day: "numeric", year: "2-digit" });
+  const U = info.units === "mm" ? 1 : IN, dec = info.dec !== "auto" && info.dec !== "" && info.dec != null ? +info.dec : info.units === "mm" ? 0 : 1;
+  const f = (mm) => (mm / U).toFixed(dec), D = car.dims, V = car.views, reg = [], n = 4;
+  const out = [], dxfs = [], pages = [], snaps = [], scaleOf = {};
+  const defs = `<filter id="ink"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>`;
+  const ext = (v) => [V[v].box[2] - V[v].box[0], V[v].box[3] - V[v].box[1]];
+  const scaleLabel = (s) => `1 : ${+(1 / s).toFixed(1)}`;
+  const CL = "6 1.2 1.2 1.2";
+  // a view on a sheet: model (u, v) -> sheet (x, y)
+  const place = (S, v, s, ox, oy, id, label, below) => {   // below: the label's distance under the view
+    const b = V[v].box, x0 = ox - b[0] * s, y0 = oy + b[3] * s;   // (ox, oy): the view's top-left corner
+    S.begin(id, "view", label + " view");
+    S.bulk(V[v], s, x0, y0, 0.25, "#111");
+    const at = (u, w) => [x0 + u * s, y0 - w * s];
+    const e = S.begin(id + ":label", "text", label + " view label", { text: `${V[v].label}  SCALE ${scaleLabel(s)}`, size: 2.8 });
+    const [cx] = at((b[0] + b[2]) / 2, 0); S.text(cx, y0 - b[1] * s + below, e.text, +e.size || 2.8, { anchor: "middle", c: "#111", bold: true }); S.end();
+    return { at, x0, y0, b, s, end: () => S.end() };
+  };
+  /* Spacing (sheet mm). Center lines run CLO past a view; dimension rows are ROW apart (the first ROW from the
+     view), so a value (3 mm text on the row's outer side) clears the center lines and the row before; a view's
+     label sits LAB under its last row. */
+  const CLO = 3, LAB = 7.5, LABH = 3;
+  const ground = (S, P, v) => { if (v === "top") return; const [xa, y] = P.at(P.b[0], 0), [xb] = P.at(P.b[2], 0); S.line(xa - 4, y, xb + 4, y, 0.25, "#333"); for (let x = xa - 2; x < xb + 4; x += 3) S.line(x, y, x - 1.6, y + 1.6, 0.13, "#777"); };
+  const axles = (S, P, v) => {   // axle center lines (side, top) and the car's center line (top, front)
+    if (v === "front") { const [x, y0] = P.at(0, P.b[1]), [, y1] = P.at(0, P.b[3]); S.line(x, y0 + CLO, x, y1 - CLO, 0.13, DIMC, CL); return; }
+    for (const ax of [D.axleF, D.axleR]) if (ax != null) { const [x, y0] = P.at(ax, P.b[1]), [, y1] = P.at(ax, P.b[3]); S.line(x, y0 + CLO, x, y1 - CLO, 0.13, DIMC, CL); }
+    if (v === "top") { const [x0, y] = P.at(P.b[0], 0), [x1] = P.at(P.b[2], 0); S.line(x0 - CLO, y, x1 + CLO, y, 0.13, DIMC, CL); }
+    if (v === "side" && D.wheels) for (const w of Object.values(D.wheels)) if (w && (w[1] + w[4]) / 2 < 0) { const [x, y] = P.at((w[0] + w[3]) / 2, (w[2] + w[5]) / 2); S.line(x - 4, y, x + 4, y, 0.13, DIMC, CL); }
+  };
+  const snapsOf = (P, v) => {
+    const pts = [P.at(P.b[0], P.b[1]), P.at(P.b[2], P.b[1]), P.at(P.b[0], P.b[3]), P.at(P.b[2], P.b[3])];
+    for (const w of Object.values(D.wheels || {})) if (w) { const c = [(w[0] + w[3]) / 2, (w[1] + w[4]) / 2, (w[2] + w[5]) / 2]; pts.push(v === "side" ? P.at(c[0], c[2]) : v === "top" ? P.at(c[0], c[1]) : P.at(c[1], c[2])); }
+    return pts;
+  };
+  const wy = (key) => (D.wheels?.[key] ? (D.wheels[key][1] + D.wheels[key][4]) / 2 : null);
+  /* Each view's dimensions, as rows on its sides: [side, kind] in order out from the view (the overview's few, or a
+     detail sheet's all). Rows are kept only when the car has the value. */
+  const has = { wb: () => D.wheelbase && D.axleF != null && D.axleR != null, trf: () => D.trackF && wy("FL") != null && wy("FR") != null, trr: () => D.trackR && wy("RL") != null && wy("RR") != null,
+    gc: () => D.clearance != null && D.clearanceX != null, tire: () => D.tireD && (D.wheels?.FR || D.wheels?.FL), len: () => 1, w: () => 1, h: () => 1 };
+  const ROWS = {
+    top: { full: { above: ["wb"], below: ["len"], left: ["trr"], right: ["trf", "w"] }, few: { above: ["wb"], below: [], left: [], right: [] } },
+    side: { full: { above: [], below: ["wb", "len"], left: ["h"], right: ["tire", "gc"] }, few: { above: [], below: ["len"], left: [], right: [] } },
+    front: { full: { above: [], below: ["trf", "w"], left: [], right: ["h"] }, few: { above: [], below: ["w"], left: [], right: ["h"] } },
+  };
+  const rowsOf = (v, full, R) => { const o = {}; for (const [side, ks] of Object.entries(ROWS[v][full ? "full" : "few"])) o[side] = ks.filter((k) => has[k]()); return o; };
+  // the room a view needs around it (sheet mm): [left, right, top, bottom], the label included
+  const room = (v, full, R) => { const r = rowsOf(v, full, R), n = (side) => r[side].length;
+    return [n("left") ? R * n("left") + 1 : CLO + 1, n("right") ? R * n("right") + 1 : CLO + 1, n("above") ? R * n("above") + 4 : CLO + 1, (n("below") ? R * n("below") : CLO) + LAB + 1.5]; };
+  const dims = (S, P, v, sh, full, R) => {
+    const id = (k) => `c${sh}:${k}`, b = P.b, r = rowsOf(v, full, R), o = { U };
+    const [xl, yt] = P.at(b[0], b[3]), [xr, yb0] = P.at(b[2], b[1]), yb = v === "top" ? yb0 : P.at(0, 0)[1];
+    const at = (side, k) => (r[side].indexOf(k) + 1) * R;
+    const draw = {
+      top: {
+        wb: () => { const [xa] = P.at(D.axleR, 0), [xb] = P.at(D.axleF, 0); dimH(S, id("wb"), "Wheelbase", xa, yt, xb, yt, yt - at("above", "wb"), D.wheelbase, f, { ...o, base: { prefix: "WHEELBASE" } }); },
+        len: () => dimH(S, id("len"), "Overall length", xl, yb, xr, yb, yb + at("below", "len"), D.length, f, { ...o, base: { prefix: "LENGTH" } }),
+        trf: () => { const [x, ya] = P.at(D.axleF, wy("FL")), [, y2] = P.at(D.axleF, wy("FR")); dimV(S, id("trf"), "Front track", x, ya, x, y2, xr + at("right", "trf"), D.trackF, f, { ...o, base: { prefix: "TRACK F" } }); },
+        trr: () => { const [x, ya] = P.at(D.axleR, wy("RL")), [, y2] = P.at(D.axleR, wy("RR")); dimV(S, id("trr"), "Rear track", x, ya, x, y2, xl - at("left", "trr"), D.trackR, f, { ...o, base: { prefix: "TRACK R" } }); },
+        w: () => dimV(S, id("w"), "Overall width", xr, yt, xr, yb, xr + at("right", "w"), D.width, f, { ...o, base: { prefix: "WIDTH" } }),
+      },
+      side: {
+        wb: () => { const [xa, ya] = P.at(D.axleR, 0), [xb] = P.at(D.axleF, 0); dimH(S, id("wb"), "Wheelbase", xa, ya, xb, ya, ya + at("below", "wb"), D.wheelbase, f, { ...o, base: { prefix: "WHEELBASE" } }); },
+        len: () => dimH(S, id("len"), "Overall length", xl, yb, xr, yb, yb + at("below", "len"), D.length, f, { ...o, base: { prefix: "LENGTH" } }),
+        h: () => dimV(S, id("h"), "Overall height", xl, yb, xl, yt, xl - at("left", "h"), D.height, f, { ...o, base: { prefix: "HEIGHT" } }),
+        gc: () => { const [x, y1] = P.at(D.clearanceX, D.clearance); dimV(S, id("gc"), "Ground clearance", x, yb, x, y1, xr + at("right", "gc"), D.clearance, f, { ...o, base: { prefix: "CLEARANCE" } }); },
+        tire: () => { const w = D.wheels.FR || D.wheels.FL, [x, y0] = P.at(w[3], w[2]), [, y1] = P.at(w[3], w[5]); dimV(S, id("tire"), "Tire diameter", x, y0, x, y1, xr + at("right", "tire"), D.tireD, f, { ...o, base: { prefix: "TIRE ⌀" } }); },
+      },
+      front: {
+        trf: () => { const [xa] = P.at(wy("FR"), 0), [xb] = P.at(wy("FL"), 0); dimH(S, id("trf"), "Front track", xa, yb, xb, yb, yb + at("below", "trf"), D.trackF, f, { ...o, base: { prefix: "TRACK F" } }); },
+        w: () => dimH(S, id("w"), "Overall width", xl, yb, xr, yb, yb + at("below", "w"), D.width, f, { ...o, base: { prefix: "WIDTH" } }),
+        h: () => dimV(S, id("h"), "Overall height", xr, yb, xr, yt, xr + at("right", "h"), D.height, f, { ...o, base: { prefix: "HEIGHT" } }),
+      },
+    }[v];
+    for (const ks of Object.values(r)) for (const k of ks) draw[k]();
+  };
+  // the label's distance under the view's lowest edge (the ground for the side and front)
+  const labelAt = (v, full, R) => { const n = rowsOf(v, full, R).below.length; return (n ? n * R : CLO) + LAB; };
+  // the largest scale (from the list, or the one asked for) at which the layout fits
+  const fit = (fits, ask) => { if (ask && ask !== "auto") return 1 / +ask; for (const [d] of CAR_SCALES) if (fits(1 / +d)) return 1 / +d; return 1 / 100; };
+  const T0 = 147, T1 = 150, X0 = 16, X1 = 281, Y0 = 16, FOOT = 195;   // title block's left edge and top; the frame's usable box; the footer's top
+  // ---- sheet 1: the three views (third-angle: the top above the side, the front right of the side), the notes under them
+  {
+    const S = new Sheet(1, ed, reg), R1 = 8, [L, Hs] = ext("side"), [, Wt] = ext("top"), [Wf] = ext("front");
+    const rT = room("top", false, R1), rS = room("side", false, R1), rF = room("front", false, R1), GX = 16, GY = 5;
+    // notes first: they take the room under the views, left of the title block
+    const notes0 = [`THIRD-ANGLE PROJECTION, HIDDEN LINES REMOVED.`,
+      `FROM THE FULL-CAR MODEL: ${car.parts} PARTS, ${car.instances} PLACED, ${(car.triangles / 1e6).toFixed(1)} M TRIANGLES.`,
+      D.wheelbase ? `WHEELBASE AND TRACKS AT THE TIRES' CENTER PLANES${D.wheelsFrom === "shape" ? " (THE TIRES FOUND FROM THEIR SHAPE: NOT SEPARATE PARTS IN THE MODEL)" : ""}; HEIGHTS FROM THE GROUND UNDER THE TIRES.` : "NO TIRES FOUND: NO WHEELBASE OR TRACK.",
+      car.hiddenWheels?.length ? `WHEELS HIDDEN IN THE MODEL, DRAWN: ${car.hiddenWheels.join(", ")}.` : "",
+      car.hiddenAero?.length ? `AERO PARTS HIDDEN IN THE MODEL, DRAWN: ${[...new Set(car.hiddenAero)].slice(0, 3).join(", ")}${new Set(car.hiddenAero).size > 3 ? "…" : ""}.` : "",
+      D.onGround?.length ? `GROUND CLEARANCE TO THE LOWEST POINT OFF THE WHEELS; GEOMETRY STANDING ON THE GROUND (IN ${D.onGround.slice(0, 2).join(", ")}) NOT COUNTED.` : "",
+      car.under?.length ? `LEFT OUT (BELOW THE GROUND): ${car.under.slice(0, 3).join(", ")}${car.under.length > 3 ? "…" : ""}.` : ""].filter(Boolean);
+    const e = S.begin("notes", "lines", "Notes", { lines: notes0.join("\n"), title: "NOTES:", size: 2.2, wrap: "auto" });
+    const NW = T0 - 3 - X0, wrapAt = (size) => Math.min(+e.wrap || Infinity, Math.floor(NW / (0.62 * size)));
+    const wrapped = (size) => String(e.lines).split("\n").filter((t) => t.trim()).map((t, i) => { const ls = [""]; for (const w of t.split(" ")) { if ((ls[ls.length - 1] + " " + w).length > wrapAt(size)) ls.push(w); else ls[ls.length - 1] += (ls[ls.length - 1] ? " " : "") + w; } return ls.map((l, j) => (j ? "     " : `${i + 1}. `) + l); }).flat();
+    let ns = +e.size || 2.2, nl = wrapped(ns);
+    const notesH = (size, k) => 5 + k * size * 1.45;
+    // the views' block: width and height at scale s (labels and dimensions included)
+    const blk = (s) => ({ w: Math.max(rT[0], rS[0]) + L * s + Math.max(rS[1], GX) + rF[0] + Wf * s + rF[1], hTop: rT[2] + Wt * s + LAB + LABH, h: rT[2] + Wt * s + rT[3] + GY + rS[2] + Hs * s + Math.max(rS[3], rF[3]) });
+    const roomFor = (s) => { const z = blk(s); return z.w <= X1 - X0 && Y0 + z.h <= T1 - 2; };
+    const s = fit(roomFor);
+    while (Y0 + blk(s).h + 4 + notesH(ns, nl.length) > FOOT && ns > 1.8) { ns = +(ns - 0.2).toFixed(1); nl = wrapped(ns); }
+    const z = blk(s), x = X0 + (X1 - X0 - z.w) / 2 + Math.max(rT[0], rS[0]), freeY = Math.max(0, (FOOT - Y0 - z.h - 4 - notesH(ns, nl.length)) / 2), y = Y0 + Math.min(freeY, (T1 - 2 - Y0 - z.h) / 2) + rT[2];
+    const ySide = y + Wt * s + rT[3] + GY + rS[2], xFront = x + L * s + Math.max(rS[1], GX) + rF[0];
+    for (const [v, ox, oy, label] of [["top", x, y, "Top"], ["side", x, ySide, "Side"], ["front", xFront, ySide, "Front"]]) {
+      const P = place(S, v, s, ox, oy, `view:${v}1`, label, labelAt(v, false, R1)); ground(S, P, v); axles(S, P, v); dims(S, P, v, 1, false, R1); P.end();
+      (snaps[0] = snaps[0] || []).push(...snapsOf(P, v));
+    }
+    let ny = Math.max(ySide + Hs * s + Math.max(rS[3], rF[3]) + 4, Y0 + z.h + 4) + 3;
+    S.text(X0, ny, e.title, 2.8, { c: "#111", bold: true }); ny += 2 + ns * 1.45;
+    const room0 = Math.floor((FOOT - ny + ns * 1.45) / (ns * 1.45));
+    nl.slice(0, room0).forEach((l, i) => { S.text(X0, ny, i === room0 - 1 && nl.length > room0 ? l.replace(/\s*\S*$/, " …") : l, ns, { c: "#333" }); ny += ns * 1.45; });
+    S.end();
+    annos(S, ed, 1, geo(1, s), f, info); border(S, { ...info, paper: info.paper }, 1, n, opt.logo);
+    scaleOf[1] = s; out.push(S.svg(defs)); dxfs.push(S); pages.push({ ops: S.p, imgs: S.imgs });
+  }
+  // ---- sheets 2-4: one view each, its dimensions all around
+  [["top", "Top"], ["side", "Side"], ["front", "Front"]].forEach(([v, label], k) => {
+    const sh = k + 2, S = new Sheet(sh, ed, reg), [w, h] = ext(v), R2 = 9, m = room(v, true, R2);
+    const box = (s) => [m[0] + w * s + m[1], m[2] + h * s + m[3]];
+    // beside the title block (above it, the full width) or, if taller, left of it (the full height)
+    const wide = (s) => { const [bw, bh] = box(s); return bw <= X1 - X0 && Y0 + bh <= T1 - 2; }, tallOk = (s) => { const [bw, bh] = box(s); return bw <= T0 - 3 - X0 && Y0 + bh <= FOOT - 1; };
+    const s = fit((s) => wide(s) || tallOk(s), info.carScale), [bw, bh] = box(s), tall = !wide(s);
+    const x = X0 + ((tall ? T0 - 3 : X1) - X0 - bw) / 2 + m[0], y = Y0 + ((tall ? FOOT - 1 : T1 - 2) - Y0 - bh) / 2 + m[2];
+    const P = place(S, v, s, x, y, `view:${v}${sh}`, label, labelAt(v, true, R2)); ground(S, P, v); axles(S, P, v); dims(S, P, v, sh, true, R2); P.end();
+    snaps[k + 1] = snapsOf(P, v);
+    annos(S, ed, sh, geo(sh, s), f, info); border(S, { ...info, part: info.part }, sh, n, opt.logo);
+    scaleOf[sh] = s; out.push(S.svg(defs)); dxfs.push(S); pages.push({ ops: S.p, imgs: S.imgs });
+  });
+  function geo(sh, s) { return { s, toF: () => null, holes: [], scaleOf: { [sh]: s } }; }
+  const sheetsList = dxfs.slice();
+  return { svgs: out, get dxfs() { return sheetsList.map((S) => S.dxf()); }, pages, scale: scaleLabel(scaleOf[2]), s: scaleOf[2], reg, holes: [], geo: { holes: [], scaleOf }, snaps, views: [], car: true };
 }

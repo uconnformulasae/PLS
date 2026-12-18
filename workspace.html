@@ -7,50 +7,58 @@
 <meta name="description" content="UConn Formula SAE lap simulation: engineering workspace (model tree, 3-D, data analysis, simulation project).">
 <title>UConn FSAE · Lap Sim Workspace</title>
 <link rel="icon" href="assets/img/favicon.png" type="image/png">
-<link rel="stylesheet" href="assets/ws/workspace.css?v=3d89b2854e">
+<link rel="stylesheet" href="assets/ws/workspace.css?v=251c69c1aa">
 <script type="importmap">
 {
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "./assets/da/log.js": "./assets/da/log.js?v=7c5b06d355",
-    "./assets/da/main.js": "./assets/da/main.js?v=7bdc24190f",
-    "./assets/dw/library.js": "./assets/dw/library.js?v=ac82e01a96",
-    "./assets/dw/main.js": "./assets/dw/main.js?v=2dbef675cd",
-    "./assets/ws/build.js": "./assets/ws/build.js?v=a73da0c584",
-    "./assets/ws/core/commands.js": "./assets/ws/core/commands.js?v=671814227a",
-    "./assets/ws/core/composite.js": "./assets/ws/core/composite.js?v=789a3cccab",
+    "./assets/da/log.js": "./assets/da/log.js?v=bc1b5ab186",
+    "./assets/da/main.js": "./assets/da/main.js?v=5bb873545f",
+    "./assets/dw/car.js": "./assets/dw/car.js?v=6f5827c48c",
+    "./assets/dw/library.js": "./assets/dw/library.js?v=b1cc3d15a1",
+    "./assets/dw/main.js": "./assets/dw/main.js?v=72931911d4",
+    "./assets/ws/build.js": "./assets/ws/build.js?v=e7c4e13516",
+    "./assets/ws/core/commands.js": "./assets/ws/core/commands.js?v=641f9b276c",
+    "./assets/ws/core/composite.js": "./assets/ws/core/composite.js?v=bf790ef327",
     "./assets/ws/core/data.js": "./assets/ws/core/data.js?v=091f478420",
     "./assets/ws/core/engine.js": "./assets/ws/core/engine.js?v=b21c9f11ed",
     "./assets/ws/core/layout.js": "./assets/ws/core/layout.js?v=6898701778",
     "./assets/ws/core/store.js": "./assets/ws/core/store.js?v=f82a9b20fb",
-    "./assets/ws/geomedit.js": "./assets/ws/geomedit.js?v=2ec92dd5f4",
-    "./assets/ws/geompanel.js": "./assets/ws/geompanel.js?v=ade4fee0ce",
-    "./assets/ws/main.js": "./assets/ws/main.js?v=93d7441f53",
-    "./assets/ws/meshio.js": "./assets/ws/meshio.js?v=e0e25557e4",
-    "./assets/ws/panels.js": "./assets/ws/panels.js?v=d86654230e",
-    "./assets/ws/planes.js": "./assets/ws/planes.js?v=71910bb758",
-    "./assets/ws/sldprt.js": "./assets/ws/sldprt.js?v=01f43618b6",
-    "./assets/ws/topo/core.js": "./assets/ws/topo/core.js?v=5eaae61fb4",
-    "./assets/ws/topo/drawing.js": "./assets/ws/topo/drawing.js?v=d424835ca6",
-    "./assets/ws/topo/gpu.js": "./assets/ws/topo/gpu.js?v=2c4034fa6c",
-    "./assets/ws/topo/holes.js": "./assets/ws/topo/holes.js?v=e1ed05459e",
-    "./assets/ws/topo/mesh.js": "./assets/ws/topo/mesh.js?v=322b9943c4",
-    "./assets/ws/topo/problem.js": "./assets/ws/topo/problem.js?v=4f2ed5aba1",
-    "./assets/ws/topo/run.js": "./assets/ws/topo/run.js?v=abdbbc4570",
-    "./assets/ws/topo/simp3d.js": "./assets/ws/topo/simp3d.js?v=75e625d68e",
+    "./assets/ws/geomedit.js": "./assets/ws/geomedit.js?v=ff06847186",
+    "./assets/ws/geompanel.js": "./assets/ws/geompanel.js?v=3ebda9fc85",
+    "./assets/ws/main.js": "./assets/ws/main.js?v=244d0286d7",
+    "./assets/ws/meshio.js": "./assets/ws/meshio.js?v=1227469197",
+    "./assets/ws/panels.js": "./assets/ws/panels.js?v=bbd060c693",
+    "./assets/ws/part/kernel.js": "./assets/ws/part/kernel.js?v=9f8303964d",
+    "./assets/ws/part/library.js": "./assets/ws/part/library.js?v=b1d2234ac9",
+    "./assets/ws/part/model.js": "./assets/ws/part/model.js?v=0cdd36d15e",
+    "./assets/ws/part/sketch.js": "./assets/ws/part/sketch.js?v=58ecffbf44",
+    "./assets/ws/part/state.js": "./assets/ws/part/state.js?v=867eae699a",
+    "./assets/ws/part/view.js": "./assets/ws/part/view.js?v=1c878545ea",
+    "./assets/ws/partdesign.js": "./assets/ws/partdesign.js?v=84e032ba0e",
+    "./assets/ws/planes.js": "./assets/ws/planes.js?v=6f88050d16",
+    "./assets/ws/sldprt.js": "./assets/ws/sldprt.js?v=a59f7f7f2c",
+    "./assets/ws/topo/core.js": "./assets/ws/topo/core.js?v=5d258b88f3",
+    "./assets/ws/topo/drawing.js": "./assets/ws/topo/drawing.js?v=72c0f9fc04",
+    "./assets/ws/topo/gpu.js": "./assets/ws/topo/gpu.js?v=80a1ffc4d0",
+    "./assets/ws/topo/holes.js": "./assets/ws/topo/holes.js?v=99702de159",
+    "./assets/ws/topo/mesh.js": "./assets/ws/topo/mesh.js?v=f072f66195",
+    "./assets/ws/topo/problem.js": "./assets/ws/topo/problem.js?v=fa6c7b57a9",
+    "./assets/ws/topo/run.js": "./assets/ws/topo/run.js?v=37d03019eb",
+    "./assets/ws/topo/simp3d.js": "./assets/ws/topo/simp3d.js?v=16442cc371",
     "./assets/ws/topo/worker.js": "./assets/ws/topo/worker.js?v=89033fed52",
-    "./assets/ws/topology3d.js": "./assets/ws/topology3d.js?v=983fab3427",
-    "./assets/ws/ui/dom.js": "./assets/ws/ui/dom.js?v=791c4e1b99",
-    "./assets/ws/views/charts.js": "./assets/ws/views/charts.js?v=d33cae0040",
-    "./assets/ws/views/schematic.js": "./assets/ws/views/schematic.js?v=3f8967f1ca",
-    "./assets/ws/views/viewport3d.js": "./assets/ws/views/viewport3d.js?v=a7deb51075",
-    "./assets/ws/workspaces.js": "./assets/ws/workspaces.js?v=823014cad1"
+    "./assets/ws/topology3d.js": "./assets/ws/topology3d.js?v=af06ee3e11",
+    "./assets/ws/ui/dom.js": "./assets/ws/ui/dom.js?v=e899a80d31",
+    "./assets/ws/views/charts.js": "./assets/ws/views/charts.js?v=a96cfd6df7",
+    "./assets/ws/views/schematic.js": "./assets/ws/views/schematic.js?v=e63b036576",
+    "./assets/ws/views/viewport3d.js": "./assets/ws/views/viewport3d.js?v=f5fea5f182",
+    "./assets/ws/workspaces.js": "./assets/ws/workspaces.js?v=7126123a51"
   }
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
-<script type="module" src="assets/ws/main.js?v=3d89b2854e"></script>
+<script type="module" src="assets/ws/main.js?v=251c69c1aa"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/img/app-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">

@@ -65,7 +65,11 @@ async function openDoc(id) {
   st.doc = d; st.Mkey = ""; st.sel = null; st.sheet = 0; st.undo = []; st.redo = []; st.placing = null;
   history.replaceState(null, "", "#doc=" + id);
   $("#dw-export button").disabled = false;
-  render(); drawLib();
+  pref.put("opening", id);   // cleared once it has drawn: still set at the next load means this drawing hung or crashed the page
+  try { render(); } finally { pref.put("opening", null); }
+  if (st.bad === id) st.bad = null;
+  drawLib();
+  if (d.kind === "car") { const D = d.car.dims; status(`${d.name}: full-car drawing, ${d.car.parts} parts (${d.car.instances} placed). ${D.wheelbase ? `Wheelbase ${toU(D.wheelbase).toFixed(1)} ${unitTxt()}, ` : ""}length ${toU(D.length).toFixed(1)} ${unitTxt()}. Sheet 1 has the three views; 2-4 one each.`, "ok"); return; }
   if (!st.M) return;
   status(`${d.name}: ${st.M.holes.length} hole(s) facing the front view${st.M.side.length ? `, ${st.M.side.length} on other faces (turn the part to dimension them)` : ""}. ${COARSE ? "Tap an element to edit it; tap it again and drag to move it." : "Click an element to edit it, drag to move it."}`, "ok");
 }
@@ -77,8 +81,11 @@ function render() {
   paper.style.display = ""; $(".dw-empty")?.remove();
   const key = d.id + "|" + (d.srcRev || 0) + "|" + JSON.stringify(E().orient || {});
   try {
-    if (key !== st.Mkey) { st.M = DR.prepare(d.src, E().orient || {}); st.Mkey = key; }
-    st.cur = DR.sheets(st.M, info(), { edits: E(), logo: st.logo });
+    if (d.kind === "car") { st.M = null; st.Mkey = ""; st.cur = DR.carSheets(d.car, info(), { edits: E(), logo: st.logo }); }
+    else {
+      if (key !== st.Mkey) { st.M = DR.prepare(d.src, E().orient || {}); st.Mkey = key; }
+      st.cur = DR.sheets(st.M, info(), { edits: E(), logo: st.logo });
+    }
   } catch (e) { console.error(e); status("Drawing failed: " + (e.message || e), "err"); return; }
   st.sheet = Math.min(st.sheet, st.cur.svgs.length - 1);
   paper.innerHTML = st.cur.svgs[st.sheet];
@@ -99,6 +106,7 @@ function drawEmpty() {
     el("h2", {}, "Machining drawings"),
     el("p", {}, `Open a part designed in the lap sim (${matchMedia("(max-width: 820px)").matches ? "below" : "left"}: the Build workspace's parts; Topology's Drawing button sends its optimized part here), or import a CAD file: STEP, IGES, SolidWorks .SLDPRT / .SLDASM, STL, OBJ, glTF.${COARSE ? "" : " Drop a file anywhere on the page."}`),
     el("p", {}, "Every view, dimension, tolerance, hole, note and the title block can be changed on the sheet; export PDF, DXF, SVG, PNG or the drawing file."),
+    el("p", {}, "A full-car model (a SolidWorks .SLDASM of the whole car, or a STEP / STL of it) becomes the car's three-view drawing: top, side and front, with its length, width, height, wheelbase and tracks."),
     el("button", { class: "btn primary", onclick: () => $("#dw-file").click() }, "Import a part…"),
     el("a", { class: "btn", href: "workspace.html#topology", style: "text-decoration:none" }, "Design a part with topology optimization ↗")));
 }
@@ -118,7 +126,7 @@ function drawTools() {
   const r = st.sel && regOf(st.sel), narrow = matchMedia("(max-width: 820px)").matches;
   const addMenu = () => { const m = el("div", { class: "dw-menu" }), pop = el("div", { class: "dw-pop" },
       ...ADD.map(([k, t]) => el("button", { onclick: () => { m.classList.remove("open"); startPlace(k); } }, t, el("small", {}, HELP[k]))),
-      el("button", { onclick: () => { m.classList.remove("open"); addHole(); } }, "Hole", el("small", {}, "A new hole in the front view (then drag it, or type its position)")));
+      st.doc?.kind === "car" ? null : el("button", { onclick: () => { m.classList.remove("open"); addHole(); } }, "Hole", el("small", {}, "A new hole in the front view (then drag it, or type its position)")));
     m.append(el("button", { disabled: !d, class: st.placing ? "on" : null, onclick: (e) => { e.stopPropagation(); m.classList.toggle("open"); } }, st.placing ? `Adding: ${(ADD.find((a) => a[0] === st.placing) || [, ""])[1]}` : "Add ▾"), pop); return m; };
   T.append(...[
     st.placing ? el("div", { class: "grp" }, b("✕ Cancel", cancelPlace, { title: "Stop adding (Esc)" }))
@@ -297,8 +305,8 @@ function removeSel() {
 async function drawLib() {
   const list = await LIB.listDocs().catch(() => []), box = $("#dw-lib"); box.replaceChildren();
   if (!list.length) box.append(el("div", { class: "dw-note" }, "None yet."));
-  for (const d of list) box.append(el("div", { class: "dw-item" + (st.doc?.id === d.id ? " on" : ""), onclick: () => openDoc(d.id), title: `${d.name} · from ${d.source || "?"} · ${new Date(d.updated).toLocaleString()}` },
-    el("span", { class: "nm" }, d.name), el("small", {}, d.source === "import" ? "CAD" : d.source === "topology optimization" ? "topo" : d.source === "Build workspace" ? "build" : ""),
+  for (const d of list) box.append(el("div", { class: "dw-item" + (st.doc?.id === d.id ? " on" : "") + (st.bad === d.id ? " bad" : ""), onclick: () => openDoc(d.id), title: `${d.name} · from ${d.source || "?"} · ${new Date(d.updated).toLocaleString()}` },
+    el("span", { class: "nm" }, d.name), el("small", {}, d.kind === "car" ? "car" : d.source === "import" ? "CAD" : d.source === "topology optimization" ? "topo" : d.source === "Build workspace" ? "build" : ""),
     el("button", { class: "x", title: "Rename", onclick: async (e) => { e.stopPropagation(); const n = prompt("Name of the drawing:", d.name); if (!n) return; const doc = await LIB.getDoc(d.id); doc.name = n; await LIB.saveDoc(doc); if (st.doc?.id === d.id) st.doc.name = n; drawLib(); } }, "✎"),
     el("button", { class: "x", title: "Duplicate", onclick: async (e) => { e.stopPropagation(); const doc = await LIB.getDoc(d.id); const id = await LIB.saveDoc({ ...doc, id: null, name: doc.name + " (copy)", created: null }); openDoc(id); } }, "⧉"),
     el("button", { class: "x", title: "Delete", onclick: async (e) => { e.stopPropagation(); if (!confirm(`Delete the drawing “${d.name}” from this browser? This cannot be undone (export the drawing file first to keep it).`)) return; await LIB.deleteDoc(d.id); if (st.doc?.id === d.id) { st.doc = null; st.cur = null; history.replaceState(null, "", location.pathname); render(); } drawLib(); } }, "✕")));
@@ -454,6 +462,25 @@ function annoProps(a) {
       el("button", { class: "btn small", onclick: () => { st.sel = a.id; removeSel(); } }, "Delete")));
   return out;
 }
+/* A full-car drawing's settings and what was measured on the model. */
+function carProps(i, setI) {
+  const c = st.doc.car, D = c.dims, v = (mm) => (mm == null ? "—" : `${toU(mm).toFixed(Math.max(1, dec()))} ${unitTxt()}`);
+  const row = (k, val) => el("tr", {}, el("td", {}, k), el("td", { class: "num" }, val));
+  return [
+    fs("Sheet",
+      field("Units", sel(i.units, [["in", "inch"], ["mm", "millimeter"]], (x) => setI("units", x))),
+      field("Decimals", sel(i.dec, [["auto", "automatic"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]], (x) => setI("dec", x))),
+      field("Scale (sheets 2-4)", sel(i.carScale || "auto", [["auto", "automatic (largest that fits)"], ...DR.CAR_SCALES], (x) => setI("carScale", x === "auto" ? "" : x)), { title: "Sheet 1 (the three views together) always takes the largest scale that fits" }),
+      field("Paper (PDF, print)", sel(i.paper, Object.keys(DR.PAPERS).map((p) => [p, `${p} (${DR.PAPERS[p].join(" × ")} mm)`]), (x) => setI("paper", x)))),
+    fs("Measured on the model",
+      el("table", { class: "dw-holes" }, el("tbody", {}, row("Overall length", v(D.length)), row("Overall width", v(D.width)), row("Overall height", v(D.height)), row("Wheelbase", v(D.wheelbase)),
+        row("Front track", v(D.trackF)), row("Rear track", v(D.trackR)), row("Tire diameter", v(D.tireD)), row("Ground clearance", v(D.clearance)))),
+      el("div", { class: "dw-note" }, `Wheelbase and tracks at the ${D.wheelBy || "tires"}' center planes; heights from the ground under the tires. Lowest part off the wheels: ${D.lowPart || "—"}.${D.onGround?.length ? ` Not counted in the clearance: geometry standing on the ground in ${D.onGround.join(", ")}.` : ""}`)),
+    fs("The model", el("div", { class: "dw-note" }, `${st.doc.meta?.file || st.doc.name}: ${c.parts} parts, ${c.instances} placed, ${(c.triangles / 1e6).toFixed(1)} M triangles, drawn in ${Math.round(c.seconds)} s. `
+      + `The nose points along ${c.nose.sign > 0 ? "+" : "−"}${c.nose.axis} of the model (found from ${c.nose.from}).`
+      + (c.hiddenWheels?.length ? ` Wheels hidden in the model, drawn anyway: ${c.hiddenWheels.join(", ")}.` : "") + (c.hiddenAero?.length ? ` Aero parts hidden in the model, drawn anyway: ${[...new Set(c.hiddenAero)].join(", ")}.` : "") + (c.under?.length ? ` Left out, below the ground: ${c.under.join(", ")}.` : ""))),
+  ];
+}
 function docProps() {
   const i = info(), ed = E().info || {}, setI = (k, v) => edit((e) => { e.info = e.info || {}; if (v === "" || v == null) delete e.info[k]; else e.info[k] = v; }, { keep: KEEP.includes(k) });
   const t = (label, k, ph) => field(label, inp(ed[k] ?? "", (v) => setI(k, v), { ph: ph ?? (i[k] || ""), changed: ed[k] != null }));
@@ -461,6 +488,8 @@ function docProps() {
   const out = [el("h3", {}, st.doc.name), el("div", { class: "sub" }, `From ${st.doc.source || "?"} · nothing selected: the drawing's settings`),
     fs("Title block", t("Part", "part"), t("Part number", "number"), t("Parent assembly", "parent"), t("Drawn by", "by"), t("Checked by", "checked"), t("Material", "material"), t("Finish / treatment", "finish", "e.g. Type II anodize, black"), t("Revision", "rev"), t("Car", "carRev"), t("Team line", "company"),
       field("Footer line", chk(i.footer !== false && i.footer !== "false", (v) => setI("footer", v ? "" : false))))];
+  if (st.doc.kind === "car") out.push(...carProps(i, setI));
+  else {
   out.push(fs("Sheet",
     field("Units", sel(i.units, [["in", "inch"], ["mm", "millimeter"]], (v) => setI("units", v))),
     field("Decimals", sel(i.dec, [["auto", "automatic"], [0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]], (v) => setI("dec", v))),
@@ -485,6 +514,7 @@ function docProps() {
   out.push(fs(`Holes (${st.cur.holes.length})`, st.cur.holes.length ? el("table", { class: "dw-holes" }, el("thead", {}, el("tr", {}, el("th", {}, "Name"), el("th", { class: "num" }, "X"), el("th", { class: "num" }, "Y"), el("th", { class: "num" }, "Size"))),
       el("tbody", {}, ...st.cur.holes.map((h) => el("tr", { onclick: () => select("hole:" + h.id) }, el("td", {}, h.name), el("td", { class: "num" }, toU(h.at[0]).toFixed(dec())), el("td", { class: "num" }, toU(h.at[1]).toFixed(dec())), el("td", { class: "num" }, h.spec || "⌀" + toU(h.d).toFixed(dec())))))) : el("div", { class: "dw-note" }, "No holes face the front view."),
     el("div", { class: "dw-acts" }, el("button", { class: "btn small", onclick: addHole }, "Add hole"), Object.values(E().holes || {}).some((h) => h.hidden) ? el("button", { class: "btn small", onclick: () => edit((e) => { for (const h of Object.values(e.holes)) delete h.hidden; }) }, "Show hidden holes") : null)));
+  }
   out.push(el("div", { class: "dw-acts" }, el("button", { class: "btn small", onclick: () => { if (confirm("Undo every change to this drawing (back to the automatic drawing)? Ctrl/⌘ Z brings them back.")) edit((e) => { for (const k of ["info", "orient", "holes", "items"]) e[k] = {}; e.annos = []; }); } }, "Reset all edits")));
   return out;
 }
@@ -506,7 +536,17 @@ async function importFile(file) {
     status(`Reading ${file.name}…`, "busy");
     const buf = await file.arrayBuffer();
     if (/\.json$/i.test(file.name)) return importProject(JSON.parse(new TextDecoder().decode(buf)));
+    // a full-car assembly: drawn part by part (car.js), never welded into one part
+    if (/\.sldasm$/i.test(file.name)) {
+      const { readAssembly } = await import("../ws/sldprt.js"), CB = await import("./car.js");
+      const asm = await readAssembly(buf, file.name, (t) => status(`${file.name}: ${t}…`, "busy"));
+      if (CB.looksLikeCar(asm, 1000)) return await importCar(file, asm, { mmPerUnit: 1000, up: 1 });
+    }
     const meshes = await readFile(file.name, buf), units = guessUnits(meshes), name = file.name.replace(/\.[^.]+$/, "");
+    {   // any other file the size of a car (STEP, STL... of a whole car)
+      const CB = await import("./car.js"), asm = CB.meshesAsAssembly(meshes);
+      if (CB.looksLikeCar(asm, UNIT_MM[units])) return await importCar(file, asm, { mmPerUnit: UNIT_MM[units] });
+    }
     status(`${file.name}: finding the holes…`, "busy"); await new Promise((r) => setTimeout(r, 20));
     const src = srcFrom(meshes, units, { material: meshes.material || "" });
     const id = await LIB.saveDoc({ name, source: "import", src, meta: { part: name, material: meshes.material || "" }, edits: {}, file: { name: file.name, units, buf } });
@@ -514,6 +554,16 @@ async function importFile(file) {
     await openDoc(id);
     status(`${file.name}: ${meshes.length} bod${meshes.length === 1 ? "y" : "ies"}, units read as ${units} (change them with nothing selected if the size is wrong), ${src.holes3.length} round hole(s) found.`, "ok");
   } catch (e) { console.error(e); status(`${file.name}: ${e.message || e}`, "err"); }
+}
+/* A full-car drawing from an assembly (or meshes) the size of a car: the lines and measurements are kept, not the
+   model (hundreds of MB). */
+async function importCar(file, asm, o) {
+  const CB = await import("./car.js"), t0 = performance.now(), name = file.name.replace(/\.[^.]+$/, "");
+  const car = await CB.buildCar(asm, { ...o, onProgress: (t) => status(`${file.name}: ${t}…`, "busy") });
+  const m = name.match(/(?:CT[- ]?)?(1\d|2\d)\s*-?\s*(IC|EV)?\b/i), rev = m ? `CT-${m[1]}${m[2] ? " " + m[2].toUpperCase() : ""}` : "";
+  const id = await LIB.saveDoc({ name, kind: "car", source: "import", car, meta: { part: `${rev || name} Full Car Drawing`, carRev: rev.replace(" ", "") || undefined, file: file.name }, edits: {} });
+  await openDoc(id);
+  status(`${file.name}: ${car.parts} parts (${car.instances} placed, ${(car.triangles / 1e6).toFixed(1)} M triangles) drawn in ${Math.round((performance.now() - t0) / 1000)} s. Sheet 1: the three views; sheets 2-4: top, side and front with the car's dimensions.`, "ok");
 }
 async function reunit(units) {
   const d = st.doc; if (!d.file) return;
@@ -537,11 +587,21 @@ async function fromBuild(p) {
 const b64 = (ta) => { const u = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
 function projectJSON() {
-  const d = st.doc, { positions, index, ...rest } = d.src;
+  const d = st.doc;
+  if (d.kind === "car") {
+    const views = Object.fromEntries(Object.entries(d.car.views).map(([k, v]) => [k, { ...v, pts: b64(v.pts), starts: b64(v.starts) }]));
+    return JSON.stringify({ format: "fsae-drawing", version: 1, kind: "car", name: d.name, source: d.source, meta: d.meta, edits: d.edits, car: { ...d.car, views }, saved: new Date().toISOString() });
+  }
+  const { positions, index, ...rest } = d.src;
   return JSON.stringify({ format: "fsae-drawing", version: 1, name: d.name, source: d.source, meta: d.meta, edits: d.edits, src: { ...rest, positions: b64(Float32Array.from(positions)), index: b64(Uint32Array.from(index)) }, saved: new Date().toISOString() });
 }
 async function importProject(o) {
   if (o.format !== "fsae-drawing") throw new Error("not a drawing file (expected one exported from this page)");
+  if (o.kind === "car") {
+    const views = Object.fromEntries(Object.entries(o.car.views).map(([k, v]) => [k, { ...v, pts: unb64(v.pts, Float32Array), starts: unb64(v.starts, Uint32Array) }]));
+    const id = await LIB.saveDoc({ name: o.name, kind: "car", source: o.source, car: { ...o.car, views }, meta: o.meta || {}, edits: o.edits || {} });
+    await openDoc(id); status(`Opened the drawing ${o.name}`, "ok"); return;
+  }
   const src = { ...o.src, positions: unb64(o.src.positions, Float32Array), index: unb64(o.src.index, Uint32Array) };
   const id = await LIB.saveDoc({ name: o.name, source: o.source, src, meta: o.meta || {}, edits: o.edits || {} });
   await openDoc(id); status(`Opened the drawing ${o.name}`, "ok");
@@ -552,7 +612,7 @@ const EXPORTS = [
   ["Print…", "The browser's print dialog (or Save as PDF there)", () => printSheets()],
   null,
   ["DXF drawing", "One per sheet, mm 1:1, layered: SolidWorks (File › Open › DXF › import to a new drawing), AutoCAD, DraftSight", () => st.cur.dxfs.forEach((d, i) => download(`${fname()}_sheet${i + 1}.dxf`, d, "application/dxf"))],
-  ["DXF profile", "The part's front outline and holes at full size (mm, from the datum): CAM, laser, water-jet, or sketch-and-extrude in CAD", () => download(`${fname()}_profile.dxf`, DR.dxf(st.M, st.cur.front, st.cur.holes), "application/dxf")],
+  ["DXF profile", "The part's front outline and holes at full size (mm, from the datum): CAM, laser, water-jet, or sketch-and-extrude in CAD", () => (st.M ? null : (() => { throw new Error("a full-car drawing has no single profile: export the DXF drawing (one per sheet)"); })()) || download(`${fname()}_profile.dxf`, DR.dxf(st.M, st.cur.front, st.cur.holes), "application/dxf")],
   ["SVG", "One per sheet: Illustrator, Inkscape, slides, web", () => st.cur.svgs.forEach((s, i) => download(`${fname()}_sheet${i + 1}.svg`, s, "image/svg+xml"))],
   ["PNG (300 dpi)", "One per sheet: documents, design reports, messages", async () => { for (let i = 0; i < st.cur.svgs.length; i++) download(`${fname()}_sheet${i + 1}.png`, await DR.toPNG(st.cur.svgs[i], 300)); }],
   null,
@@ -590,6 +650,18 @@ async function main() {
   window.dw = st;   // for debugging from the console
   st.logo = await DR.logoData().catch(() => null);
   drawSim();
+  /* A drawing that hung or crashed the page while it opened (the "opening" mark never cleared) is not opened again on
+     its own: otherwise every load reopens it and it cannot be reached to delete. Pressing it in the list still opens it. */
+  const bad = pref.get("opening", null);
+  if (bad) {
+    pref.put("opening", null); st.bad = bad;
+    const name = (await LIB.listDocs().catch(() => [])).find((d) => d.id === bad)?.name;
+    if (location.hash.includes("doc=")) history.replaceState(null, "", location.pathname);
+    await drawLib(); render();
+    if (name) status(`“${name}” stopped this page the last time it opened, so it was not opened again. Delete it with ✕ in the list, or press it to try again.`, "err");
+    else status(`Import a part, or open one from the lap sim (${matchMedia("(max-width: 820px)").matches ? "below" : "left"}).`, "ok");
+    return;
+  }
   await drawLib();
   const m = location.hash.match(/doc=([\w-]+)/);
   if (m) await openDoc(m[1]);
