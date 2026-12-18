@@ -91,9 +91,11 @@ function drawNav() {
     const top = $("header.top");
     top.insertBefore(nav, $(".top-controls"));
     top.insertBefore(el("button", { class: "btn ghost-light small navtoggle", "aria-label": "Menu", "aria-haspopup": "true", onclick: (e) => { const o = top.classList.toggle("navopen"); e.currentTarget.setAttribute("aria-expanded", o); } }, "Menu ", el("i", { class: "caret" })), nav);
-    $(".top-controls").prepend(el("a", { class: "wslink", href: "workspace.html", title: "The engineering workspace (model tree, 3-D, topology)" }, "Workspace"),
+    // the other pages: their own group in the middle of the header (the car and Run simulation stay on the right, by Menu)
+    const wsl = el("div", { class: "wslinks" }, el("a", { class: "wslink", href: "workspace.html", title: "The engineering workspace (model tree, 3-D, topology)" }, "Workspace"),
       el("a", { class: "wslink", href: "data.html", title: "Data analysis: logged runs against the lap sim" }, "Data"),
       el("a", { class: "wslink", href: "drawings.html", title: "Machining drawings of the parts you design or import" }, "Drawings"));
+    top.insertBefore(wsl, $(".top-controls"));
     document.addEventListener("click", (e) => { if (!e.target.closest(".mainnav .dd")) closeMenus();
       if (!e.target.closest(".mainnav, .navtoggle")) top.classList.remove("navopen"); });          // the Menu dropdown closes on a click outside it
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenus(); top.classList.remove("navopen"); } });
@@ -103,6 +105,11 @@ function drawNav() {
       top.classList.remove("compact");
       const c = $(".top-controls"), over = nav.scrollWidth > nav.clientWidth + 1 || (c && c.getBoundingClientRect().right > top.getBoundingClientRect().right + 1);
       top.classList.toggle("compact", over);
+      // the page links at the header's true center, unless that would bring them within 16 px of the logo or the
+      // controls: then they center in the room between the two
+      top.classList.add("wsl-center");
+      const b = $(".brand")?.getBoundingClientRect(), w = wsl.getBoundingClientRect(), k = c?.getBoundingClientRect();
+      if (!over || !w.width || (b && w.left < b.right + 16) || (k && w.right > k.left - 16)) top.classList.remove("wsl-center");
       if (!over && window.innerWidth > 900) top.classList.remove("navopen");   // a phone keeps its menu open through redraws and toolbar resizes
     };
     const fit = () => { compact(); document.documentElement.style.setProperty("--hdr-h", top.offsetHeight + "px"); };

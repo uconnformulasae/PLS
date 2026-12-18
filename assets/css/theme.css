@@ -127,6 +127,12 @@ h1, h2, h3, .page-head h1 { font-family: var(--head); letter-spacing: -.005em; }
 .wslink { color: var(--on-navy); font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; text-decoration: none;
   padding: 8px 10px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; white-space: nowrap; }
 .wslink:hover { color: #fff; border-color: #fff; }
+/* the page links (shell.js): in the middle of the header; the car, Run simulation and Menu on the right */
+.wslinks { display: flex; align-items: center; gap: 10px; }
+.top.compact .wslinks { order: 1; flex: 1; justify-content: center; min-width: 0; }
+.top.compact.wsl-center .wslinks { position: absolute; left: 50%; transform: translateX(-50%); flex: none; }
+.top.compact .top-controls { order: 2; margin-left: auto; }
+header.top.compact .navtoggle { margin-left: 0; }   /* the free space goes before the car controls, which then sit by Menu */
 :focus-visible { outline-color: var(--orange); }
 
 .statusbar { position: sticky; top: var(--hdr-h, 58px); z-index: 30; }
@@ -294,7 +300,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 
 /* ---------- the menus folded into the Menu button: whenever they do not fit (shell.js adds .compact), as below 900 px */
 .top.compact { flex-wrap: wrap; }
-.top.compact .navtoggle { display: inline-flex; order: 2; }
+.top.compact .navtoggle { display: inline-flex; order: 3; }
 .top.compact .mainnav { order: 4; flex-basis: 100%; display: none; flex-direction: column; align-items: stretch; padding: 6px 0 4px; }
 .top.compact.navopen .mainnav { display: flex; }
 .top.compact .mainnav > a, .top.compact .mainnav > .dd > button { justify-content: space-between; padding: 12px 6px; font-size: 14px; }
@@ -311,7 +317,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   .product { display: none; }
 }
 @media (max-width: 900px) {
-  .wslink { display: none; }      /* Workspace, Data, Drawings are in the menu: without them the header stays one row */
+  .wslink, .wslinks { display: none; }      /* Workspace, Data, Drawings are in the menu: without them the header stays one row */
   .top { flex-wrap: wrap; }
   .navtoggle { display: inline-flex; order: 2; }
   .mainnav { order: 4; flex-basis: 100%; display: none; flex-direction: column; align-items: stretch; padding: 6px 0 4px; }

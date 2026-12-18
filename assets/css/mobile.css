@@ -44,6 +44,8 @@
 @supports (height: 100dvh) { @media (max-width: 900px) { .top.navopen .mainnav { max-height: calc(100dvh - var(--hdr-h, 64px) - 18px); } } }
 @keyframes mnav-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .top.navopen .mainnav { animation: none; } }
+/* the car and Run simulation sit on the right, by Menu (the free space goes before them, not before Menu) */
+@media (max-width: 900px) { header.top .top-controls { margin-left: auto; } header.top .navtoggle { margin-left: 0; } }
 
 /* ---------- phones: the header on one row (logo · car · Menu), the status line scrolls away with the page */
 @media (max-width: 600px) {
