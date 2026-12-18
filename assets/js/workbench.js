@@ -100,10 +100,16 @@ const TEAM = {
     catch (e) { this.signOut(); throw e; }
     return this.user;
   },
+  /* A sign-in remembered from an earlier visit: check it with GitHub once, so publishing anywhere knows who is signing
+     and whether they may write (until now this only happened on the Team page). */
+  ready() {
+    if (this.user || !this.token()) return Promise.resolve(!!this.user);
+    return (this._ready = this._ready || this.signIn(this.token(), !!localStorage.getItem("lapsim.gh")).then(() => true, () => false).finally(() => { this._ready = null; }));
+  },
   signOut() { sessionStorage.removeItem("lapsim.gh"); localStorage.removeItem("lapsim.gh"); this.user = null; this.canPush = false; },
   /* Change the shared index: always from the newest copy, so two people publishing do not undo each other. */
   async change(message, fn) {
-    if (!this.token()) throw new Error("sign in on the Team page first");
+    if (!this.token() || !(await this.ready())) throw new Error("sign in on the Team page first");
     const idx = Object.assign(this.empty(), await this.load(true));
     await fn(idx);
     idx.log = [{ what: message, by: this.user || "?", date: new Date().toISOString().slice(0, 16).replace("T", " ") }, ...(idx.log || [])].slice(0, 40);
@@ -115,6 +121,8 @@ const stamp = () => ({ by: TEAM.user || "?", date: new Date().toISOString().slic
 const teamBusy = async (what, fn) => { try { setStatus(what + "…", "busy"); const r = await fn(); setStatus(what + ": done. Everyone gets it the next time they open the site.", "ok"); return r; } catch (e) { setStatus(what + " failed: " + (e.message || e), "err"); alert(what + " failed.\n\n" + (e.message || e)); return null; } };
 async function teamPublishDesign() {
   if (!TEAM.token()) { alert("Publishing changes the car everyone sees, so it needs a sign-in. Open the Team page and sign in with GitHub first."); S.page = "team"; location.hash = `${S.car}/team`; return render(); }
+  if (!(await TEAM.ready())) { alert("GitHub did not accept the saved sign-in. Open the Team page and sign in again."); S.page = "team"; location.hash = `${S.car}/team`; return render(); }
+  if (!TEAM.canPush) return alert(`Signed in as ${TEAM.user}, but this account cannot write to the team's repository (${TEAM.repo}). Ask a team lead for access.`);
   if (dirty()) return alert("Press Run simulation first, so the published design carries its results.");
   const n = Object.keys(S.applied[S.car]).length, name = prompt(`Publish this ${S.car.toUpperCase()} car (${n} change${n === 1 ? "" : "s"} from the baseline) to the team.\n\nName of the design:`); if (!name) return;
   const note = prompt("One line on why (the design decision):", "") || "";
@@ -136,6 +144,7 @@ async function teamLoadDesign(d, quiet) {
 }
 /* Called when a car is opened: the team's driver list, and the team's adopted car if this visitor has not started their own. */
 async function teamOnCar(car) {
+  if (!TEAM.user && TEAM.token()) TEAM.ready().then((ok) => { if (ok && TEAM.canPush) render(); });   // shows the Publish buttons that need write access
   let idx; try { idx = await TEAM.load(); } catch (e) { return; }
   if (idx.drivers && idx.drivers.drivers && !localStorage.getItem("lapsim.drivers")) { S.driverFile = idx.drivers; if (typeof DR !== "undefined") DR.data = null; }
   const id = idx.adopted && idx.adopted[car], d = id && idx.designs.find((x) => x.id === id);
@@ -160,7 +169,7 @@ V("team", "team_sign", "Publishing to the team", "Reading the team's data needs 
       el("div", { class: "ctl" }, tok, el("label", { class: "check" }, rem, "Remember on this device"), el("button", { class: "btn publish", onclick: async () => { if (!tok.value.trim()) return; const u = await teamBusy("Signing in", () => TEAM.signIn(tok.value.trim(), rem.checked)); if (u) { setStatus(`Signed in to GitHub as ${u}.`, "ok"); render(); } } }, "Sign in to publish")));
   };
   draw();
-  if (!TEAM.user && TEAM.token()) TEAM.signIn(TEAM.token(), !!localStorage.getItem("lapsim.gh")).then(() => render(), () => draw());
+  if (!TEAM.user && TEAM.token()) TEAM.ready().then((ok) => (ok ? render() : draw()));
 }, { wide: true });
 V("team", "team_designs", "Team car designs", "Cars the team has published, with their results. The adopted one is what everybody opens on.", (b) => {
   const box = el("div", { class: "muted" }, "Loading the team's data…"); b.append(box);

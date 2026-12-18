@@ -210,6 +210,7 @@ const CATALOG = (() => {
   const bytesB64 = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
   const safeName = (n) => String(n).replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, " ").trim();
   async function publish(id) {
+    if (typeof TEAM !== "undefined") await TEAM.ready();
     if (typeof TEAM === "undefined" || !TEAM.token() || !TEAM.canPush) return alert("Publishing to the site's shared catalog needs a GitHub sign-in with write access (Team page). Other teams: export the pack and open a pull request that adds it to assets/data/catalog/ (see docs/catalog.md).");
     const p = st.packs[id], out = clean({ format: FORMAT, version: 1, team: p._localTeam || p.team, cars: p.cars.filter((c) => !c._teamDesign) });
     // every attached file: text goes inside the pack, a binary file up to 10 MB goes next to it in the repository, a bigger one (CAD) stays in this browser
@@ -301,66 +302,12 @@ const CATALOG = (() => {
   const carSvg = (color) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 290 70"); s.setAttribute("aria-hidden", "true"); s.innerHTML = `<path d="${CAR_PATH}" style="stroke:${color || "rgba(255,255,255,.55)"}"/>`; return s; };
   const fmtSpec = (v, k) => (v == null ? "—" : Array.isArray(v) ? v.join(", ") : fmt(v * k, 4));
 
-  // ---------------------------------------------------------------- car picture: an uploaded image or a wireframe drawn from the model
+  // ---------------------------------------------------------------- car picture: an uploaded image, else the plain outline
   const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th");
   function carPicture(c, accent) {
     const im = c.image;
     if (im && im.kind === "upload" && (im.data || im.src)) return el("img", { class: "carpic", src: im.data || im.src, alt: `${c.name}`, loading: "lazy" });
-    if (im && im.kind === "wireframe") { const w = wireframe(c, accent, true); if (w) return w; }
     return carSvg(accent);
-  }
-  /* Side and plan view of the car from the model it runs on: frame tubes, suspension links, wheels, body and wings.
-     The car's own inputs are used: wheelbase and track (outboard points and wheels move with them), tire radius, CG,
-     and any frame or hard points attached or edited (geom:frame, geom:hardpoints). Null when the base model is not loaded. */
-  function wireframe(c, accent, small) {
-    const G = S.data[c.base] && S.data[c.base].geometry; if (!G || !G.hardpoints) return null;
-    const ov = (isRecord(c) ? c.specs : c.overrides) || {}, H = G.hardpoints, T = G.tunnel || {};
-    const num = (k, d) => { const v = specVal(c, k); return typeof v === "number" && isFinite(v) ? v : d; };
-    const wb0 = (T.wheels && T.wheels.wheelbase) || -H.rear.wheel.x_offset || 1.55, wb = num("vehicle:geometry.wheelbase", wb0);
-    const R = num("vehicle:tires.tire_radius", H.front.wheel.tire_diameter / 2), cgH = num("vehicle:mass.cg_height", null), fr = num("vehicle:mass.front_weight_fraction", null);
-    const half = { front: num("vehicle:geometry.track_front", 2 * H.front.wheel.half_track) / 2, rear: num("vehicle:geometry.track_rear", 2 * H.rear.wheel.half_track) / 2 };
-    const ax = { front: 0, rear: -wb }, side = [], plan = [];
-    const P = (x, z) => `${(-x * 1000).toFixed(1)},${(-z * 1000).toFixed(1)}`, Q = (x, y) => `${(-x * 1000).toFixed(1)},${(-y * 1000).toFixed(1)}`;
-    const line = (arr, a, b, cls) => arr.push(`<polyline class="${cls}" points="${a} ${b}"/>`);
-    // frame (frame axes: x back from the front axle, y right) -> car axes (x forward, y left)
-    const F = ov["geom:frame"] || G.frame;
-    if (F && F.tubes && typeof frameEnds === "function") for (const e of frameEnds(F)) if (e[0] && e[1]) {
-      const [a, b] = e.map((q) => [-q[0], -q[1], q[2]]); line(side, P(a[0], a[2]), P(b[0], b[2]), "fr"); line(plan, Q(a[0], a[1]), Q(b[0], b[1]), "fr"); }
-    // suspension, both sides
-    for (const axle of ["front", "rear"]) {
-      const A = H[axle]; if (!A) continue;
-      const pts = Object.assign({}, A.points, ((ov["geom:hardpoints"] || {})[axle]) || {});
-      const dx = ax[axle] - A.wheel.x_offset, dy = half[axle] - A.wheel.half_track;
-      const at = (n) => { const q = pts[n]; if (!q) return null; return [q[0] + dx, q[1] + (/^(UPRI|NSMA)_/.test(n) ? dy : 0), q[2]]; };
-      for (const [n1, n2, kind] of H.links || []) { const a = at(n1), b = at(n2); if (!a || !b) continue;
-        for (const s of [1, -1]) { line(side, P(a[0], a[2]), P(b[0], b[2]), "su " + kind); line(plan, Q(a[0], s * a[1]), Q(b[0], s * b[1]), "su " + kind); } }
-      const x = ax[axle], tw = A.wheel.tire_width || 0.19;
-      side.push(`<circle class="wh" cx="${(-x * 1000).toFixed(1)}" cy="${(-R * 1000).toFixed(1)}" r="${(R * 1000).toFixed(1)}"/><circle class="rim" cx="${(-x * 1000).toFixed(1)}" cy="${(-R * 1000).toFixed(1)}" r="${(A.wheel.rim_diameter / 2 * 1000).toFixed(1)}"/>`);
-      for (const s of [1, -1]) plan.push(`<rect class="wh" x="${(-(x + R) * 1000).toFixed(1)}" y="${(-(s * half[axle] + tw / 2) * 1000).toFixed(1)}" width="${(2 * R * 1000).toFixed(1)}" height="${(tw * 1000).toFixed(1)}" rx="12"/>`);
-    }
-    // body and wings (tunnel profiles: x back from the front axle)
-    const stretch = (xb) => (xb > wb0 * 0.5 ? xb + (wb - wb0) : xb);
-    if (T.body) side.push(`<polygon class="bd" points="${T.body.map(([xb, z]) => P(-stretch(xb), z)).join(" ")}"/>`);
-    if (T.body_half_width) { const hw = T.body_half_width; plan.push(`<polygon class="bd" points="${hw.map(([xb, y]) => Q(-stretch(xb), y)).concat(hw.slice().reverse().map(([xb, y]) => Q(-stretch(xb), -y))).join(" ")}"/>`); }
-    if (T.elements) for (const [w, els] of Object.entries(T.elements)) for (const poly of els) {
-      const sh = /rear/.test(w) ? wb - wb0 : 0; side.push(`<polygon class="wg" points="${poly.map(([xb, z]) => P(-(xb + sh), z)).join(" ")}"/>`);
-      if (/front/.test(w) || /rear/.test(w)) { const xs = poly.map((q) => q[0] + sh), span = /rear/.test(w) ? (+T.rear_half_span || 0.43) : Math.max(half.front + 0.06, 0.66);
-        plan.push(`<rect class="wg" x="${(Math.min(...xs) * 1000).toFixed(1)}" y="${(-span * 1000).toFixed(1)}" width="${((Math.max(...xs) - Math.min(...xs)) * 1000).toFixed(1)}" height="${(2 * span * 1000).toFixed(1)}"/>`); } }
-    if (cgH != null && fr != null) { const cx = -(1 - fr) * wb; side.push(`<circle class="cg" cx="${(-cx * 1000).toFixed(1)}" cy="${(-cgH * 1000).toFixed(1)}" r="22"/>`); }
-    // layout: side view on top, plan view below, front of the car on the left
-    const x0 = -1000, x1 = Math.max(2100, wb * 1000 + 600), zTop = -1250, yH = 900, ty = 40 + 120 + yH, yEnd = ty + yH + (small ? 0 : 120);
-    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    s.setAttribute("viewBox", small ? `${x0 - 40} ${zTop - 40} ${x1 - x0 + 80} ${-zTop + 80}` : `${x0 - 40} ${zTop - 40} ${x1 - x0 + 80} ${yEnd - zTop + 80}`);   // cards: side view only
-    s.setAttribute("class", "wire" + (small ? " small" : ""));
-    s.setAttribute("role", "img"); s.setAttribute("aria-label", `${c.name}: side and plan view from the model`);
-    const acc = accent || "#ee6921";
-    const css = `.wire *{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}.wire .fr{stroke:#9fb0cf;stroke-width:.8}.wire .su{stroke:${acc};stroke-width:1.2}.wire .su.upright,.wire .su.rocker{stroke:#ffffff}.wire .su.damper{stroke:#eda100}
-      .wire .wh{stroke:#ffffff;stroke-width:1.3}.wire .rim{stroke:#7f8db0;stroke-width:.8}.wire .bd{stroke:#5f6f93;stroke-width:.8;stroke-dasharray:6 4}.wire .wg{stroke:#2dd4bf;stroke-width:1}.wire .cg{stroke:#ee6921;stroke-width:1.5}.wire .gd{stroke:#5f6f93;stroke-width:.8}
-      .wire .lb{fill:#9fb0cf;stroke:none;font:600 64px ui-monospace,monospace;letter-spacing:4px}`;
-    const lbl = small ? "" : `<text x="${x0}" y="${zTop + 50}" class="lb">SIDE</text><text x="${x0}" y="${ty - yH + 50}" class="lb">PLAN</text>
-      <text x="${x1}" y="${yEnd}" class="lb" text-anchor="end">wheelbase ${(wb * 1000).toFixed(0)} mm · track ${(2 * half.front * 1000).toFixed(0)} / ${(2 * half.rear * 1000).toFixed(0)} mm · tire ${(2 * R * 1000).toFixed(0)} mm</text>`;
-    s.innerHTML = `<style>${css}</style><line class="gd" x1="${x0}" x2="${x1}" y1="0" y2="0"/><g>${side.join("")}</g>${small ? "" : `<g transform="translate(0 ${ty})">${plan.join("")}</g>`}${lbl}`;
-    return s;
   }
   async function readPicture(file) {
     if (file.size > 25e6) throw new Error("that image is over 25 MB");
@@ -479,17 +426,12 @@ const CATALOG = (() => {
   }
   function pictureForm() {
     const f = st.form, p = st.packs[f.team], c = p && p.cars.find((x) => x.id === f.car); if (!c) { st.form = null; return null; }
-    const accent = (p.team.colors && p.team.colors.accent) || null, wf = wireframe(c, accent, false);
     const file = el("input", { type: "file", accept: "image/*,.svg,.slddrw,.sldasm,.sldprt", hidden: true, onchange: async (e) => { const x = e.target.files[0]; e.target.value = ""; if (!x) return;
       try { await openPictureFile(f, x); } catch (er) { st.msg = "Picture not used: " + (er.message || er); render(); } } });
     if (f.editor) return el("section", { class: "panel bp form" }, ...frame(), el("span", { class: "kicker" }, "Picture"), el("h2", {}, `${c.name}: the car's picture`), pictureEditor(f, c));
     const box = el("section", { class: "panel bp form" }, ...frame(), el("span", { class: "kicker" }, "Picture"), el("h2", {}, `${c.name}: the car's picture`),
-      el("p", {}, "Upload a wireframe, render or photo of the real car (PNG, JPG, SVG), or a SolidWorks drawing (.SLDDRW: pick the sheet) or assembly (its saved preview). Crop it, flip it to face left and turn it into the Garage's line style before saving. Or use a wireframe drawn from the model: the frame tubes, suspension links, wheels, body and wings of the ", BASES[c.base],
-        ", moved to this car's wheelbase, track and tire size, with any frame or hard points attached to it. The picture is kept with the car and goes with it when the pack is exported or published."),
+      el("p", {}, "Upload a wireframe, render or photo of the real car (PNG, JPG, SVG), or a SolidWorks drawing (.SLDDRW: pick the sheet) or assembly (its saved preview). Crop it, flip it to face left and turn it into the Garage's line style before saving. The picture is kept with the car and goes with it when the pack is exported or published."),
       el("div", { class: "picrow" },
-        el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Drawn from the model"), wf || el("div", { class: "muted" }, "The base model is still loading…"),
-          el("button", { class: "btn primary small", disabled: !wf, onclick: async () => { st.form = null; await saveCarField(f.team, c, "image", { kind: "wireframe" }, `${c.name} now shows its model wireframe (it follows the car's specs when they change).`); } }, "Use this wireframe"),
-          wf ? el("button", { class: "btn ghost-light small", onclick: () => { const t = new XMLSerializer().serializeToString(wf); download(`${slug(c.name)}-wireframe.svg`, `<?xml version="1.0"?>\n` + (t.includes("xmlns=") ? t : t.replace("<svg", `<svg xmlns="http://www.w3.org/2000/svg"`)).replace("</style>", `</style><rect x="-1e5" y="-1e5" width="2e5" height="2e5" style="fill:#000e2f"/>`), "image/svg+xml"); } }, "Download SVG") : null),
         el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "Your own"), c.image && c.image.kind === "upload" ? el("img", { class: "carpic big", src: c.image.data || c.image.src, alt: c.name }) : el("div", { class: "muted small" }, "No picture uploaded."),
           el("label", { class: "btn primary small" }, "Upload a picture", file))),
       el("div", { class: "acts" }, c.image ? el("button", { class: "btn ghost-light small", onclick: async () => { st.form = null; await saveCarField(f.team, c, "image", null, `${c.name}'s picture removed.`); } }, "Back to the plain outline") : null,
@@ -658,7 +600,7 @@ const CATALOG = (() => {
         isCur && !c._teamDesign && S.data[c.base] && same(c.overrides || {}, S.applied[c.base]) && same(S.overrides[c.base], S.applied[c.base]) && Object.keys(S.applied[c.base]).length && !c.events
           ? el("button", { class: "btn ghost-light small", title: "Keep the times and points of the run you just made with this car", onclick: () => saveResults(p.team.id, c) }, "Save results") : null,
         !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Type in the times, points and penalties this car scored at a competition, kept with the car", onclick: () => { st.form = { kind: "final", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Final results") : null,
-        !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Upload a picture or wireframe of the car, or draw one from its model geometry", onclick: () => { st.form = { kind: "picture", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Picture") : null,
+        !c._teamDesign ? el("button", { class: "btn ghost-light small", title: "Upload a picture or wireframe of the car", onclick: () => { st.form = { kind: "picture", team: p.team.id, car: c.id }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Picture") : null,
         c._local && !c._teamDesign ? el("button", { class: "btn ghost-light small", onclick: () => { st.form = { kind: "car", team: p.team.id, edit: c }; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Edit") : null,
         !c._teamDesign ? el("button", { class: "btn ghost-light small", "aria-pressed": !!st.notes[key], title: c.notes ? "Show this car's notes: where its numbers come from" : "No notes yet: add some", onclick: () => { if (st.notes[key]) delete st.notes[key]; else st.notes[key] = c.notes ? "open" : "edit"; render(); } }, c.notes ? "Notes" : "Notes (0)") : null,
         c._local ? el("button", { class: "btn ghost-light small", onclick: () => confirm(`Delete ${c.name} from this browser?`) && removeCar(p.team.id, c.id) }, "Delete") : null),

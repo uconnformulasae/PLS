@@ -110,7 +110,6 @@ show the pre-computed baseline results without a run.
 Every car can carry two more optional fields (Picture and Final results on its card):
 
 ```jsonc
-"image": { "kind": "wireframe" },                        // drawn live from the model: frame, suspension, wheels, body, wings
 "image": { "kind": "upload", "name": "ct17.png", "data": "data:image/png;base64,..." },   // resized to 1200 x 800 at most
 "image": { "kind": "upload", "name": "ct15.png", "src": "assets/data/catalog/img/ct15-ic.png" },   // or a picture file on the site
 "files": [ { "name": "drawing.pdf", "kind": "drawing", "size": 459576, "url": "assets/data/catalog/files/uconn/ct15-ic/drawing.pdf" } ],
