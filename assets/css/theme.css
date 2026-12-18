@@ -256,6 +256,13 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   border-radius: 8px; padding: 7px 10px; font-size: 13px; min-width: 0; }
 .gbar input[type=search] { flex: 1 1 220px; }
 .gbar select option, .bp.form select option { color: var(--ink); }
+/* the baseline chooser (catalog.js): the car IC and EV start from */
+.blbar { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 4px 0 10px; position: relative; z-index: 1; }
+.blpick { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0; }
+.blpick span { font: 500 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--orange); white-space: nowrap; }
+.blpick select { flex: 1; min-width: 0; background: rgba(255, 255, 255, .06); color: #fff; border: 1px solid var(--orange); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+.blpick select option { color: var(--ink); }
+.carcard .tag.bl { background: var(--orange); color: #fff; }
 .gbar .spacer { flex: 1; }
 .gbar label.btn, .carcard label.btn { display: inline-flex; align-items: center; cursor: pointer; }
 .gmsg { margin-top: 12px; padding: 9px 12px; border: 1px solid rgba(45, 212, 191, .45); background: rgba(45, 212, 191, .08); border-radius: 8px; color: #fff;

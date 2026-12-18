@@ -114,6 +114,59 @@ const CATALOG = (() => {
     setStatus(rec ? `${car.name}'s specs are on the ${BASES[car.base]} (simulated; its record keeps its competition results). Press Run simulation.` : Object.keys(S.overrides[car.base]).length ? `${team.name} · ${car.name} is in the car. Press Run simulation for its lap times and points.` : `${team.name} · ${car.name} is the baseline car.`, "ok");
   }
 
+  // ---------------------------------------------------------------- the baseline: the car IC or EV starts from
+  /* Any IC or EV car in the catalog can be the baseline: its inputs go in whenever that class loads, Reset goes back to
+     them and the changes are counted from them. Kept in this browser ("lapsim.baseline": {ic: "team/car", ev: …}).
+     The model underneath stays the CT-17 one, so a car other than the CT-17 needs Run simulation for its results. */
+  const BL_KEY = "lapsim.baseline";
+  const blRead = () => { try { return JSON.parse(localStorage.getItem(BL_KEY)) || {}; } catch (e) { return {}; } };
+  const blWrite = (o) => { try { localStorage.setItem(BL_KEY, JSON.stringify(o)); } catch (e) { /* private window: this visit only */ } };
+  const ctKey = (cls) => `uconn/ct17-${cls}`;
+  const blKey = (cls) => blRead()[cls] || ctKey(cls);
+  const baseCandidates = (cls) => Object.values(st.packs || {}).flatMap((p) => p.cars.filter((c) => c.base === cls && !c._teamDesign).map((c) => ({ key: `${p.team.id}/${c.id}`, p, c })));
+  const findCar = (key) => { const [t, id] = String(key).split("/"), p = st.packs && st.packs[t]; const c = p && p.cars.find((x) => x.id === id); return c ? { p, c } : null; };
+  const inputsOf = (c) => JSON.parse(JSON.stringify(isRecord(c) ? c.specs || {} : c.overrides || {}));
+  function setBase(cls, hit) {   // the baseline's inputs and name into S (no car change)
+    const ct = !hit || (isBaseline(hit.c) && !Object.keys(hit.c.overrides || {}).length);
+    S.baseOv[cls] = ct ? {} : inputsOf(hit.c); S.baseName[cls] = ct ? null : hit.c.name;
+  }
+  /* Called when a class first loads (app.js setCar): puts the chosen baseline in the car if it has no changes yet. */
+  async function applyBaseline(cls) {
+    const key = blKey(cls); if (key === ctKey(cls)) return;
+    await load(); const hit = findCar(key);
+    if (!hit) { const o = blRead(); delete o[cls]; blWrite(o); setStatus(`The ${cls.toUpperCase()} baseline chosen before is not in the catalog any more: back to the CT-17.`, "err"); return; }
+    setBase(cls, hit);
+    if (!Object.keys(S.overrides[cls]).length) {
+      S.overrides[cls] = JSON.parse(JSON.stringify(S.baseOv[cls]));
+      if (hit.c.wings && typeof WD !== "undefined") WD.set(hit.c.wings);
+      if (typeof FR !== "undefined") delete FR._w[cls];
+      S.catalogCar = { team: hit.p.team.name, car: hit.c.name, base: cls, record: isRecord(hit.c) };
+      setStatus(`Baseline: ${hit.c.name} (chosen in the Garage). The results shown are the CT-17's until you press Run simulation.`, "ok");
+    }
+  }
+  /* The Garage's chooser. */
+  async function chooseBaseline(cls, key) {
+    const hit = findCar(key); if (!hit) return;
+    if (changedFromBase(cls) && !confirm(`Making ${hit.c.name} the ${cls.toUpperCase()} baseline replaces the ${changedFromBase(cls)} change(s) you made to the ${cls.toUpperCase()} car. Continue?`)) { render(); return; }
+    const o = blRead(); if (key === ctKey(cls)) delete o[cls]; else o[cls] = key; blWrite(o);
+    setBase(cls, hit); S.baseDone[cls] = true;
+    S.overrides[cls] = JSON.parse(JSON.stringify(S.baseOv[cls]));
+    if (hit.c.wings && typeof WD !== "undefined") WD.set(hit.c.wings);
+    if (typeof FR !== "undefined") delete FR._w[cls];
+    S.catalogCar = { team: hit.p.team.name, car: hit.c.name, base: cls, record: isRecord(hit.c) };
+    if (cls === S.car) pending();
+    st.msg = S.baseName[cls] ? `${hit.c.name} is the ${cls.toUpperCase()} baseline in this browser: its ${Object.keys(S.baseOv[cls]).length} input(s) are in the car, and Reset comes back to them. Press Run simulation for its results.`
+      : `The CT-17 ${cls.toUpperCase()} is the ${cls.toUpperCase()} baseline again.`;
+    render();
+  }
+  function baselinePicker() {
+    const sel = (cls) => { const cur = blKey(cls), list = baseCandidates(cls);
+      return el("label", { class: "blpick" }, el("span", {}, `${cls.toUpperCase()} baseline`),
+        el("select", { "aria-label": `${cls.toUpperCase()} baseline`, onchange: (e) => chooseBaseline(cls, e.target.value) },
+          list.map(({ key, p, c }) => el("option", { value: key, selected: key === cur }, `${c.name}${Object.keys(st.packs).length > 1 ? ` (${p.team.name})` : ""}${isRecord(c) ? ", record" : ""}${key === ctKey(cls) ? " · default" : ""}`)))); };
+    return el("div", { class: "blbar", title: "The car IC or EV starts from: its inputs go in the car, Reset comes back to them, and changes are counted from them (kept in this browser)" }, sel("ic"), sel("ev"));
+  }
+
   // ---------------------------------------------------------------- local teams and cars
   function localPack(teamId, base) {
     if (!st.local[teamId]) { const t = base || (st.packs[teamId] && st.packs[teamId].team); st.local[teamId] = { format: FORMAT, version: 1, team: Object.assign({}, t), cars: [] }; }
@@ -585,7 +638,8 @@ const CATALOG = (() => {
       num ? el("div", { class: "carnum " + (c.base === "ev" ? "ev" : "ic"), title: `Car number at ${num.comp || "competition"}` }, el("span", {}, "No."), String(num.n)) : null,
       el("div", { class: "tags" }, el("span", { class: "tag " + c.base }, c.base === "ev" ? "Electric" : "Combustion"), el("span", { class: "tag na" }, STATUS[c.status] || "Design"),
         isRecord(c) ? el("span", { class: "tag na", title: "A record: its own specs and competition results, not run on the CT-17 model" }, "Record") : null,
-        c._local ? el("span", { class: "tag na", title: "Only in this browser until it is exported or published" }, "Local") : null),
+        c._local ? el("span", { class: "tag na", title: "Only in this browser until it is exported or published" }, "Local") : null,
+        !c._teamDesign && blKey(c.base) === key ? el("span", { class: "tag bl", title: `The ${c.base.toUpperCase()} baseline (chosen above)` }, "Baseline") : null),
       el("h3", {}, c.name), el("div", { class: "muted small" }, [c.year, c.by ? `by ${c.by}` : null].filter(Boolean).join(" · ")),
       carPicture(c, accent),
       el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, fmtT(ev, "autocross"))), el("div", {}, el("dt", {}, "Accel"), el("dd", {}, fmtT(ev, "acceleration"))),
@@ -742,7 +796,7 @@ const CATALOG = (() => {
         el("input", { type: "file", multiple: true, hidden: true, accept: ".zip,.sldasm,.slddrw,.sldprt,.pdf,.png,.jpg,.jpeg,.webp,.svg,.step,.stp,.stl,.iges,.igs", onchange: (e) => { const fl = [...e.target.files]; e.target.value = ""; if (fl.length) importCar(fl).catch((er) => { st.msg = "Not imported: " + (er.message || er); render(); }); } })),
       el("label", { class: "btn ghost-light small" }, "Import pack", fileIn));
     const head = el("section", { class: "panel bp" }, ...frame(), el("span", { class: "kicker" }, `Garage · ${teams.length} team${teams.length === 1 ? "" : "s"} · ${teams.reduce((n, p) => n + p.cars.length, 0)} cars`),
-      el("h2", {}, "The catalog"), el("p", {}, "Every team's cars on one vehicle model. Open a car to analyze it, compare up to four, or add your own team and keep its catalog here; export the pack to share it."), bar,
+      el("h2", {}, "The catalog"), el("p", {}, "Every team's cars on one vehicle model. Open a car to analyze it, compare up to four, or add your own team and keep its catalog here; export the pack to share it. Choose the car IC and EV start from:"), baselinePicker(), bar,
       st.msg ? el("div", { class: "gmsg" }, st.msg, el("button", { class: "x", "aria-label": "Dismiss", onclick: () => { st.msg = ""; render(); } }, "×")) : null);
     const sections = groups.map(([p, cars]) => {
       const t = p.team, col = (t.colors && t.colors.accent) || "var(--orange)";
@@ -761,5 +815,5 @@ const CATALOG = (() => {
     return [head, form, compareTable(), ...sections].filter(Boolean);
   }
 
-  return { page, load, open, addCar, exportPack, importFile, state: st };
+  return { page, load, open, addCar, exportPack, importFile, applyBaseline, chooseBaseline, state: st };
 })();

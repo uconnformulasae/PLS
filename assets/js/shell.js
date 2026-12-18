@@ -168,7 +168,13 @@ render = function () {
 // ------------------------------------------------------------------ shared bits
 const frame = (...kids) => [el("i", { class: "tick tl" }), el("i", { class: "tick tr" }), el("i", { class: "tick bl" }), el("i", { class: "tick br" }), ...kids];
 const totalPoints = (res) => Object.values(res.events || {}).reduce((a, e) => a + (e.points || 0), 0);
-const carName = (c) => (c === "ev" ? "CT-17 EV" : "CT-17 IC");
+const carName = (c) => (S.baseName && S.baseName[c]) || (c === "ev" ? "CT-17 EV" : "CT-17 IC");   // the baseline car (Garage)
+/* What the results on screen are: the site's CT-17 run (nothing run yet), the chosen baseline's run, or a run with
+   changes. -> [car name, what it is] */
+const resultsOf = (c) => { const a = (S.applied && S.applied[c]) || {}, ct = c === "ev" ? "CT-17 EV" : "CT-17 IC";
+  if (!Object.keys(a).length) return [ct, "Michigan 2026 baseline"];
+  if (S.baseName && S.baseName[c] && JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(S.baseOv[c] || {}).sort())) return [S.baseName[c], "your baseline"];
+  return [carName(c), "your last run"]; };
 const SPEED = ["#6d5cf6", "#3b82f6", "#2dd4bf", "#a3e635", "#facc15", "#f97316", "#ef4444"];
 function speedColor(f) {                                     // 0..1 -> the legend's gradient
   f = Math.max(0, Math.min(1, f)) * (SPEED.length - 1); const i = Math.min(SPEED.length - 2, Math.floor(f)), t = f - i;
@@ -197,7 +203,7 @@ function hero() {
   const tile = (e) => el("button", { class: "stat ev-" + e, title: `Show the ${HERO_NAME[e].toLowerCase()} track`, onclick: () => show(e) },
     el("b", {}, t(e)), el("span", {}, HERO_NAME[e]));
   const copy = el("div", { class: "copy" },
-    el("span", { class: "kicker" }, `${carName(car)} · Michigan 2026 baseline`),
+    el("span", { class: "kicker" }, resultsOf(car).join(" · ")),
     el("h1", { html: "Design.<br>Simulate.<br><em>Go faster.</em>" }),
     el("p", {}, "UConn Formula SAE's predictive lap simulation. Build the car subsystem by subsystem, run all four dynamic events and see the points at Michigan, all in your browser."),
     el("div", { class: "ctas" },
@@ -294,7 +300,7 @@ function garagePage() {
     const r = d && d.result, ev = (r && r.events) || {}, f = (e) => (ev[e] && ev[e].time_s != null ? ev[e].time_s.toFixed(2) + " s" : "…");
     return el("button", { class: "carcard" + (c === S.car ? " cur" : ""), onclick: () => { location.hash = `${c}/overview`; } },
       el("span", { class: "tag " + c }, c === "ev" ? "Electric" : "Combustion"),
-      el("h3", {}, carName(c)), carSvg(),
+      el("h3", {}, resultsOf(c)[0]), carSvg(),
       el("dl", {}, el("div", {}, el("dt", {}, "Autocross"), el("dd", {}, f("autocross"))), el("div", {}, el("dt", {}, "Acceleration"), el("dd", {}, f("acceleration"))),
         el("div", {}, el("dt", {}, "Mass"), el("dd", {}, r && r.mass_kg ? r.mass_kg.toFixed(0) + " kg" : "…")),
         el("div", {}, el("dt", {}, "Dynamic Points"), el("dd", {}, r ? totalPoints(r).toFixed(0) : "…"))));

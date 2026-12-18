@@ -11,6 +11,9 @@ const S = {
   base: { ic: null, ev: null },          // baseline result, for "vs baseline"
   overrides: { ic: {}, ev: {} },         // edited inputs, not yet run
   applied: { ic: {}, ev: {} },           // inputs of the result on screen
+  baseOv: { ic: {}, ev: {} },            // the chosen baseline car's inputs (Garage; {} = the CT-17 model as it is)
+  baseName: { ic: null, ev: null },      // its name (null: the CT-17)
+  baseDone: { ic: false, ev: false },    // the chosen baseline put in the car once this visit
   hidden: JSON.parse(localStorage.getItem("lapsim.hidden") || "{}"),   // visual id -> true when switched off
   explorer: { x: "s", channels: ["v", "ax", "ay"], color: "v" },
   busy: false, meta: {},
@@ -694,12 +697,15 @@ function call(fn, args) {
   });
 }
 const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+/* The inputs changed from the baseline car (the CT-17, or the car chosen in the Garage). */
+const changedFromBase = (car) => { const o = S.overrides[car], b = S.baseOv[car] || {}, keys = new Set([...Object.keys(o), ...Object.keys(b)]);
+  let n = 0; for (const k of keys) if (JSON.stringify(o[k]) !== JSON.stringify(b[k])) n++; return n; };
 function pending() {
-  const n = Object.keys(S.overrides[S.car]).length, dirty = !same(S.overrides[S.car], S.applied[S.car]);
-  $("#changes").hidden = !n; $("#changes").textContent = `${n} input${n === 1 ? "" : "s"} changed`;
+  const n = changedFromBase(S.car), dirty = !same(S.overrides[S.car], S.applied[S.car]), bn = S.baseName[S.car];
+  $("#changes").hidden = !n; $("#changes").textContent = `${n} input${n === 1 ? "" : "s"} changed` + (bn ? ` from ${bn}` : "");
   $("#reset").hidden = !n;
   $("#runbar").hidden = !dirty || S.busy;
-  $("#runbar-text").textContent = n ? `${n} input${n === 1 ? "" : "s"} changed, results not updated` : "Inputs reset, results not updated";
+  $("#runbar-text").textContent = n ? `${n} input${n === 1 ? "" : "s"} changed, results not updated` : bn ? `${bn} is the baseline, results not updated` : "Inputs reset, results not updated";
   const lv = $("#live"); if (lv) { lv.classList.toggle("on", S.live); lv.setAttribute("aria-pressed", S.live); }
   schedulePreview();
   if (HOST) hostSync();
@@ -746,7 +752,7 @@ async function runSim() {
     const tick = setInterval(() => { if ($("#dot").classList.contains("busy") && worker) $("#status").textContent = $("#status").textContent.replace(/( \(\d+ s\))?$/, ` (${Math.round((performance.now() - t0) / 1000)} s)`); }, 1000);
     const r = await p.finally(() => clearInterval(tick));
     S.data[car].result = r; S.applied[car] = ov; BLOCK_OV[car] = {};
-    setStatus(`${car === "ic" ? "CT-17 IC" : "CT-17 EV"} simulated in your browser in ${((performance.now() - t0) / 1000).toFixed(1)} s` + (Object.keys(ov).length ? ` with ${Object.keys(ov).length} changed input(s)` : " (baseline inputs)"), "ok");
+    setStatus(`${carName(car)} simulated in your browser in ${((performance.now() - t0) / 1000).toFixed(1)} s` + (Object.keys(ov).length ? ` with ${Object.keys(ov).length} changed input(s)` : " (baseline inputs)"), "ok");
     if (S.car === car) render();
   } catch (e) { setStatus("Run failed: " + (e.message || e), "err"); }
   S.busy = false; $("#run").disabled = $("#run2").disabled = false; pending();
@@ -758,6 +764,8 @@ async function loadCar(car) {
   tagInputs(car);
   setStatus(Object.keys(S.applied[car]).length ? "Showing your last run" : "Showing the baseline (pre-computed). Change inputs and run to simulate in your browser.", "ok");
 }
+/* Reset: back to the baseline car's inputs (the CT-17's: none changed). */
+function resetInputs() { S.overrides[S.car] = JSON.parse(JSON.stringify(S.baseOv[S.car] || {})); if (typeof FR !== "undefined") delete FR._w[S.car]; render(); pending(); }
 async function setCar(car) {
   S.car = car; render();
   try { await loadCar(car); } catch (e) {
@@ -766,6 +774,8 @@ async function setCar(car) {
 <p>${String(e.message || e)}</p><p>From a checkout of the website repository (uconnformulasae/PLS) run <code>python .github/build.py --serve</code> and open <code>http://localhost:8000</code>.</p>` }));
     return;
   }
+  // the baseline chosen in the Garage goes in once a visit, before the team's adopted car (which only fills an empty car)
+  if (!HOST && !S.baseDone[car] && typeof CATALOG !== "undefined") { S.baseDone[car] = true; try { await CATALOG.applyBaseline(car); } catch (e) { console.warn("baseline", e); } }
   if (typeof teamOnCar === "function") await teamOnCar(car);                    // the team's drivers and adopted car
   if (typeof DR !== "undefined" && DR.chosen().id !== "design") DR.apply();      // the driver picked last time is still in the car
   render(); pending();
@@ -777,7 +787,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (c === "ic" || c === "ev") S.car = c; if (PAGES.some((x) => x.id === p)) S.page = p;
   document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => { location.hash = `${b.dataset.car}/${S.page}`; setCar(b.dataset.car); }));
   $("#run").onclick = $("#run2").onclick = runSim;
-  $("#reset").onclick = () => { S.overrides[S.car] = {}; if (typeof FR !== "undefined") delete FR._w[S.car]; render(); pending(); };
+  $("#reset").onclick = resetInputs;
   $("#live").onclick = () => { S.live = !S.live; localStorage.setItem("lapsim.live", S.live ? "1" : "0"); pending(); };
   // never from the cache: its build time is the ?v= every other data file and the bundle are fetched with
   try { const r = await fetch("assets/data/meta.json", { cache: "no-store" }); if (r.ok) S.meta = await r.json(); } catch (e) { /* optional */ }

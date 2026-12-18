@@ -16,10 +16,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="assets/css/app.css?v=df291d559f">
-<link rel="stylesheet" href="assets/css/theme.css?v=df291d559f">
-<link rel="stylesheet" href="assets/css/studios.css?v=df291d559f">
-<link rel="stylesheet" href="assets/css/mobile.css?v=df291d559f">
+<link rel="stylesheet" href="assets/css/app.css?v=53baa40a42">
+<link rel="stylesheet" href="assets/css/theme.css?v=53baa40a42">
+<link rel="stylesheet" href="assets/css/studios.css?v=53baa40a42">
+<link rel="stylesheet" href="assets/css/mobile.css?v=53baa40a42">
 <!-- three.js for the studio 3-D models (assets/js/studio3d.js); must come before any module script -->
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
 </head>
@@ -31,8 +31,8 @@
   </div>
   <div class="top-controls">
     <div class="seg" role="tablist" aria-label="Car">
-      <button role="tab" data-car="ic" class="on">CT-17 IC</button>
-      <button role="tab" data-car="ev">CT-17 EV</button>
+      <button role="tab" data-car="ic" class="on" title="The combustion car (baseline: choose it in the Garage)">IC</button>
+      <button role="tab" data-car="ev" title="The electric car (baseline: choose it in the Garage)">EV</button>
     </div>
     <button id="run" class="btn primary" title="Run the simulation with the current inputs">Run simulation</button>
   </div>
@@ -62,36 +62,36 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
-<script src="assets/js/app.js?v=df291d559f" defer></script>
-<script src="assets/js/editors.js?v=df291d559f" defer></script>
+<script src="assets/js/app.js?v=53baa40a42" defer></script>
+<script src="assets/js/editors.js?v=53baa40a42" defer></script>
 <script type="module">import * as C from "./assets/ws/core/composite.js"; window.COMPOSITE = C;</script>
-<script src="assets/js/wings.js?v=df291d559f" defer></script>
-<script src="assets/js/wingstory.js?v=df291d559f" defer></script>
-<script src="assets/js/wingstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/enginestudio.js?v=df291d559f" defer></script>
-<script src="assets/js/diffstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/suspstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/studiokit.js?v=df291d559f" defer></script>
-<script src="assets/js/cfd3d.js?v=df291d559f" defer></script>
-<script src="assets/js/tirestudio.js?v=df291d559f" defer></script>
-<script src="assets/js/brakestudio.js?v=df291d559f" defer></script>
-<script src="assets/js/chassisstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/gearstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/coolstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/edrivestudio.js?v=df291d559f" defer></script>
-<script src="assets/js/packstudio.js?v=df291d559f" defer></script>
-<script src="assets/js/aerostudio.js?v=df291d559f" defer></script>
-<script src="assets/js/workbench.js?v=df291d559f" defer></script>
-<script src="assets/js/multibody.js?v=df291d559f" defer></script>
-<script src="assets/js/topology.js?v=df291d559f" defer></script>
-<script src="assets/js/penalties.js?v=df291d559f" defer></script>
-<script src="assets/js/catalog.js?v=df291d559f" defer></script>
-<script src="assets/js/fullcar.js?v=df291d559f" defer></script>
-<script src="assets/js/optimizer.js?v=df291d559f" defer></script>
-<script src="assets/js/analyses.js?v=df291d559f" defer></script>
-<script src="assets/js/race.js?v=df291d559f" defer></script>
-<script src="assets/js/studios.js?v=df291d559f" defer></script>
-<script src="assets/js/shell.js?v=df291d559f" defer></script>
-<script src="assets/js/pwa.js?v=df291d559f" defer></script>
+<script src="assets/js/wings.js?v=53baa40a42" defer></script>
+<script src="assets/js/wingstory.js?v=53baa40a42" defer></script>
+<script src="assets/js/wingstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/enginestudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/diffstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/suspstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/studiokit.js?v=53baa40a42" defer></script>
+<script src="assets/js/cfd3d.js?v=53baa40a42" defer></script>
+<script src="assets/js/tirestudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/brakestudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/chassisstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/gearstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/coolstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/edrivestudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/packstudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/aerostudio.js?v=53baa40a42" defer></script>
+<script src="assets/js/workbench.js?v=53baa40a42" defer></script>
+<script src="assets/js/multibody.js?v=53baa40a42" defer></script>
+<script src="assets/js/topology.js?v=53baa40a42" defer></script>
+<script src="assets/js/penalties.js?v=53baa40a42" defer></script>
+<script src="assets/js/catalog.js?v=53baa40a42" defer></script>
+<script src="assets/js/fullcar.js?v=53baa40a42" defer></script>
+<script src="assets/js/optimizer.js?v=53baa40a42" defer></script>
+<script src="assets/js/analyses.js?v=53baa40a42" defer></script>
+<script src="assets/js/race.js?v=53baa40a42" defer></script>
+<script src="assets/js/studios.js?v=53baa40a42" defer></script>
+<script src="assets/js/shell.js?v=53baa40a42" defer></script>
+<script src="assets/js/pwa.js?v=53baa40a42" defer></script>
 </body>
 </html>
