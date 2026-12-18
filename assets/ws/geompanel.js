@@ -70,7 +70,7 @@ function axleSection(app, M) {
 
 function frameSection(app, M) {
   if (!M.frame?.nodes) return null;
-  const st = frameStations(M), N = M.frame.nodes.map((n) => [-n[0], -n[1], n[2]]), B = M.G.frame.nodes.map((n) => -n[0]);
+  const st = frameStations(M), N = M.frame.nodes.map((n) => [-n[0], -n[1], n[2]]), B = (M.G.frame?.nodes?.length === M.frame.nodes.length ? M.G.frame.nodes : M.frame.nodes).map((n) => -n[0]);   // an imported frame is its own reference
   const xs = N.map((p) => p[0]), ys = N.map((p) => p[1]), zs = N.map((p) => p[2]), span = (a) => ((Math.max(...a) - Math.min(...a)) * 1000).toFixed(0);
   const rows = st.map((ids, k) => { const x = ids.reduce((t, i) => t + N[i][0], 0) / ids.length, b = ids.reduce((t, i) => t + B[i], 0) / ids.length;
     return num(`Station ${k + 1} (${ids.length} joints)`, (x * 1000).toFixed(1), "mm", (v) => { const dx = v / 1000 - x, mv = {}; ids.forEach((i) => (mv[i] = [N[i][0] + dx, N[i][1], N[i][2]])); app.store.exec(frameCmd(app, M, mv, `Frame station ${k + 1} → x ${v} mm`)); },

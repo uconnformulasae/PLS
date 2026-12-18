@@ -168,7 +168,7 @@ render = function () {
 // ------------------------------------------------------------------ shared bits
 const frame = (...kids) => [el("i", { class: "tick tl" }), el("i", { class: "tick tr" }), el("i", { class: "tick bl" }), el("i", { class: "tick br" }), ...kids];
 const totalPoints = (res) => Object.values(res.events || {}).reduce((a, e) => a + (e.points || 0), 0);
-const carName = (c) => (S.baseName && S.baseName[c]) || (c === "ev" ? "CT-17 EV" : "CT-17 IC");   // the baseline car (Garage)
+const carName = (c) => runCarName(c);   // the car in the slot: opened in the Garage (e.g. CT-18 IC), else the baseline (app.js)
 /* What the results on screen are: the site's CT-17 run (nothing run yet), the chosen baseline's run, or a run with
    changes. -> [car name, what it is] */
 const resultsOf = (c) => { const a = (S.applied && S.applied[c]) || {}, ct = c === "ev" ? "CT-17 EV" : "CT-17 IC";
@@ -217,7 +217,7 @@ function hero() {
   const dots = el("div", { class: "segbar evdots", style: "grid-column:1/-1" }, ...HERO_EVENTS.map((e) =>
     el("button", { title: HERO_NAME[e], "aria-label": `Show ${HERO_NAME[e]}`, onclick: () => show(e) })));
   const box = el("section", { class: "hero bp" }, ...frame(), el("div", { class: "hdrrow", style: "grid-column:1/-1" },
-    el("span", {}, "Predictive lap sim"), mid, el("span", {}, carName(car))), dots, copy, viz);
+    el("span", {}, "Predictive lap sim"), mid, el("span", {}, resultsOf(car)[0])), dots, copy, viz);
   let dir = 0;
   function show(e) {
     const k = HERO_EVENTS.indexOf(e); if (k < 0) return;

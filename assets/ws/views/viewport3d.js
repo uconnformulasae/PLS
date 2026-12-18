@@ -77,7 +77,8 @@ export class Viewport3D {
       const movedR = new Set([...Object.keys(ov[a] || {}).filter((n) => !ov[a + "_right"]?.[n]), ...Object.keys(ov[a + "_right"] || {}).filter((n) => { const r = ov[a + "_right"][n], b = H.points[n]; return !b || r.some((v, k) => Math.abs(v - b[k]) > 1e-7); })]);
       axles[a] = { pts, ptsR, wheel: w, moved: new Set(Object.keys(ov[a] || {})), movedR };
     }
-    return { axles, links: g.hardpoints.links, names: g.hardpoints.names, frame: g.frame };
+    const fr = app.store.s.overrides[app.store.s.car]["geom:frame"];   // the frame in the car: imported or edited, else the baseline
+    return { axles, links: g.hardpoints.links, names: g.hardpoints.names, frame: fr ? Object.assign({}, fr, { sizes: fr.sizes || g.frame?.sizes }) : g.frame };
   }
 
   build() {

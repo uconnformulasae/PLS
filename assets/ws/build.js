@@ -384,13 +384,39 @@ panels.register({
   },
 });
 
+/* A frame in the car (imported or edited) changes its mass and CG when the lap runs (bridge _apply_frame →
+   fsae_frame.lapsim.swap_frame: the rest of the car keeps its mass and position). The summary shows the same numbers:
+   frame_eval gives the frame's mass and CG next to the baseline frame's, then swapFrame does what swap_frame does. */
+const frameFx = {};                                   // car -> { key, r } of the last frame_eval, or { key, pending }
+const frameKey = (st) => (st ? JSON.stringify([st.nodes, st.tubes, st.sizes, st.materials]) : "");
+function frameEffect(app, car) {
+  const st = app.store.s.overrides[car]["geom:frame"]; if (!st) return null;
+  const key = frameKey(st), c = frameFx[car];
+  if (c?.key === key) return c.r || null;
+  if (!app.engine.starting) return null;              // never start the engine just to draw the summary
+  frameFx[car] = { key, pending: true };
+  app.engine.call("frame_eval", [st, null, car]).then((r) => { if (frameFx[car]?.key === key) { frameFx[car].r = r; app.store.set({ parts: Date.now() }); } },
+    (e) => { if (frameFx[car]?.key === key) delete frameFx[car]; app.log(`Frame mass: ${e.message || e}`, "warn"); });
+  return null;
+}
+function swapFrame(r, m, d, fw, ch, wb) {
+  const old = r.base, mo = old.mass, mn = r.mass, m0 = m + d, m1 = m0 + mn - mo, x0 = (1 - fw) * wb;
+  const x1 = (m0 * x0 - mo * old.cg[0] + mn * r.cg[0]) / m1, h1 = (m0 * ch - mo * old.cg[2] + mn * r.cg[2]) / m1;
+  return { m: m + mn - mo, fw: 1 - x1 / wb, ch: h1, dm: mn - mo };
+}
+
 function carSummary(app) {
   const s = app.store.s, B = app.bundle(), ov = s.overrides[s.car], inp = (k) => B.schema.inputs.find((i) => i.key === k), v = (k) => (k in ov ? ov[k] : inp(k)?.value);
-  const m = v("vehicle:mass.mass_no_driver"), d = v("vehicle:mass.driver_mass");
+  const d = v("vehicle:mass.driver_mass"), fx = frameEffect(app, s.car);
+  let m = v("vehicle:mass.mass_no_driver"), fw = v("vehicle:mass.front_weight_fraction"), ch = v("vehicle:mass.cg_height");
+  const fr = fx && swapFrame(fx, m, d, fw, ch, v("vehicle:geometry.wheelbase"));
+  if (fr) ({ m, fw, ch } = fr);
+  const note = ov["geom:frame"] ? el("div", { class: "muted small", style: "grid-column: 1 / -1" }, fr ? `Includes the frame in the car: ${fmt(fx.mass)} kg of tube against the baseline's ${fmt(fx.base.mass)} kg (${fr.dm >= 0 ? "+" : ""}${fmt(fr.dm, 3)} kg), as the run applies it.`
+    : frameFx[s.car]?.pending ? "Working out the new frame's mass…" : "A new frame is in the car: its mass is added when you run (or start the engine) and shown here then.") : null;
   return el("div", { class: "bsum" },
     el("div", {}, el("span", {}, "Mass, no driver"), el("b", {}, `${fmt(m)} kg`)), el("div", {}, el("span", {}, "With driver"), el("b", {}, `${fmt(m + d)} kg`)),
-    el("div", {}, el("span", {}, "Front weight"), el("b", {}, `${fmt(100 * v("vehicle:mass.front_weight_fraction"), 3)} %`)), el("div", {}, el("span", {}, "CG height"), el("b", {}, `${fmt(1000 * v("vehicle:mass.cg_height"), 4)} mm`)),
-    el("div", {}, el("span", {}, "Changed inputs"), el("b", {}, String(Object.keys(ov).length))), el("div", {}, el("span", {}, "Imported parts"), el("b", {}, String(parts.list.filter((p) => p.car === s.car).length))));
+    el("div", {}, el("span", {}, "Front weight"), el("b", {}, `${fmt(100 * fw, 3)} %`)), el("div", {}, el("span", {}, "CG height"), el("b", {}, `${fmt(1000 * ch, 4)} mm`)),
+    el("div", {}, el("span", {}, "Changed inputs"), el("b", {}, String(Object.keys(ov).length))), el("div", {}, el("span", {}, "Imported parts"), el("b", {}, String(parts.list.filter((p) => p.car === s.car).length))), note);
 }
 
 function partEditor(app, p) {

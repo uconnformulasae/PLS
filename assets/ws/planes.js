@@ -232,7 +232,7 @@ const setActive = (app, id) => { prefs.put("planes.active." + app.store.s.car, i
 
 /* Frame stations: frame joints grouped along x (≥ 4 joints, gaps under 25 mm), each with a plane fitted through them. */
 function frameStations(M) {
-  const N = M.G.frame?.nodes; if (!N) return [];
+  const N = (M.frame || M.G.frame)?.nodes; if (!N) return [];   // the frame in the car: an imported frame has its own joints
   const xs = N.map((n, i) => [-n[0], i]).sort((a, b) => a[0] - b[0]), groups = []; let cur = [];
   for (const q of xs) { if (cur.length && q[0] - cur[cur.length - 1][0] > 0.025) { groups.push(cur); cur = []; } cur.push(q); }
   if (cur.length) groups.push(cur);
@@ -450,7 +450,8 @@ function resetPoint(app, M, id) {
   if (q.kind === "hp") { const b = rigidMode() !== "off" && bodyOf(q), names = (b ? BODIES[b] : [q.name]), H = G.hardpoints, ch = {};
     for (const t of targetsOf(q.corner)) { const c = cornerOf(t); if (!H[c.axle]) continue; ch[t] = Object.fromEntries(names.filter((n) => H[c.axle].points[n]).map((n) => [n, H[c.axle].points[n].slice()])); }
     app.store.exec(cornersCmd(app, ch, `${b ? cap(b) : q.short} back to the CAD · ${Object.keys(ch).join(", ")}`)); void ov; }
-  else if (q.kind === "fn") { const b = G.frame.nodes[q.i]; commit(app, M, id, [-b[0], -b[1], b[2]], ""); }
+  else if (q.kind === "fn") { const F = ov["geom:frame"], b = (!F || F.nodes.length === G.frame.nodes.length) ? G.frame.nodes[q.i] : null;   // an imported frame has no baseline joint to go back to
+    if (b) commit(app, M, id, [-b[0], -b[1], b[2]], ""); else app.log("This frame was imported: its joints have no baseline position to go back to (undo the import instead).", "warn"); }
   else if (q.kind === "wc") app.store.exec(multi(`${q.label} back to the config`, [`vehicle:geometry.track_${q.axle}`, ...(q.axle === "rear" ? ["vehicle:geometry.wheelbase"] : [])].map((k) => setInput(car, k, undefined))));
   else if (q.kind === "cg") app.store.exec(multi("CG back to the config", ["vehicle:mass.front_weight_fraction", "vehicle:mass.cg_height"].map((k) => setInput(car, k, undefined))));
   else if (q.kind === "wl" || q.kind === "wt") app.store.exec(wingCmd(app, q.name, { dx: null, dz: null, angle: null, chord: null }, `${q.name} back to the CAD`));

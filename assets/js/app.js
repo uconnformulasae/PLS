@@ -742,6 +742,13 @@ const lapsimEmbed = HOST && {
   lastRun(car) { const r = HOST.lastResult(car); if (r) lapsimEmbed.result(car, r.result, r.inputs); },
   resize() { document.querySelectorAll(".js-plotly-plot").forEach((n) => { if (n.offsetParent) Plotly.Plots.resize(n); }); },
 };
+/* The name of the car whose inputs are in the IC or EV slot: the Garage car last opened or chosen as the baseline
+   (catalog.js sets S.catalogCar, e.g. "CT-18 IC"), else the Garage baseline's name, else the CT-17. Used by the run
+   status line here and by shell.js's labels. */
+function runCarName(c) {
+  const g = S.catalogCar; if (g && g.base === c && g.car) return g.car;
+  return (S.baseName && S.baseName[c]) || (c === "ev" ? "CT-17 EV" : "CT-17 IC");
+}
 async function runSim() {
   if (HOST) return HOST.runSim();                     // the workspace runs it, keeps the run and sends the result back
   if (S.busy) return;
@@ -752,7 +759,7 @@ async function runSim() {
     const tick = setInterval(() => { if ($("#dot").classList.contains("busy") && worker) $("#status").textContent = $("#status").textContent.replace(/( \(\d+ s\))?$/, ` (${Math.round((performance.now() - t0) / 1000)} s)`); }, 1000);
     const r = await p.finally(() => clearInterval(tick));
     S.data[car].result = r; S.applied[car] = ov; BLOCK_OV[car] = {};
-    setStatus(`${carName(car)} simulated in your browser in ${((performance.now() - t0) / 1000).toFixed(1)} s` + (Object.keys(ov).length ? ` with ${Object.keys(ov).length} changed input(s)` : " (baseline inputs)"), "ok");
+    setStatus(`${runCarName(car)} simulated in your browser in ${((performance.now() - t0) / 1000).toFixed(1)} s` + (Object.keys(ov).length ? ` with ${Object.keys(ov).length} changed input(s)` : " (baseline inputs)"), "ok");
     if (S.car === car) render();
   } catch (e) { setStatus("Run failed: " + (e.message || e), "err"); }
   S.busy = false; $("#run").disabled = $("#run2").disabled = false; pending();
@@ -765,7 +772,9 @@ async function loadCar(car) {
   setStatus(Object.keys(S.applied[car]).length ? "Showing your last run" : "Showing the baseline (pre-computed). Change inputs and run to simulate in your browser.", "ok");
 }
 /* Reset: back to the baseline car's inputs (the CT-17's: none changed). */
-function resetInputs() { S.overrides[S.car] = JSON.parse(JSON.stringify(S.baseOv[S.car] || {})); if (typeof FR !== "undefined") delete FR._w[S.car]; render(); pending(); }
+function resetInputs() { S.overrides[S.car] = JSON.parse(JSON.stringify(S.baseOv[S.car] || {}));
+  if (S.catalogCar && S.catalogCar.base === S.car && S.catalogCar.car !== S.baseName[S.car]) S.catalogCar = null;   // back to the baseline: no longer the car opened from the Garage
+  if (typeof FR !== "undefined") delete FR._w[S.car]; render(); pending(); }
 async function setCar(car) {
   S.car = car; render();
   try { await loadCar(car); } catch (e) {
