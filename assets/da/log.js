@@ -115,7 +115,7 @@ export function si(S, role) {
   const c = S.ch[n], u = (c.unit || "").toLowerCase().trim();
   let k = TO_SI[u];
   if (k === undefined) {
-    if (role === "speed") k = median(c.data) > 60 ? 1 / 3.6 : 1;          // unlabelled: km/h if it looks like it
+    if (role === "speed") k = median(c.data) > 60 ? 1 / 3.6 : 1;          // unlabeled: km/h if it looks like it
     else if (role === "ax" || role === "ay") k = maxAbs(c.data) < 4 ? 9.80665 : 1;   // in g if it looks like it
     else k = 1;
   }
@@ -124,7 +124,7 @@ export function si(S, role) {
 const median = (a) => { const b = Float64Array.from(a).sort(); return b[b.length >> 1] || 0; };
 const maxAbs = (a) => { let m = 0; for (const v of a) if (Math.abs(v) > m) m = Math.abs(v); return m; };
 
-/* Distance (from speed if the log has none), GPS position in metres, and accelerations from GPS if the log has none. */
+/* Distance (from speed if the log has none), GPS position in meters, and accelerations from GPS if the log has none. */
 export function derive(S) {
   const t = S.t, n = t.length, put = (name, unit, data, role) => { S.ch[name] = { unit, data, kind: "derived", role }; if (role) S.roles[role] = name; };
   const v = si(S, "speed");

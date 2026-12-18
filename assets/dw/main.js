@@ -6,7 +6,7 @@
    Middle  the sheet. Click an element to select it, drag to move it (views, dimensions, hole callouts, notes, tables;
            a hole dragged moves the hole), arrow keys nudge, Delete hides (or removes what you added), Ctrl/⌘ Z / Y.
            Add: notes, leaders, linear and angle dimensions (ends snap to holes), GD&T frames, datums, balloons,
-           surface finish, centre lines, holes.
+           surface finish, center lines, holes.
    Right   the selection's properties: values (a hole-position dimension drives the hole), tolerances (symmetric,
            deviation, limits, basic, reference), text, prefix / suffix, decimals, offsets, sizes, angles; with
            nothing selected, the drawing: title block, units, scale, paper, orientation (face, turn, datum),
@@ -67,7 +67,7 @@ async function openDoc(id) {
   $("#dw-export button").disabled = false;
   render(); drawLib();
   if (!st.M) return;
-  status(`${d.name}: ${st.M.holes.length} hole(s) facing the front view${st.M.side.length ? `, ${st.M.side.length} on other faces (turn the part to dimension them)` : ""}. Click an element to edit it, drag to move it.`, "ok");
+  status(`${d.name}: ${st.M.holes.length} hole(s) facing the front view${st.M.side.length ? `, ${st.M.side.length} on other faces (turn the part to dimension them)` : ""}. ${COARSE ? "Tap an element to edit it; tap it again and drag to move it." : "Click an element to edit it, drag to move it."}`, "ok");
 }
 
 // ------------------------------------------------------------------ drawing the sheet
@@ -90,38 +90,49 @@ function render() {
 function mark() { const svg = $("#dw-paper svg"); if (!svg) return; svg.querySelectorAll("g.sel").forEach((g) => g.classList.remove("sel")); if (st.sel) svg.querySelectorAll(`g[data-id="${CSS.escape(st.sel)}"]`).forEach((g) => g.classList.add("sel")); }
 function sizePaper() {
   const c = $("#dw-canvas"), p = $("#dw-paper"); if (!c || !p) return;
-  const fit = Math.max(320, Math.min(c.clientWidth - 40, (c.clientHeight - 40) * 297 / 210));
+  const fit = Math.max(200, Math.min(c.clientWidth - 40, (c.clientHeight - 40) * 297 / 210));
   p.style.width = Math.round(fit * st.zoom) + "px";
 }
 function drawEmpty() {
   if ($(".dw-empty")) return;
   $("#dw-canvas").append(el("div", { class: "dw-empty" },
     el("h2", {}, "Machining drawings"),
-    el("p", {}, "Open a part designed in the lap sim (left: the Build workspace's parts; Topology's Drawing button sends its optimized part here), or import a CAD file: STEP, IGES, SolidWorks .SLDPRT / .SLDASM, STL, OBJ, glTF. Drop a file anywhere on the page."),
+    el("p", {}, `Open a part designed in the lap sim (${matchMedia("(max-width: 820px)").matches ? "below" : "left"}: the Build workspace's parts; Topology's Drawing button sends its optimized part here), or import a CAD file: STEP, IGES, SolidWorks .SLDPRT / .SLDASM, STL, OBJ, glTF.${COARSE ? "" : " Drop a file anywhere on the page."}`),
     el("p", {}, "Every view, dimension, tolerance, hole, note and the title block can be changed on the sheet; export PDF, DXF, SVG, PNG or the drawing file."),
     el("button", { class: "btn primary", onclick: () => $("#dw-file").click() }, "Import a part…"),
     el("a", { class: "btn", href: "workspace.html#topology", style: "text-decoration:none" }, "Design a part with topology optimization ↗")));
 }
 
 // ------------------------------------------------------------------ toolbar: sheets, zoom, add, undo
-const ADD = [["note", "Note"], ["leader", "Leader"], ["dim", "Dimension"], ["angle", "Angle"], ["gdt", "GD&T"], ["datum", "Datum"], ["balloon", "Balloon"], ["finish", "Finish"], ["centerline", "Centre line"]];
+const ADD = [["note", "Note"], ["leader", "Leader"], ["dim", "Dimension"], ["angle", "Angle"], ["gdt", "GD&T"], ["datum", "Datum"], ["balloon", "Balloon"], ["finish", "Finish"], ["centerline", "Center line"]];
 const CLICKS = { dim: 2, leader: 2, balloon: 2, centerline: 2 };
-const HELP = { note: "Click where the note goes.", leader: "Click the feature (a hole snaps), then where the text goes.", dim: "Click the first end (a hole snaps), then the second.", angle: "Click the vertex of the angle.",
+const COARSE = matchMedia("(pointer: coarse)").matches;          // a touch screen: "tap", and no Esc key to cancel with
+const HELP0 = { note: "Click where the note goes.", leader: "Click the feature (a hole snaps), then where the text goes.", dim: "Click the first end (a hole snaps), then the second.", angle: "Click the vertex of the angle.",
   gdt: "Click where the frame goes.", datum: "Click the feature the datum is on.", balloon: "Click the feature (a hole snaps), then where the balloon goes.", finish: "Click the surface.", centerline: "Click both ends." };
+const HELP = Object.fromEntries(Object.entries(HELP0).map(([k, t]) => [k, COARSE ? t.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap") : t]));
+const CANCEL_HINT = COARSE ? " (Cancel stops)" : " (Esc cancels)";
+function cancelPlace() { st.placing = null; st.pend = null; render(); status("Canceled", ""); }
 function drawTools() {
   const T = $("#dw-tools"); T.replaceChildren();
   const d = !!st.doc, b = (t, on, o = {}) => el("button", { onclick: on, disabled: !d || o.disabled, class: o.on ? "on" : null, title: o.title || null }, t);
-  T.append(
+  const r = st.sel && regOf(st.sel), narrow = matchMedia("(max-width: 820px)").matches;
+  const addMenu = () => { const m = el("div", { class: "dw-menu" }), pop = el("div", { class: "dw-pop" },
+      ...ADD.map(([k, t]) => el("button", { onclick: () => { m.classList.remove("open"); startPlace(k); } }, t, el("small", {}, HELP[k]))),
+      el("button", { onclick: () => { m.classList.remove("open"); addHole(); } }, "Hole", el("small", {}, "A new hole in the front view (then drag it, or type its position)")));
+    m.append(el("button", { disabled: !d, class: st.placing ? "on" : null, onclick: (e) => { e.stopPropagation(); m.classList.toggle("open"); } }, st.placing ? `Adding: ${(ADD.find((a) => a[0] === st.placing) || [, ""])[1]}` : "Add ▾"), pop); return m; };
+  T.append(...[
+    st.placing ? el("div", { class: "grp" }, b("✕ Cancel", cancelPlace, { title: "Stop adding (Esc)" }))
+      : r && r.kind !== "fixed" ? el("div", { class: "grp" }, el("button", { class: "warn", onclick: removeSel, title: "Delete or Backspace" }, r.kind.startsWith("anno:") || (r.kind === "hole" && E().holes?.[st.sel.slice(5)]?.added) ? "Remove" : "Hide")) : null,
     el("div", { class: "grp" }, ...(st.cur ? st.cur.svgs : [0, 0]).map((_, i) => b(`Sheet ${i + 1}`, () => { st.sheet = i; st.sel = null; render(); }, { on: d && st.sheet === i }))),
-    el("div", { class: "grp" }, el("span", { class: "lbl" }, "Zoom"), b("−", () => zoomBy(1 / 1.25)), b("Fit", () => { st.zoom = 1; sizePaper(); }), b("+", () => zoomBy(1.25)), b("1:1 mm", () => { const p = $("#dw-paper"); st.zoom = (297 * 96 / 25.4) / (p.clientWidth / st.zoom); sizePaper(); }, { title: "The sheet at its printed size on a 96 dpi screen" })),
-    el("div", { class: "grp" }, b("↶ Undo", undo, { disabled: !st.undo.length, title: "Ctrl/⌘ Z" }), b("↷ Redo", redo, { disabled: !st.redo.length, title: "Ctrl/⌘ Y or Shift Z" })),
-    el("div", { class: "grp" }, el("span", { class: "lbl" }, "Add"), ...ADD.map(([k, t]) => b(t, () => startPlace(k), { on: st.placing === k, title: HELP[k] })),
-      b("Hole", addHole, { title: "A new hole in the front view (then drag it, or type its position)" })));
+    el("div", { class: "grp" }, narrow ? null : el("span", { class: "lbl" }, "Zoom"), b("−", () => zoomBy(1 / 1.25)), b("Fit", () => { st.zoom = 1; sizePaper(); }), b("+", () => zoomBy(1.25)), narrow ? null : b("1:1 mm", () => { const p = $("#dw-paper"); st.zoom = (297 * 96 / 25.4) / (p.clientWidth / st.zoom); sizePaper(); }, { title: "The sheet at its printed size on a 96 dpi screen" })),
+    el("div", { class: "grp" }, b(narrow ? "↶" : "↶ Undo", undo, { disabled: !st.undo.length, title: "Undo (Ctrl/⌘ Z)" }), b(narrow ? "↷" : "↷ Redo", redo, { disabled: !st.redo.length, title: "Redo (Ctrl/⌘ Y or Shift Z)" })),
+    narrow ? el("div", { class: "grp" }, addMenu()) : el("div", { class: "grp" }, el("span", { class: "lbl" }, "Add"), ...ADD.map(([k, t]) => b(t, () => startPlace(k), { on: st.placing === k, title: HELP[k] })),
+      b("Hole", addHole, { title: "A new hole in the front view (then drag it, or type its position)" }))].filter(Boolean));
 }
 function zoomBy(k) { st.zoom = Math.max(0.3, Math.min(8, st.zoom * k)); sizePaper(); }
 function startPlace(type) {
-  if (st.placing === type) { st.placing = null; st.pend = null; render(); status("Cancelled", ""); return; }
-  st.placing = type; st.pend = null; st.sel = null; render(); status(HELP[type] + " (Esc cancels)", "busy");
+  if (st.placing === type) { cancelPlace(); return; }
+  st.placing = type; st.pend = null; st.sel = null; render(); status(HELP[type] + CANCEL_HINT, "busy");
 }
 function addHole() {
   const M = st.M, n = Math.max(0, ...Object.keys(E().holes || {}).filter((k) => /^n\d+$/.test(k)).map((k) => +k.slice(1))) + 1, id = "n" + n;
@@ -130,9 +141,42 @@ function addHole() {
   st.sheet = 0; select("hole:" + id); status("Hole added in the middle of the part: drag it, or type its position.", "ok");
 }
 
+// ------------------------------------------------------------------ touch: drag the selection, pinch to zoom
+function touchGestures() {
+  const canvas = $("#dw-canvas"), paper = $("#dw-paper");
+  let pinch = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  paper.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || !st.doc || !st.sel || st.placing || !$("#dw-paper svg")) return;
+    const t = e.touches[0]; touchNow = true;
+    if (hit({ target: e.target }, svgPt(t)) === st.sel && dragOK(st.sel)) e.preventDefault();   // the page stays put: the finger moves the element
+  }, { passive: false });
+  canvas.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 2 || !st.doc) return;
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect(), cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
+    pinch = { d0: dist(e.touches), z0: st.zoom, w0: paper.offsetWidth, fx: (canvas.scrollLeft + cx - paper.offsetLeft) / paper.offsetWidth, fy: (canvas.scrollTop + cy - paper.offsetTop) / paper.offsetHeight, cx, cy };
+  }, { passive: false });
+  canvas.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const z = Math.max(0.3, Math.min(8, pinch.z0 * dist(e.touches) / pinch.d0)); if (Math.abs(z - st.zoom) < 0.01) return;
+    st.zoom = z; sizePaper();
+    canvas.scrollLeft = paper.offsetLeft + pinch.fx * paper.offsetWidth - pinch.cx;      // the point between the fingers stays under them
+    canvas.scrollTop = paper.offsetTop + pinch.fy * paper.offsetHeight - pinch.cy;
+  }, { passive: false });
+  const end = (e) => { if (e.touches.length < 2) pinch = null; };
+  canvas.addEventListener("touchend", end); canvas.addEventListener("touchcancel", end);
+}
+
 // ------------------------------------------------------------------ pointer: select, drag, place
 const svgPt = (ev) => { const svg = $("#dw-paper svg"), m = svg.getScreenCTM().inverse(), p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m); return [p.x, p.y]; };
 const regOf = (id) => st.cur?.reg.find((r) => r.id === id);
+/* A tolerance in sheet mm: mm for a mouse, at least px screen pixels for a finger (a fitted A4 sheet on a phone is about
+   1.2 px per mm, so 1.2 mm would be a 1-pixel target). */
+let touchNow = false;
+const tol = (mm, px) => { if (!touchNow) return mm; const k = $("#dw-paper svg")?.getScreenCTM()?.a || 1; return Math.max(mm, px / k); };
+const dragOK = (id) => { const r = id && regOf(id); return !!r && DRAG.test(r.kind); };
 const DRAG = /^(view|hole|dimH|dimV|ordH|ordV|callout|leader|balloon|text|lines|table|gdt|datum|secline|logo|anno:.*)$/;
 /* The element under the pointer: the one hit, else the smallest whose box (plus 1 mm) holds the point (thin lines and
    the gaps between letters are hard to hit). */
@@ -141,7 +185,7 @@ function hit(ev, p) {
   let best = null, area = Infinity;
   for (const q of $("#dw-paper svg").querySelectorAll("g[data-id]")) {
     const id = q.getAttribute("data-id"); if (id === "border") continue;
-    const b = q.getBBox(), pad = 1.2; if (!b.width && !b.height) continue;
+    const b = q.getBBox(), pad = tol(1.2, 12); if (!b.width && !b.height) continue;
     if (p[0] < b.x - pad || p[0] > b.x + b.width + pad || p[1] < b.y - pad || p[1] > b.y + b.height + pad) continue;
     const a = (b.width + 2 * pad) * (b.height + 2 * pad); if (a < area) { area = a; best = id; }
   }
@@ -149,7 +193,16 @@ function hit(ev, p) {
 }
 function onDown(ev) {
   if (!st.doc || ev.button > 0) return;
+  touchNow = ev.pointerType === "touch" || ev.pointerType === "pen";
   const p = svgPt(ev), id = hit(ev, p);
+  if (touchNow && (st.placing || id !== st.sel || !dragOK(id))) {     // a tap, not a scroll: select, or place a point
+    const x0 = ev.clientX, y0 = ev.clientY, t0 = Date.now();
+    const done = () => { removeEventListener("pointerup", up); removeEventListener("pointercancel", done); };
+    const up = (e) => { done(); if (Math.hypot(e.clientX - x0, e.clientY - y0) > 10 || Date.now() - t0 > 800) return;
+      const q = svgPt(e), hid = hit(e, q); if (st.placing) place(snapPt(q), hid); else select(hid); };
+    addEventListener("pointerup", up); addEventListener("pointercancel", done);
+    return;
+  }
   if (st.placing) { place(snapPt(p), id); ev.preventDefault(); return; }
   if (!id) { select(null); return; }
   select(id);
@@ -158,8 +211,10 @@ function onDown(ev) {
   const drag = { id, r, p0: p, moved: false, groups };
   const move = (e) => { const q = svgPt(e), dx = q[0] - p[0], dy = q[1] - p[1]; if (!drag.moved && Math.hypot(dx, dy) < 0.4) return; drag.moved = true; drag.d = [dx, dy];
     for (const g of groups) { g.setAttribute("transform", `translate(${dx} ${dy})`); g.classList.add("dragging"); } };
-  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); if (drag.moved) moveBy(id, drag.d[0], drag.d[1]); };
-  addEventListener("pointermove", move); addEventListener("pointerup", up);
+  const off = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", cancel); };
+  const up = () => { off(); if (drag.moved) moveBy(id, drag.d[0], drag.d[1]); };
+  const cancel = () => { off(); for (const g of groups) { g.removeAttribute("transform"); g.classList.remove("dragging"); } };
+  addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", cancel);
   ev.preventDefault();
 }
 /* Move a hole by (dx, dy) mm in the drawing's axes; the edit is kept in the part's own plane. */
@@ -185,9 +240,9 @@ function moveBy(id, dx, dy) {
   });
 }
 /* A point being placed (a dimension's end, a leader's tip) lands on the nearest corner or end of a view line, or a
-   hole's centre, within 1.5 mm of sheet: a dimension then measures the part, not where the click fell. */
+   hole's center, within 1.5 mm of sheet: a dimension then measures the part, not where the click fell. */
 function snapPt(p) {
-  const pts = st.cur?.snaps?.[st.sheet] || []; let best = null, bd = 1.5;
+  const pts = st.cur?.snaps?.[st.sheet] || []; let best = null, bd = tol(1.5, 14);
   for (const q of pts) { const d = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]); if (d < bd) { bd = d; best = q; } }
   return best ? [best[0], best[1]] : p;
 }
@@ -195,7 +250,7 @@ function place(p, id) {
   const type = st.placing, holeRef = id && id.startsWith("hole:") ? { hole: id.slice(5) } : null;
   const pt = holeRef ? null : p.map((v) => +v.toFixed(2));
   const need = CLICKS[type] || 1;
-  if (need === 2 && !st.pend) { st.pend = { ref: holeRef, p: pt || p }; status((type === "dim" ? "Now the second end" : type === "centerline" ? "Now the other end" : "Now where the text goes") + " (Esc cancels)", "busy"); return; }
+  if (need === 2 && !st.pend) { st.pend = { ref: holeRef, p: pt || p }; status((type === "dim" ? "Now the second end" : type === "centerline" ? "Now the other end" : "Now where the text goes") + CANCEL_HINT, "busy"); return; }
   const n = (E().annos || []).length ? Math.max(...E().annos.map((a) => +String(a.id).replace(/\D/g, "") || 0)) + 1 : 1, a = { id: "a" + n, type, sheet: st.sheet + 1 };
   const P1 = st.pend;
   if (type === "note") Object.assign(a, { x: pt[0], y: pt[1], text: "NOTE", size: 3 });
@@ -209,20 +264,20 @@ function place(p, id) {
   else if (type === "centerline") Object.assign(a, { x1: +P1.p[0].toFixed(2), y1: +P1.p[1].toFixed(2), x2: p[0], y2: p[1] });
   st.placing = null; st.pend = null;
   edit((e) => { e.annos = e.annos || []; e.annos.push(a); });
-  select(a.id); status(`${DR.ANNOS[type]} added: edit it on the right, drag it to move it.`, "ok");
+  select(a.id); status(`${DR.ANNOS[type]} added: edit it ${matchMedia("(max-width: 820px)").matches ? "below the sheet" : "on the right"}, drag it to move it.`, "ok");
 }
 const nextDatum = () => { const used = new Set((E().annos || []).filter((a) => a.type === "datum").map((a) => a.text)); used.add("A"); for (const c of "BCDEFGHJKLMNPR") if (!used.has(c)) return c; return "X"; };
 function select(id) {
   st.sel = id;
   const r = id && regOf(id); if (r && r.sheet - 1 !== st.sheet) { st.sheet = r.sheet - 1; render(); return; }
-  mark(); drawTree(); drawProps();
+  mark(); drawTree(); drawProps(); drawTools();
 }
 function onKey(ev) {
   if (!st.doc || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
   const mod = ev.metaKey || ev.ctrlKey;
   if (mod && ev.key.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
   if (mod && ev.key.toLowerCase() === "y") { ev.preventDefault(); redo(); return; }
-  if (ev.key === "Escape") { if (st.placing) { st.placing = null; st.pend = null; render(); status("Cancelled", ""); } else select(null); return; }
+  if (ev.key === "Escape") { if (st.placing) cancelPlace(); else select(null); return; }
   if (!st.sel) return;
   const r = regOf(st.sel);
   if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); removeSel(); return; }
@@ -235,7 +290,7 @@ function removeSel() {
   else if (r.kind === "hole") { const hid = id.slice(5); edit((e) => { if (e.holes[hid]?.added) delete e.holes[hid]; else holeEd(hid).hidden = true; }); }
   else if (r.kind === "fixed") return;
   else edit(() => { item(id).hidden = true; });
-  st.sel = null; drawProps(); status(`${r.label} ${r.kind.startsWith("anno:") || r.kind === "hole" ? "removed" : "hidden (show it again in the drawing tree)"}. Ctrl/⌘ Z undoes.`, "ok");
+  st.sel = null; drawProps(); drawTools(); status(`${r.label} ${r.kind.startsWith("anno:") || r.kind === "hole" ? "removed" : "hidden (show it again in the drawing tree)"}. Ctrl/⌘ Z undoes.`, "ok");
 }
 
 // ------------------------------------------------------------------ left: library, lap-sim parts, tree
@@ -263,7 +318,7 @@ function drawTree() {
   for (const [re, title] of TREE) {
     const rows = reg.filter((r) => !seen.has(r.id) && new RegExp("^(" + re + ")").test(r.kind)); if (!rows.length) continue;
     box.append(el("div", { class: "dw-tree-g" }, title));
-    for (const r of rows) { seen.add(r.id); box.append(el("div", { class: "dw-item" + (st.sel === r.id ? " on" : "") + (r.hidden ? " hid" : "") + (r.edited ? " ed" : ""), onclick: () => select(r.id), title: r.id },
+    for (const r of rows) { seen.add(r.id); box.append(el("div", { class: "dw-item" + (st.sel === r.id ? " on" : "") + (r.hidden ? " hid" : "") + (r.edited ? " ed" : ""), onclick: () => { select(r.id); if (matchMedia("(max-width: 820px)").matches) $(".dw-main").scrollIntoView({ behavior: "smooth", block: "start" }); }, title: r.id },   // a phone: back up to the sheet, its settings under it
       el("span", { class: "nm" }, r.label),
       r.kind.startsWith("anno:") ? null : el("button", { class: "x", title: r.hidden ? "Show" : "Hide", onclick: (e) => { e.stopPropagation(); toggleHidden(r); } }, r.hidden ? "◌" : "◉"))); }
   }
@@ -381,7 +436,7 @@ function annoProps(a) {
   const out = [];
   const t = a.type;
   if (t === "note") out.push(fs("Note", field("Text", area(a.text, (v) => set("text", v), 4), { wide: true }), field("Height", plain(a.size ?? 3, (v) => set("size", v), "mm")), field("Angle", plain(a.rot ?? 0, (v) => set("rot", v), "°")),
-    field("Align", sel(a.anchor || "start", [["start", "left"], ["middle", "centre"], ["end", "right"]], (v) => set("anchor", v))), field("Bold", chk(a.bold, (v) => set("bold", v || ""))), field("Box", chk(a.box, (v) => set("box", v || ""))), xy("x", "y", "Position")));
+    field("Align", sel(a.anchor || "start", [["start", "left"], ["middle", "center"], ["end", "right"]], (v) => set("anchor", v))), field("Bold", chk(a.bold, (v) => set("bold", v || ""))), field("Box", chk(a.box, (v) => set("box", v || ""))), xy("x", "y", "Position")));
   if (t === "leader" || t === "balloon") out.push(fs(t === "leader" ? "Leader" : "Balloon", field("Text", inp(a.text, (v) => set("text", v))), t === "leader" ? field("Height", plain(a.size ?? 3, (v) => set("size", v), "mm")) : field("Radius", plain(a.r ?? 3, (v) => set("r", v), "mm")),
     ...end("at", "ax", "ay", "Arrow on"), xy("x", "y", "Text at")));
   if (t === "dim") out.push(fs("Dimension", ...end("a", "x1", "y1", "From"), ...end("b", "x2", "y2", "To"), field("Measure", sel(a.dir || "aligned", [["aligned", "aligned (true distance)"], ["h", "horizontal"], ["v", "vertical"]], (v) => set("dir", v))),
@@ -393,7 +448,7 @@ function annoProps(a) {
   if (t === "gdt") out.push(fs("Feature control frame", field("Characteristic", sel(a.sym, Object.entries(DR.GDT), (v) => set("sym", v))), field("Tolerance", inp(a.val, (v) => set("val", v))), field("Datums", inp(a.datums, (v) => set("datums", v), { ph: "A B C" })), xy("x", "y", "Position"), xy("ax", "ay", "Leader to (optional)")));
   if (t === "datum") out.push(fs("Datum", field("Letter", inp(a.text, (v) => set("text", v))), field("Box", sel(a.dir || 1, [[1, "below"], [-1, "above"]], (v) => set("dir", +v))), xy("x", "y", "On")));
   if (t === "finish") out.push(fs("Surface finish", field("Roughness", inp(a.text, (v) => set("text", v), { ph: "Ra 1.6" })), field("Size", plain(a.size ?? 3, (v) => set("size", v), "")), xy("x", "y", "Position")));
-  if (t === "centerline") out.push(fs("Centre line", xy("x1", "y1", "From"), xy("x2", "y2", "To")));
+  if (t === "centerline") out.push(fs("Center line", xy("x1", "y1", "From"), xy("x2", "y2", "To")));
   out.push(fs("Sheet", field("On sheet", sel(a.sheet || 1, st.cur.svgs.map((_, i) => [i + 1, `Sheet ${i + 1}`]), (v) => { set("sheet", +v); st.sheet = +v - 1; }))),
     el("div", { class: "dw-acts" }, el("button", { class: "btn small", onclick: () => { const n = Math.max(...E().annos.map((b) => +String(b.id).replace(/\D/g, "") || 0)) + 1, c = { ...clone(a), id: "a" + n }; for (const k of ["x", "x1", "x2"]) if (c[k] != null) c[k] = +c[k] + 6; for (const k of ["y", "y1", "y2"]) if (c[k] != null) c[k] = +c[k] + 6; edit((e) => e.annos.push(c)); select(c.id); } }, "Duplicate"),
       el("button", { class: "btn small", onclick: () => { st.sel = a.id; removeSel(); } }, "Delete")));
@@ -407,7 +462,7 @@ function docProps() {
     fs("Title block", t("Part", "part"), t("Part number", "number"), t("Parent assembly", "parent"), t("Drawn by", "by"), t("Checked by", "checked"), t("Material", "material"), t("Finish / treatment", "finish", "e.g. Type II anodize, black"), t("Revision", "rev"), t("Car", "carRev"), t("Team line", "company"),
       field("Footer line", chk(i.footer !== false && i.footer !== "false", (v) => setI("footer", v ? "" : false))))];
   out.push(fs("Sheet",
-    field("Units", sel(i.units, [["in", "inch"], ["mm", "millimetre"]], (v) => setI("units", v))),
+    field("Units", sel(i.units, [["in", "inch"], ["mm", "millimeter"]], (v) => setI("units", v))),
     field("Decimals", sel(i.dec, [["auto", "automatic"], [0, "0"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]], (v) => setI("dec", v))),
     field("Scale", sel(i.scale, [["auto", "automatic (largest that fits)"], ...DR.SCALES.map(([v, l]) => [v, l])], (v) => setI("scale", v))),
     field("Views", el("div", { class: "pair wrap" }, ...Object.entries(DR.VIEW_SETS).map(([k, l]) => el("label", { class: "chk" }, chk(st.cur.views.includes(k), (v) => { const set = new Set(st.cur.views); if (v) set.add(k); else set.delete(k); setI("views", ["top", "bottom", "left", "right"].filter((x) => set.has(x)).join(",") || "none"); }), " " + l)),
@@ -518,7 +573,7 @@ function printSheets() {
 async function main() {
   drawExport();
   $("#dw-export > button").addEventListener("click", (e) => { e.stopPropagation(); $("#dw-export").classList.toggle("open"); });
-  document.addEventListener("click", (e) => { if (!e.target.closest(".dw-menu")) $("#dw-export").classList.remove("open"); });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".dw-menu")) document.querySelectorAll(".dw-menu.open").forEach((m) => m.classList.remove("open")); });
   $("#dw-import").addEventListener("click", () => $("#dw-file").click());
   $("#dw-file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importFile(f); });
   const root = $(".dw"); root.append(el("div", { class: "dw-drop" }, "Drop the part to draw it"));
@@ -526,9 +581,11 @@ async function main() {
   addEventListener("dragleave", (e) => { if (!e.relatedTarget) root.classList.remove("dragover"); });
   addEventListener("drop", (e) => { e.preventDefault(); root.classList.remove("dragover"); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
   $("#dw-paper").addEventListener("pointerdown", onDown);
+  touchGestures();
   $("#dw-canvas").addEventListener("wheel", (e) => { if (!(e.ctrlKey || e.metaKey) || !st.doc) return; e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1); }, { passive: false });
   addEventListener("keydown", onKey);
   addEventListener("resize", sizePaper);
+  matchMedia("(max-width: 820px)").addEventListener("change", () => { if (st.doc) drawTools(); });   // the Add tools fold into a menu, or unfold
   addEventListener("hashchange", () => { const m = location.hash.match(/doc=([\w-]+)/); if (m && m[1] !== st.doc?.id) openDoc(m[1]); });
   window.dw = st;   // for debugging from the console
   st.logo = await DR.logoData().catch(() => null);
@@ -536,6 +593,6 @@ async function main() {
   await drawLib();
   const m = location.hash.match(/doc=([\w-]+)/);
   if (m) await openDoc(m[1]);
-  else { const list = await LIB.listDocs().catch(() => []); if (list.length) await openDoc(list[0].id); else { render(); status("Import a part, or open one from the lap sim (left).", "ok"); } }
+  else { const list = await LIB.listDocs().catch(() => []); if (list.length) await openDoc(list[0].id); else { render(); status(`Import a part, or open one from the lap sim (${matchMedia("(max-width: 820px)").matches ? "below" : "left"}).`, "ok"); } }
 }
 main().catch((e) => { console.error(e); status("Drawings failed to start: " + (e.message || e), "err"); });

@@ -58,7 +58,7 @@ function axleSection(app, M) {
     rows.push(num(`Track, ${a}`, (t * 1000).toFixed(1), "mm", (x) => commitPoint(app, M, `wc:${a}:1`, [M.pts.get(`wc:${a}:1`).p[0], x / 2000, M.R], "", `Track, ${a} → ${x} mm`), { changed: Math.abs(t - base(k)) > 1e-9, delta: dmm(t, base(k)) })); }
   const wb = v("vehicle:geometry.wheelbase");
   if (wb != null) rows.push(num("Wheelbase", (wb * 1000).toFixed(1), "mm", (x) => commitPoint(app, M, "wc:rear:1", [-x / 1000, M.pts.get("wc:rear:1").p[1], M.R], "", `Wheelbase → ${x} mm`),
-    { changed: Math.abs(wb - base("vehicle:geometry.wheelbase")) > 1e-9, delta: dmm(wb, base("vehicle:geometry.wheelbase")), title: moveRearOn(app) ? "The rear suspension moves with the rear axle (Planes: wheel centre, to change)" : "The rear suspension stays where it is" }));
+    { changed: Math.abs(wb - base("vehicle:geometry.wheelbase")) > 1e-9, delta: dmm(wb, base("vehicle:geometry.wheelbase")), title: moveRearOn(app) ? "The rear suspension moves with the rear axle (Planes: wheel center, to change)" : "The rear suspension stays where it is" }));
   for (const a of ["front", "rear"]) for (const [f, l] of [["static_camber_deg", "Static camber"], ["static_toe_deg", "Static toe"]]) { const k = `vehicle:${a}.${f}`, x = v(k); if (x == null) continue;
     rows.push(num(`${l}, ${a}`, (+x).toFixed(2), "°", (y) => set(k, y, `${l}, ${a} → ${y}°`), { step: "0.05", changed: Math.abs(x - base(k)) > 1e-9, delta: Math.abs(x - base(k)) > 1e-9 ? `${x - base(k) > 0 ? "+" : ""}${(x - base(k)).toFixed(2)}` : "" })); }
   const ch = v("vehicle:mass.cg_height"), fw = v("vehicle:mass.front_weight_fraction"), mass = [];

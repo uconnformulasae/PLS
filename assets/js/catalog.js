@@ -330,7 +330,7 @@ const CATALOG = (() => {
   // ---------------------------------------------------------------- pictures from drawings: SolidWorks sheets, crop, flip, garage line style
   /* A SolidWorks drawing (.SLDDRW) keeps a picture of every sheet (Images/Sheet_N, 640 x 480); an assembly or part
      keeps one preview. lineArt() turns a black-on-white drawing into the Garage's style: the lines in the class
-     colour on a clear background, grey dimension and title-block lines dropped, cropped to the drawing, 1100 px
+     color on a clear background, gray dimension and title-block lines dropped, cropped to the drawing, 1100 px
      wide, line weight matched to the other cars. */
   const CLASS_COLOR = { ic: [0xee, 0x69, 0x21], ev: [0x2d, 0xd4, 0xbf] };
   const pngUrl = (bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
@@ -346,15 +346,15 @@ const CATALOG = (() => {
     return out;
   }
   const loadImg = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("not an image the browser can read")); i.src = url; });
-  function lineArt(img, crop, { flip = false, color = CLASS_COLOR.ic, dropGrey = true, width = 1100, stroke = 0.0029 } = {}) {
+  function lineArt(img, crop, { flip = false, color = CLASS_COLOR.ic, dropGray = true, width = 1100, stroke = 0.0029 } = {}) {
     const [x0, y0, w0, h0] = crop || [0, 0, img.naturalWidth, img.naturalHeight];
     const cv = document.createElement("canvas"); cv.width = w0; cv.height = h0; const g = cv.getContext("2d", { willReadFrequently: true });
     g.fillStyle = "#fff"; g.fillRect(0, 0, w0, h0); g.drawImage(img, x0, y0, w0, h0, 0, 0, w0, h0);
     const d = g.getImageData(0, 0, w0, h0).data, n = w0 * h0, dark = new Float32Array(n), core = new Uint8Array(n);
     for (let i = 0; i < n; i++) { const r = d[4 * i], gg = d[4 * i + 1], b = d[4 * i + 2], L = 0.299 * r + 0.587 * gg + 0.114 * b, m = Math.min(r, gg, b);
-      dark[i] = 255 - Math.min(L, m + 60); core[i] = (Math.max(r, gg, b) - m > 60 ? m < 200 : L < 90) ? 1 : 0; }   // coloured lines count as lines
+      dark[i] = 255 - Math.min(L, m + 60); core[i] = (Math.max(r, gg, b) - m > 60 ? m < 200 : L < 90) ? 1 : 0; }   // colored lines count as lines
     const a = new Float32Array(n);
-    for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) { const i = y * w0 + x; let keep = !dropGrey;
+    for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) { const i = y * w0 + x; let keep = !dropGray;
       if (!keep) for (let dy = -1; dy <= 1 && !keep; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < h0 && xx >= 0 && xx < w0 && core[yy * w0 + xx]) { keep = true; break; } }
       a[i] = keep ? dark[i] : 0; }
     // line weight in the source: area / (boundary edges / 2)
@@ -394,7 +394,7 @@ const CATALOG = (() => {
     cv.addEventListener("pointermove", (e) => { if (!start) return; const [x, y] = pt(e); ed.crop = [Math.min(x, start[0]), Math.min(y, start[1]), Math.abs(x - start[0]), Math.abs(y - start[1])].map(Math.round); draw(); });
     cv.addEventListener("pointerup", () => { start = null; if (ed.crop && (ed.crop[2] < 8 || ed.crop[3] < 8)) ed.crop = null; draw(); preview(); });
     const prev = el("img", { class: "carpic big", alt: "Preview" }), note = el("div", { class: "muted small" });
-    const opts = () => ({ flip: ed.flip, color: CLASS_COLOR[c.base] || CLASS_COLOR.ic, dropGrey: ed.dropGrey });
+    const opts = () => ({ flip: ed.flip, color: CLASS_COLOR[c.base] || CLASS_COLOR.ic, dropGray: ed.dropGray });
     const result = () => { if (ed.style === "lines") return lineArt(img, ed.crop, opts());
       const [x, y, w, h] = ed.crop || [0, 0, img.naturalWidth, img.naturalHeight], k = Math.min(1, 1200 / w, 800 / h), o = document.createElement("canvas"); o.width = Math.round(w * k); o.height = Math.round(h * k);
       const og = o.getContext("2d"); if (ed.flip) { og.translate(o.width, 0); og.scale(-1, 1); } og.drawImage(img, x, y, w, h, 0, 0, o.width, o.height); return o.toDataURL("image/png"); };
@@ -405,10 +405,10 @@ const CATALOG = (() => {
       el("div", { class: "picrow" }, el("div", { class: "picopt" }, el("h4", { class: "kicker" }, `${ed.name}: drag a box round the car`), cv),
         el("div", { class: "picopt" }, el("h4", { class: "kicker" }, "As it will show"), el("div", { class: "picprev" }, prev), note)),
       el("div", { class: "acts" },
-        el("label", { class: "chk" }, el("input", { type: "radio", name: "pstyle", checked: ed.style === "lines", onchange: () => { ed.style = "lines"; preview(); } }), " Garage line drawing (class colour, clear background)"),
+        el("label", { class: "chk" }, el("input", { type: "radio", name: "pstyle", checked: ed.style === "lines", onchange: () => { ed.style = "lines"; preview(); } }), " Garage line drawing (class color, clear background)"),
         el("label", { class: "chk" }, el("input", { type: "radio", name: "pstyle", checked: ed.style !== "lines", onchange: () => { ed.style = "as-is"; preview(); } }), " As it is"),
         chk("Flip (nose to the left)", "flip", "The Garage shows every car facing left"),
-        chk("Drop grey dimension lines", "dropGrey", "Keeps only the black lines of the drawing")),
+        chk("Drop gray dimension lines", "dropGray", "Keeps only the black lines of the drawing")),
       el("div", { class: "acts" },
         el("button", { class: "btn primary small", type: "button", onclick: async () => { const data = result(); st.form = null; await saveCarField(f.team, c, "image", { kind: "upload", data, name: ed.name }, `${ed.name} is now ${c.name}'s picture.`); } }, "Use this picture"),
         el("button", { class: "btn ghost-light small", type: "button", onclick: () => { delete f.editor; render(); } }, "Back")));
@@ -421,7 +421,7 @@ const CATALOG = (() => {
     else if (/svg/.test(file.type) || /\.svg$/i.test(file.name)) url = await readPicture(file);
     else url = URL.createObjectURL(file);
     const img = await loadImg(url), drawing = !!sheets || /\.(png|gif)$/i.test(file.name);
-    f.editor = { name: file.name, img, sheets, sheet: 0, crop: null, flip: false, dropGrey: true, style: drawing ? "lines" : "as-is" };
+    f.editor = { name: file.name, img, sheets, sheet: 0, crop: null, flip: false, dropGray: true, style: drawing ? "lines" : "as-is" };
     render();
   }
   function pictureForm() {
@@ -657,7 +657,7 @@ const CATALOG = (() => {
         if (st.packs[id]) return alert("There is already a team with that id."); localPack(id, { id, name: d.name, school: d.school, location: d.location, site: d.site, colors: { primary: d.primary, accent: d.accent } });
         await saveLocal(st.local[id]); st.form = null; st.team = id; await load(true); st.msg = `Team ${d.name} made. Add its cars with Add car.`; render(); } },
         el("div", { class: "fgrid" }, i("Team name", "name", "e.g. Example State Racing"), i("Short id", "id", "e.g. esr (letters and digits)"), i("University", "school", ""), i("Location", "location", "City, country"), i("Website", "site", "https://…", "url"),
-          el("label", {}, "Primary colour", el("input", { name: "primary", type: "color", value: "#1b2a4a" })), el("label", {}, "Accent colour", el("input", { name: "accent", type: "color", value: "#ee6921" }))),
+          el("label", {}, "Primary color", el("input", { name: "primary", type: "color", value: "#1b2a4a" })), el("label", {}, "Accent color", el("input", { name: "accent", type: "color", value: "#ee6921" }))),
         el("div", { class: "acts" }, el("button", { class: "btn primary", type: "submit" }, "Make the team"), el("button", { class: "btn ghost-light", type: "button", onclick: () => { st.form = null; render(); } }, "Cancel")));
       box.append(el("span", { class: "kicker" }, "New team"), el("h2", {}, "Add your team"), el("p", {}, "Your team and its cars live in this browser until you export the pack or publish it to the shared catalog."), form);
       return box;
@@ -720,7 +720,7 @@ const CATALOG = (() => {
         pend.drawings && pend.drawings.length ? el("div", { class: "muted small" }, "Read the wheelbase, track and other numbers off the drawing and type them below.") : null)) : null;
     box.append(el("span", { class: "kicker" }, ed ? "Edit a car" : pend ? "Import a car" : "Add a car"), el("h2", {}, ed ? `Edit ${ed.name}` : "Add a car to the catalog"), pendBox,
       el("p", {}, rec ? "A record keeps a past car as it was: type the specs and results you have. It does not change the baseline cars and nothing is filled in from the CT-17."
-        : "Every model car runs on the UConn vehicle model: type the numbers you have; anything left blank keeps the base model's value, shown greyed. Attach hard points, frame tubes, a dyno sheet, a .tir or CAD afterwards with Attach on the car's card."), form);
+        : "Every model car runs on the UConn vehicle model: type the numbers you have; anything left blank keeps the base model's value, shown grayed. Attach hard points, frame tubes, a dyno sheet, a .tir or CAD afterwards with Attach on the car's card."), form);
     return box;
   }
 
@@ -742,7 +742,7 @@ const CATALOG = (() => {
         el("input", { type: "file", multiple: true, hidden: true, accept: ".zip,.sldasm,.slddrw,.sldprt,.pdf,.png,.jpg,.jpeg,.webp,.svg,.step,.stp,.stl,.iges,.igs", onchange: (e) => { const fl = [...e.target.files]; e.target.value = ""; if (fl.length) importCar(fl).catch((er) => { st.msg = "Not imported: " + (er.message || er); render(); }); } })),
       el("label", { class: "btn ghost-light small" }, "Import pack", fileIn));
     const head = el("section", { class: "panel bp" }, ...frame(), el("span", { class: "kicker" }, `Garage · ${teams.length} team${teams.length === 1 ? "" : "s"} · ${teams.reduce((n, p) => n + p.cars.length, 0)} cars`),
-      el("h2", {}, "The catalog"), el("p", {}, "Every team's cars on one vehicle model. Open a car to analyse it, compare up to four, or add your own team and keep its catalog here; export the pack to share it."), bar,
+      el("h2", {}, "The catalog"), el("p", {}, "Every team's cars on one vehicle model. Open a car to analyze it, compare up to four, or add your own team and keep its catalog here; export the pack to share it."), bar,
       st.msg ? el("div", { class: "gmsg" }, st.msg, el("button", { class: "x", "aria-label": "Dismiss", onclick: () => { st.msg = ""; render(); } }, "×")) : null);
     const sections = groups.map(([p, cars]) => {
       const t = p.team, col = (t.colors && t.colors.accent) || "var(--orange)";

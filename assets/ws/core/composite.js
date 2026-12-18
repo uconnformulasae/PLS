@@ -2,16 +2,16 @@
    site (wing skins, endplates, topology studio; index.html exposes it as window.COMPOSITE) and the workspace (part
    densities, topology). The resin choice is kept in this browser (localStorage "lapsim.resin") and applies everywhere.
 
-   A laminate's fibre volume follows from its resin content by weight; stiffness and the strength allowable scale with
-   fibre volume from reference values at 50 % fibre volume in a laminating epoxy, then by the resin's factor. Typical
+   A laminate's fiber volume follows from its resin content by weight; stiffness and the strength allowable scale with
+   fiber volume from reference values at 50 % fiber volume in a laminating epoxy, then by the resin's factor. Typical
    figures for planning: put in your coupon or supplier values before you build. No dependencies, no DOM. */
 
-export const FIBRE_RHO = 1780;   // kg/m³, standard-modulus carbon (T300 / AS4 class)
+export const FIBER_RHO = 1780;   // kg/m³, standard-modulus carbon (T300 / AS4 class)
 export const REF_VF = 0.5;
 
 export const RESINS = {
   "iso-polyester": { name: "Isophthalic polyester tooling resin (Composite Envisions) + MEKP", short: "iso polyester", rho: 1200, kE: 0.95, kS: 0.75,
-    note: "Catalysed with MEKP (DDM-9 or an equivalent MEKP hardener), typically 1 to 2 % by weight: follow the can for your shop temperature. Sold as a tooling (mould) resin; it bonds to carbon less well than epoxy, hence the lower strength factor." },
+    note: "Catalysed with MEKP (DDM-9 or an equivalent MEKP hardener), typically 1 to 2 % by weight: follow the can for your shop temperature. Sold as a tooling (mold) resin; it bonds to carbon less well than epoxy, hence the lower strength factor." },
   "epoxy": { name: "Laminating epoxy (reference)", short: "epoxy", rho: 1150, kE: 1.0, kS: 1.0,
     note: "The reference the laminate values are given for." },
 };
@@ -39,7 +39,7 @@ export const FABRICS = {
    + 1.4 kg/m² resin); Nomex honeycomb 1/4" at 3 lb/ft³ (48 kg/m³). */
 export const CORES = {
   nomex: { name: "Nomex honeycomb 1/4\" (Composite Envisions)", short: "Nomex 1/4\"", kg: 0.048 * 6.35, mm: 6.35 },
-  soric: { name: "Lantor Soric XF 3 mm (Fibreglast)", short: "Soric XF 3 mm", kg: 0.18 + 1.4, mm: 3.0 },
+  soric: { name: "Lantor Soric XF 3 mm (Fiberglast)", short: "Soric XF 3 mm", kg: 0.18 + 1.4, mm: 3.0 },
 };
 
 const KEY = "lapsim.resin";
@@ -57,10 +57,10 @@ export function setResin(patch) {
   return r;
 }
 
-/* The laminate for a resin choice: resin weight fraction, fibre volume, density, and the property factors. */
+/* The laminate for a resin choice: resin weight fraction, fiber volume, density, and the property factors. */
 export function laminate(sel = getResin()) {
-  const res = RESINS[sel.resin], w = PROCESSES[sel.process].w, vf_ = (1 - w) / FIBRE_RHO, vr = w / res.rho;
-  const Vf = vf_ / (vf_ + vr), rho = 1 / ((1 - w) / FIBRE_RHO + w / res.rho);
+  const res = RESINS[sel.resin], w = PROCESSES[sel.process].w, vf_ = (1 - w) / FIBER_RHO, vr = w / res.rho;
+  const Vf = vf_ / (vf_ + vr), rho = 1 / ((1 - w) / FIBER_RHO + w / res.rho);
   return { resin: res, process: PROCESSES[sel.process], w, Vf, rho: Math.round(rho), kE: res.kE * Vf / REF_VF, kS: res.kS * Vf / REF_VF,
     label: `${res.short}, ${Math.round(100 * w)} % resin` };
 }
@@ -78,8 +78,8 @@ const SKIN_DEFS = {
   "twill-2-nomex": { plies: [["twill", 2]], core: "nomex" },
   "twill-2-soric": { plies: [["twill", 2]], core: "soric" },
   "triax-2": { plies: [["triax", 2]] },
-  "glass-3": { name: "Fibreglass, 3 plies", kg: 1.9 },
-  "al-0.8": { name: "Aluminium sheet 0.8 mm", kg: 2.2 },
+  "glass-3": { name: "Fiberglass, 3 plies", kg: 1.9 },
+  "al-0.8": { name: "Aluminum sheet 0.8 mm", kg: 2.2 },
 };
 export function skins(lam = laminate()) {
   const out = {};
@@ -105,7 +105,7 @@ export function plateMats(lam = laminate()) {
   for (const f of Object.values(FABRICS)) m[`${f.short} laminate`] = lam.rho;
   m[`Carbon on ${CORES.nomex.short} honeycomb`] = sandwich("nomex", lam);
   m[`Carbon on ${CORES.soric.short}`] = sandwich("soric", lam);
-  return Object.assign(m, { "Aluminium": 2700, "Plywood": 650, "ABS / printed": 1050 });
+  return Object.assign(m, { "Aluminum": 2700, "Plywood": 650, "ABS / printed": 1050 });
 }
 /* A plate's density: its own number if one was typed, else its material's (following the resin). */
 export const plateDensity = (e, lam = laminate()) => e.density ?? plateMats(lam)[e.material || "Carbon plate"] ?? 1550;

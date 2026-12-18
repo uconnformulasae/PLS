@@ -1,5 +1,5 @@
 /* The wing story: a short animated explainer of the CT-17 rear wing, chapter by chapter (the style of a team
-   "tech" reel, in the UConn FSAE colours). Everything is drawn on one canvas, headline and chapter bar included,
+   "tech" reel, in the UConn FSAE colors). Everything is drawn on one canvas, headline and chapter bar included,
    so it can be recorded as a video (16:9 for the site, 9:16 for Instagram).
 
    The air is real model output, not a drawing: the velocity field around the CAD sections of R1-R4 from the
@@ -45,7 +45,7 @@ function wsFacts(F, wing = "rear") {
 const fmtN = (x, d = 0) => (x == null || !isFinite(x) ? "–" : x.toFixed(d));
 const WS_SCENES = [
   { id: "side", view: "SIDE VIEW", dur: 5200, cam: "fit", air: 0, title: () => "Why does our rear wing look like this?", sub: () => "Four elements, tall endplates. Here is what each one does." },
-  { id: "push", view: "SECTION · SIDE VIEW", dur: 5200, cam: "fit", air: 1, title: () => "Our wing pushes down.", sub: () => "An aeroplane wing, upside down." },
+  { id: "push", view: "SECTION · SIDE VIEW", dur: 5200, cam: "fit", air: 1, title: () => "Our wing pushes down.", sub: () => "An airplane wing, upside down." },
   { id: "pressure", view: "SECTION · SIDE VIEW", dur: 6500, cam: "fit", air: 2, title: () => "Slow on top, fast below.", sub: () => "High pressure over low: that difference is downforce." },
   { id: "slots", view: "THE SLOTS", dur: 6500, cam: "zoom", air: 2, title: () => "Each slot feeds the next element.", sub: () => "Fast air from underneath keeps the flow stuck to the wing." },
   { id: "number", view: "WHAT IT IS WORTH", dur: 6000, cam: "fit", air: 2, dimAir: true, title: (f) => `${fmtN(f.rear)} N on the rear axle.`, sub: (f) => `Aero load at ${fmtN(f.v * 3.6)} km/h, our mean autocross speed, from the lap model.` },
@@ -61,7 +61,7 @@ const WS_FRONT = [
   { id: "ground", view: "GROUND EFFECT", dur: 6000, cam: "fit", air: 1, title: () => "The road is part of the wing.", sub: () => "Air squeezed between the wing and the road has to speed up." },
   { id: "pressure", view: "SECTION · SIDE VIEW", dur: 6500, cam: "fit", air: 2, title: () => "Slow on top, fast below.", sub: () => "High pressure over low pulls the wing towards the road." },
   { id: "slots", view: "THE SLOTS", dur: 6000, cam: "zoom", air: 2, title: () => "Each slot feeds the next element.", sub: () => "Fast air from underneath keeps the flow stuck to the flaps." },
-  { id: "height", view: "CLOSER TO THE ROAD", dur: 7500, air: 0, title: (f) => `${fmtN(100 * (f.at / f.free - 1))} % more than in free air.`, sub: () => "Downforce per metre of span against the wing's height off the road." },
+  { id: "height", view: "CLOSER TO THE ROAD", dur: 7500, air: 0, title: (f) => `${fmtN(100 * (f.at / f.free - 1))} % more than in free air.`, sub: () => "Downforce per meter of span against the wing's height off the road." },
   { id: "number", view: "AERO BALANCE", dur: 6500, cam: "fit", air: 2, dimAir: true, title: (f) => `${fmtN(f.share)} % of the load on the front.`, sub: (f) => `${fmtN(f.front)} N front, ${fmtN(f.rear)} N rear at ${fmtN(f.v * 3.6)} km/h: the balance the driver feels in a corner.` },
   { id: "behind", view: "VIEW FROM BEHIND", dur: 6000, air: 0, title: () => "Air spills round the tips here too.", sub: (f) => `The outer endplates keep ${fmtN(100 * f.keep)} % of the section's downforce.` },
   { id: "plates", view: "ENDPLATES", dur: 7500, air: 0, title: () => "Endplates fence the air in.", sub: (f) => `Taller plates, weaker vortex: ${fmtN(100 * (1 - f.di / f.di0))} % less induced drag than no plate.` },
@@ -127,7 +127,7 @@ if (WS_SHOW) V("aero", "wingstory", "The wings, explained", "Short animated stor
       if (p.x > F.x1 || p.z < F.z0 || p.z > F.z1) P[n] = spawn(false); }
   }
 
-  // ---------------------------------------------------------------- camera (side view, metres -> design px)
+  // ---------------------------------------------------------------- camera (side view, meters -> design px)
   const cam = { cx: 0, cz: 0, sc: 100, ok: false };
   function camTarget(sc) {
     const E = F.elements, xs = E.flatMap((e) => e.x), zs = E.flatMap((e) => e.z);
@@ -293,7 +293,7 @@ if (WS_SHOW) V("aero", "wingstory", "The wings, explained", "Short animated stor
     const hx = Math.max(...sw.map((p) => p.lowest_mm)), ny = Math.max(...sw.map((p) => p.N_per_m)) * 1.08;
     const X = (h) => gx + gw * h / hx, Y = (n) => gy + gh - gh * n / ny;
     c.strokeStyle = "rgba(255,255,255,.35)"; c.lineWidth = 1; c.strokeRect(gx, gy, gw, gh);
-    txt("DOWNFORCE PER METRE OF SPAN [N/m] AT 15 m/s", gx, gy - 12, { font: "500 12px 'JetBrains Mono', monospace", col: WS_C.dim, alpha: a });
+    txt("DOWNFORCE PER METER OF SPAN [N/m] AT 15 m/s", gx, gy - 12, { font: "500 12px 'JetBrains Mono', monospace", col: WS_C.dim, alpha: a });
     txt("LOWEST POINT OFF THE ROAD [mm] →", gx + gw, gy + gh + 46, { font: "500 12px 'JetBrains Mono', monospace", col: WS_C.dim, align: "right", alpha: a });
     for (const h of [0, Math.round(hx / 2 / 50) * 50, Math.round(hx / 50) * 50]) txt(fmtN(h), X(h), gy + gh + 22, { font: "500 12px 'JetBrains Mono', monospace", col: WS_C.dim, align: h ? "center" : "left", alpha: a });
     for (const n of [0, Math.round(ny / 2 / 100) * 100]) txt(fmtN(n), gx - 8, Y(n) + 4, { font: "500 12px 'JetBrains Mono', monospace", col: WS_C.dim, align: "right", alpha: a });

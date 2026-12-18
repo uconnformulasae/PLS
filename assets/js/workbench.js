@@ -4,7 +4,7 @@
 "use strict";
 
 PAGES.splice(PAGES.findIndex((p) => p.id === "studies") + 1, 0,
-  { id: "optimise", label: "Optimization", intro: "Set the prediction against what the car did on track, find which inputs matter, and let the optimizer search for a better set-up. These use the lap simulation's own tools and run in your browser." },
+  { id: "optimize", label: "Optimization", intro: "Set the prediction against what the car did on track, find which inputs matter, and let the optimizer search for a better set-up. These use the lap simulation's own tools and run in your browser." },
   { id: "data", label: "Import & Export", intro: "Take the changed car out to CAD and the config files, and bring CAD geometry and analysis results in." },
   { id: "team", label: "Team", intro: "Design decisions the whole team shares: car designs, the driver list and corner assemblies. Publishing here changes what everyone sees; running a simulation never does." });
 
@@ -279,7 +279,7 @@ V("data", "import_cad", "Import geometry from CAD", "Suspension points and frame
     pending(); msg.textContent = `${f.name} read: ${Object.keys(j.overrides || {}).length} change(s) added to this car.`; } catch (e) { msg.textContent = "Not imported: " + (e.message || e); } js.value = ""; });
   b.append(el("div", { class: "dform wform" }, el("label", { class: "widef" }, "Suspension points", el("span", { class: "ctl", style: "margin:0" }, hp, axle)), el("label", { class: "widef" }, "Frame tubes", fr), el("label", { class: "widef" }, "Changes saved from this site", js)), msg,
     el("div", { class: "prose" }, el("p", {}, el("b", {}, "Suspension points:"), " an OptimumK export (.csv, the format in IC/data/hardpoints), or the hardpoints_xyz.csv this site exports, edited in a spreadsheet or filled from SolidWorks. ",
-      el("b", {}, "Frame:"), " a tube list with the columns x0,y0,z0,x1,y1,z1,od,wall,shape,bend,member in metres (the frame_tubes.csv this site exports; tools/frame.py writes one from a SolidWorks part). A SolidWorks or ANSYS file itself cannot be opened in a browser: export points or tubes from it first.")));
+      el("b", {}, "Frame:"), " a tube list with the columns x0,y0,z0,x1,y1,z1,od,wall,shape,bend,member in meters (the frame_tubes.csv this site exports; tools/frame.py writes one from a SolidWorks part). A SolidWorks or ANSYS file itself cannot be opened in a browser: export points or tubes from it first.")));
 }, { wide: true });
 V("data", "import_results", "Import analysis and test results", "Numbers from ANSYS, Fluent, a wind tunnel or the scales, put into the car as inputs.", (b) => {
   const g = (label, unit, attrs = {}) => { const i = el("input", Object.assign({ type: "number", step: "any", placeholder: "–" }, attrs)); return [el("label", {}, label, i, el("span", { class: "u" }, unit)), i]; };
@@ -302,7 +302,7 @@ V("data", "import_results", "Import analysis and test results", "Numbers from AN
 
 // ------------------------------------------------------------------ optimization: prediction against the car
 const OPT = { log: null, logName: "", sens: null, opt: null, track: null, picks: null, measured: JSON.parse(localStorage.getItem("lapsim.measured") || "{}") };
-V("optimise", "opt_times", "Predicted against measured: event times", "Type in what the car did. The prediction is the last run of this car.", (b) => {
+V("optimize", "opt_times", "Predicted against measured: event times", "Type in what the car did. The prediction is the last run of this car.", (b) => {
   const m = (OPT.measured[S.car] = OPT.measured[S.car] || {}), r = R(), evs = ["acceleration", "skidpad", "autocross", "endurance"], wrap = el("div"), p = plotDiv("short");
   const draw = () => {
     const rows = evs.map((e) => { const pred = r.events[e] && r.events[e].time_s, me = m[e];
@@ -316,7 +316,7 @@ V("optimise", "opt_times", "Predicted against measured: event times", "Type in w
   };
   b.append(wrap, p, el("div", { class: "sub" }, "Endurance: total time for the distance in the car's inputs. A model that is too fast everywhere usually has too much grip: see the logged-run card for a measured grip scale.")); draw();
 }, { wide: true });
-V("optimise", "opt_log", "Predicted against measured: a logged run", "Open a run exported from RaceStudio as .csv. It is cleaned with the model's own pipeline, and the car is then simulated on the course the log was driven on.", (b) => {
+V("optimize", "opt_log", "Predicted against measured: a logged run", "Open a run exported from RaceStudio as .csv. It is cleaned with the model's own pipeline, and the car is then simulated on the course the log was driven on.", (b) => {
   const out = el("div"), file = el("input", { type: "file", accept: ".csv,.txt", "aria-label": "Logged run" });
   const show = () => {
     const L = OPT.log; if (!L) return out.replaceChildren();
@@ -363,7 +363,7 @@ function optPicker(picked, max) {
   return el("div", {}, el("div", { class: "ctl" }, filt), box);
 }
 const optEvents = (sel) => el("span", { class: "ctl", style: "margin:0" }, ...["acceleration", "skidpad", "autocross", "endurance"].map((e) => el("label", { class: "check" }, el("input", { type: "checkbox", checked: sel.includes(e), onchange: (ev) => { const k = sel.indexOf(e); if (ev.target.checked && k < 0) sel.push(e); if (!ev.target.checked && k >= 0) sel.splice(k, 1); } }), EVENT_NAMES[e])));
-V("optimise", "opt_sens", "Which inputs matter", "A 5 % step up and down in each chosen input, and what it does to every event and to the points (the lap simulation's sensitivity tool).", (b) => {
+V("optimize", "opt_sens", "Which inputs matter", "A 5 % step up and down in each chosen input, and what it does to every event and to the points (the lap simulation's sensitivity tool).", (b) => {
   const picks = (OPT.sensPicks = OPT.sensPicks || OPT_DEFAULT.filter((k) => inputOf(k) && inputOf(k).value)), evs = (OPT.sensEvents = OPT.sensEvents || ["acceleration", "skidpad", "autocross"]), out = el("div");
   const show = () => { const r = OPT.sens; if (!r || r.car !== S.car) return;
     const t = r.table, c = (n) => t.columns.indexOf(n), order = t.rows.slice().sort((a, d) => Math.abs(d[c("d_score_per_step")]) - Math.abs(a[c("d_score_per_step")])), p = plotDiv();
@@ -376,7 +376,7 @@ V("optimise", "opt_sens", "Which inputs matter", "A 5 % step up and down in each
     try { setStatus("Working out the sensitivities…", "busy"); OPT.sens = Object.assign(await call("sensitivity", [S.car, picks, OV(), evs]), { car: S.car }); setStatus("Sensitivities done.", "ok"); show(); } catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("Sensitivity failed: " + (e.message || e), "err"); } go.disabled = false; } }, "Run the sensitivity");
   b.append(optPicker(picks), el("div", { class: "ctl" }, el("span", { class: "muted" }, "Events:"), optEvents(evs), go), out); show();
 }, { wide: true });
-V("optimise", "opt_search", "Search for a better set-up", "The lap simulation's optimizer (differential evolution) moves the chosen inputs inside a range to score more points, then checks the result still wins when grip, air density and driver mass are off.", (b) => {
+V("optimize", "opt_search", "Search for a better set-up", "The lap simulation's optimizer (differential evolution) moves the chosen inputs inside a range to score more points, then checks the result still wins when grip, air density and driver mass are off.", (b) => {
   const picks = (OPT.optPicks = OPT.optPicks || ["vehicle:front.spring_rate", "vehicle:rear.spring_rate", "vehicle:brakes.front_bias"].filter((k) => inputOf(k))), evs = (OPT.optEvents = OPT.optEvents || ["acceleration", "skidpad", "autocross"]), out = el("div");
   const span = el("input", { type: "number", value: 15, min: 2, max: 40, style: "width:66px", "aria-label": "range percent" }), effort = el("select", { "aria-label": "Effort" }, el("option", { value: "3,3" }, "Quick look"), el("option", { value: "5,4" }, "Normal"), el("option", { value: "9,5" }, "Thorough (slow)"));
   const show = () => { const r = OPT.opt; if (!r || r.car !== S.car) return; const p = plotDiv("short");
@@ -390,15 +390,15 @@ V("optimise", "opt_search", "Search for a better set-up", "The lap simulation's 
   const go = el("button", { class: "btn navy", onclick: async () => { if (!picks.length || !evs.length) return alert("Pick at least one input and one event."); const [it, pop] = effort.value.split(",").map(Number), n = pop * picks.length * (it + 1) + 2 * picks.length + 10;
     if (!confirm(`This runs roughly ${n} lap simulations in your browser and can take several minutes${evs.includes("endurance") ? " (endurance makes each one much slower)" : ""}. The page stays usable. Start?`)) return;
     go.disabled = true; out.replaceChildren(el("div", { class: "muted" }, "Searching… progress shows in the status bar.")); const t0 = performance.now();
-    try { setStatus("Optimizing…", "busy"); OPT.opt = Object.assign(await call("optimise", [S.car, picks, OV(), evs, +span.value / 100, it, pop, true]), { car: S.car }); setStatus(`Optimization finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); show(); }
+    try { setStatus("Optimizing…", "busy"); OPT.opt = Object.assign(await call("optimize", [S.car, picks, OV(), evs, +span.value / 100, it, pop, true]), { car: S.car }); setStatus(`Optimization finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); show(); }
     catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("Optimization failed: " + (e.message || e), "err"); } go.disabled = false; } }, "Start the search");
   b.append(optPicker(picks, 5), el("div", { class: "ctl" }, el("label", {}, "Range each side of the current value [%] ", span), effort, el("span", { class: "muted" }, "Events:"), optEvents(evs), go), out); show();
 }, { wide: true });
-V("optimise", "opt_track", "Trackside adjustment", "With only what can be changed at the track (the spring rates, anti-roll bar blades and camber shims listed in the car's adjustability inputs), the best setting for each event.", (b) => {
+V("optimize", "opt_track", "Trackside adjustment", "With only what can be changed at the track (the spring rates, anti-roll bar blades and camber shims listed in the car's adjustability inputs), the best setting for each event.", (b) => {
   const evs = (OPT.trackEvents = OPT.trackEvents || ["skidpad"]), out = el("div");
   const show = () => { const r = OPT.track; if (!r || r.car !== S.car) return;
     out.replaceChildren(el("div", { class: "sub" }, `${r.simulations} simulations. Adjustments searched: ${r.features.join(", ") || "none"}.`), table(r.summary), r.settings ? el("div", {}, el("div", { class: "sub", style: "margin-top:8px" }, "Best setting of each adjustment, by event"), table(r.settings)) : null,
-      r.not_optimised && r.not_optimised.rows.length ? el("div", {}, el("div", { class: "sub", style: "margin-top:8px" }, "Left out, and why"), table(r.not_optimised)) : null); };
+      r.not_optimized && r.not_optimized.rows.length ? el("div", {}, el("div", { class: "sub", style: "margin-top:8px" }, "Left out, and why"), table(r.not_optimized)) : null); };
   const go = el("button", { class: "btn navy", onclick: async () => { if (!evs.length) return alert("Pick at least one event."); if (!confirm(`This tries the combinations of adjustments for ${evs.length} event(s): on the order of 80 lap simulations per event, several minutes in a browser. Start?`)) return;
     go.disabled = true; out.replaceChildren(el("div", { class: "muted" }, "Searching… progress shows in the status bar."));
     try { setStatus("Searching the trackside adjustments…", "busy"); OPT.track = Object.assign(await call("trackside", [S.car, OV(), evs]), { car: S.car }); setStatus("Trackside search finished.", "ok"); show(); } catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("Trackside search failed: " + (e.message || e), "err"); } go.disabled = false; } }, "Find the best settings");

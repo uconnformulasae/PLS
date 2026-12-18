@@ -1,4 +1,4 @@
-/* The optimized density field as a surface: surface nets on the element-centred samples (one vertex per grid cell
+/* The optimized density field as a surface: surface nets on the element-centered samples (one vertex per grid cell
    the iso level passes through, at the mean of its edge crossings; one quad per crossed sample edge), padded with
    void so the surface is closed. Positions come out in car axes, mm. Also: binary STL. */
 import { world } from "./problem.js";
@@ -26,7 +26,7 @@ export function isoSurface(grid, frame, val, iso = 0.5, scal = null) {
       const t = (iso - v[a]) / (v[b] - v[a]);
       px += (a & 1) + t * ((b & 1) - (a & 1)); py += ((a >> 1) & 1) + t * (((b >> 1) & 1) - ((a >> 1) & 1)); pz += (a >> 2) + t * ((b >> 2) - (a >> 2)); n++;
     }
-    // sample (i, j, k) of the padded grid is element (i-1, j-1, k-1): its centre at lo + (i - 0.5) h
+    // sample (i, j, k) of the padded grid is element (i-1, j-1, k-1): its center at lo + (i - 0.5) h
     const q = [lo[0] + (i - 0.5 + px / n) * h, lo[1] + (j - 0.5 + py / n) * h, lo[2] + (k - 0.5 + pz / n) * h];
     vid[i + cx * (j + cy * k)] = pos.length / 3;
     pos.push(...world(frame, q));
@@ -47,7 +47,7 @@ export function isoSurface(grid, frame, val, iso = 0.5, scal = null) {
 }
 
 /* Smoothing to take the voxel steps off: passes of Laplacian smoothing (vertices move k of the way toward the mean of
-   their neighbours); with mu (< -k) every pass is followed by one back by mu (Taubin), which keeps the volume. */
+   their neighbors); with mu (< -k) every pass is followed by one back by mu (Taubin), which keeps the volume. */
 export function smooth(mesh, passes = 2, k0 = 0.5, mu = 0) {
   const P = mesh.positions, I = mesh.index, n = P.length / 3, nb = Array.from({ length: n }, () => new Set());
   for (let t = 0; t < I.length; t += 3) for (let a = 0; a < 3; a++) { nb[I[t + a]].add(I[t + (a + 1) % 3]); nb[I[t + a]].add(I[t + (a + 2) % 3]); }
@@ -99,7 +99,7 @@ export function machined(grid, frame, val, slab, pickups = [], scal = null, opt 
   const at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? 0 : col[i + nx * j]);
   let F = new Float32Array(NX * NY);   // the column densities, bilinear
   for (let J = 0; J < NY; J++) for (let I = 0; I < NX; I++) {
-    const u = (X0 + I * px - lo[0]) / h - 0.5, v = (Y0 + J * px - lo[1]) / h - 0.5;   // coarse centre coordinates
+    const u = (X0 + I * px - lo[0]) / h - 0.5, v = (Y0 + J * px - lo[1]) / h - 0.5;   // coarse center coordinates
     const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
     F[I + NX * J] = (1 - a) * (1 - b) * at(i, j) + a * (1 - b) * at(i + 1, j) + (1 - a) * b * at(i, j + 1) + a * b * at(i + 1, j + 1);
   }

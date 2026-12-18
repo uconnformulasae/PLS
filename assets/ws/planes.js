@@ -7,7 +7,7 @@
      frame stations   planes fitted to groups of frame joints (bulkhead, hoops, ...)
      wings            the section plane of each wing
      your own         a plane through any three points you pick
-   The sketch draws the car projected on the plane: what lies in it (within the tolerance) in colour, where a tube
+   The sketch draws the car projected on the plane: what lies in it (within the tolerance) in color, where a tube
    or a section crosses it as a cross, the rest ghosted or hidden. Drag a point and it moves in the plane (its distance
    from the plane is kept); type along / up / off the plane, or x / y / z, for exact values. The 3-D view shows the
    plane and can isolate it too.
@@ -15,7 +15,7 @@
    Every edit is one undoable step on the same inputs as the rest of the site: hard points (geom:hardpoints, mirrored
    to the right side), frame joints (geom:frame, mirrored if you want), wheel track and wheelbase, CG (mass inputs),
    wing elements (the Aero page's wing design, kept in this browser; "Apply the wings to the car" puts the change
-   into the aero inputs, as the Wing designer does). Coordinates: x forward, y left, z up, metres, origin on the
+   into the aero inputs, as the Wing designer does). Coordinates: x forward, y left, z up, meters, origin on the
    ground under the front axle. */
 import * as THREE from "three";
 import { panels } from "./core/layout.js";
@@ -153,13 +153,13 @@ export function carModel(app) {
     const W = HP[a]?.wheel; if (!W) continue;
     const ht = iv(`vehicle:geometry.track_${a}`, 2 * W.half_track) / 2, cam = iv(`vehicle:${a}.static_camber_deg`, W.camber_deg || 0), toe = iv(`vehicle:${a}.static_toe_deg`, W.toe_deg || 0);
     for (const side of [1, -1]) {
-      put(`wc:${a}:${side}`, [axX[a], side * ht, R], { kind: "wc", axle: a, side, cam, toe, width: W.tire_width || 0.19, label: `${cap(a)} wheel centre (${sideName(side)})`, short: "Wheel centre",
+      put(`wc:${a}:${side}`, [axX[a], side * ht, R], { kind: "wc", axle: a, side, cam, toe, width: W.tire_width || 0.19, label: `${cap(a)} wheel center (${sideName(side)})`, short: "Wheel center",
         moved: (`vehicle:geometry.track_${a}` in ov) || (a === "rear" && "vehicle:geometry.wheelbase" in ov) });
       put(`cp:${a}:${side}`, [axX[a], side * ht, 0], { kind: "cp", edit: false, axle: a, side, label: `${cap(a)} contact patch (${sideName(side)})`, short: "CP" });
     }
   }
   const fwf = iv("vehicle:mass.front_weight_fraction", 0.5), cgh = iv("vehicle:mass.cg_height", 0.28);
-  put("cg", [-(1 - fwf) * wb, 0, cgh], { kind: "cg", label: "Centre of gravity (the mass inputs)", short: "CG", moved: "vehicle:mass.front_weight_fraction" in ov || "vehicle:mass.cg_height" in ov });
+  put("cg", [-(1 - fwf) * wb, 0, cgh], { kind: "cg", label: "Center of gravity (the mass inputs)", short: "CG", moved: "vehicle:mass.front_weight_fraction" in ov || "vehicle:mass.cg_height" in ov });
   const F = ov["geom:frame"] || G.frame;
   (F?.nodes || []).forEach((n, i) => { const b = G.frame?.nodes?.[i]; put(`fn:${i}`, [-n[0], -n[1], n[2]], { kind: "fn", i, label: `Frame joint ${i + 1}`, short: `J${i + 1}`, moved: !b || Math.hypot(...sub(n, b)) > 1e-7 }); });
   const d = wingDesign(car), wloc = {};
@@ -252,7 +252,7 @@ function fitPlane(P) {
   const i = [0, 1, 2].reduce((m, k) => (A[k][k] < A[m][m] ? k : m), 0), n = [V[0][i], V[1][i], V[2][i]];
   return { o: c, n, rms: Math.sqrt(Math.max(0, A[i][i]) / P.length) };
 }
-/* Where two planes (n1·p = c1, n2·p = c2) cut a third (x = x0 or y = y0): the instant centre of a pair of wishbones in that view. */
+/* Where two planes (n1·p = c1, n2·p = c2) cut a third (x = x0 or y = y0): the instant center of a pair of wishbones in that view. */
 function viewIC(pl1, pl2, axis, at) {
   const [i, j] = axis === 0 ? [1, 2] : [0, 2];
   const r = (pl) => { const c = dot(pl.n, pl.o) - pl.n[axis] * at; return [pl.n[i], pl.n[j], c]; };
@@ -270,11 +270,11 @@ export function planeList(M, P = M.pts) {
   const ax = (id, label, axis, def, snaps, desc) => { const o = [0, 0, 0]; o[axis] = off(id, def); const n = [0, 0, 0]; n[axis] = 1;
     add3({ id, group: "Main planes", label, axis, o, n, snaps, members: [], main: true, desc }); };
   ax("front", "Front plane (YZ)", 0, 0, [["Front axle", 0], ["Rear axle", -wb], ["CG", cg[0]], ...stations.map((s, k) => [`Frame station ${k + 1}`, s.reduce((t, id) => t + g(id)[0], 0) / s.length])],
-    "Looking from the front. At an axle it draws the front-view instant centre and the roll centre from the wishbones as they are.");
-  ax("side", "Side plane (XZ)", 1, 0, [["Centreline", 0], ["Front wheel centre", yW("front")], ["Rear wheel centre", yW("rear")], ["Front wing section", wingSecY(M.G, "front_wing")], ["Rear wing section", wingSecY(M.G, "rear_wing")],
+    "Looking from the front. At an axle it draws the front-view instant center and the roll center from the wishbones as they are.");
+  ax("side", "Side plane (XZ)", 1, 0, [["Centerline", 0], ["Front wheel center", yW("front")], ["Rear wheel center", yW("rear")], ["Front wing section", wingSecY(M.G, "front_wing")], ["Rear wing section", wingSecY(M.G, "rear_wing")],
     ["Front rocker pivot", g("hp:front:CHAS_RocPiv:1")?.[1] ?? 0.27], ["Rear rocker pivot", g("hp:rear:CHAS_RocPiv:1")?.[1] ?? 0.24]],
-    "Looking from the left. Through a wheel centre it draws the side-view instant centre of that axle's wishbones (anti-dive / anti-lift geometry).");
-  ax("top", "Top plane (XY)", 2, R, [["Ground", 0], ["Wheel centres", R], ["CG height", cg[2]], ["Lower ball joints", g("hp:front:UPRI_LowPnt:1")?.[2] ?? 0.1], ["Upper ball joints", g("hp:front:UPRI_UppPnt:1")?.[2] ?? 0.3]],
+    "Looking from the left. Through a wheel center it draws the side-view instant center of that axle's wishbones (anti-dive / anti-lift geometry).");
+  ax("top", "Top plane (XY)", 2, R, [["Ground", 0], ["Wheel centers", R], ["CG height", cg[2]], ["Lower ball joints", g("hp:front:UPRI_LowPnt:1")?.[2] ?? 0.1], ["Upper ball joints", g("hp:front:UPRI_UppPnt:1")?.[2] ?? 0.3]],
     "Looking from above.");
   // ---- each corner (the side picked in the plane list: pref planes.side)
   const S = cornerSide();
@@ -298,7 +298,7 @@ export function planeList(M, P = M.pts) {
           ["Angle between the rocker arms", (Math.acos(Math.max(-1, Math.min(1, dot(unit(w1), unit(w2))))) * DEG).toFixed(1), "°"]]; } });
     for (const [w, For, Aft, BJ] of [["Upper", "CHAS_UppFor", "CHAS_UppAft", "UPRI_UppPnt"], ["Lower", "CHAS_LowFor", "CHAS_LowAft", "UPRI_LowPnt"]])
       add3({ id: `${A}.${w.toLowerCase()}`, group: grp, label: `${w} wishbone plane`, o: h(For), n: thru3(h(For), h(Aft), h(BJ)), members: [For, Aft, BJ].map(id),
-        desc: `Through the ${w.toLowerCase()} wishbone's two chassis pivots and its ball joint. Its line in the front view sets the instant centre and roll centre; the pivot axis's tilt in the side view sets the anti geometry.`,
+        desc: `Through the ${w.toLowerCase()} wishbone's two chassis pivots and its ball joint. Its line in the front view sets the instant center and roll center; the pivot axis's tilt in the side view sets the anti geometry.`,
         metrics: (G) => { const f = G(id(For)), a = G(id(Aft)), b = G(id(BJ)), m = mul(add(f, a), 0.5);
           return [["Chassis pivot span (fore–aft)", mm(len(sub(f, a))), "mm"], ["Pivot axis → ball joint", mm(lineDist(b, f, sub(a, f))), "mm"],
             ["Front-view angle (ball joint vs pivots)", (Math.atan2(b[2] - m[2], S * (b[1] - m[1])) * DEG).toFixed(2), "°"], ["Side-view tilt of the pivot axis", (Math.atan2(f[2] - a[2], f[0] - a[0]) * DEG).toFixed(2), "°"]]; } });
@@ -328,7 +328,7 @@ export function planeList(M, P = M.pts) {
           ["Drop link to blade", (Math.acos(Math.max(-1, Math.min(1, dot(bl, lk)))) * DEG).toFixed(1), "°"]]; } });
     if (wc) { const q = M.pts.get(`wc:${A}:${S}`), gm = q.cam / DEG, tau = q.toe / DEG, up = [0, S * Math.sin(gm), Math.cos(gm)]; let f = [Math.cos(tau), -S * Math.sin(tau), 0]; f = unit(sub(f, mul(up, dot(f, up))));
       add3({ id: `${A}.wheel`, group: grp, label: "Wheel plane", o: wc, n: cross(f, up), members: [`wc:${A}:${S}`, `cp:${A}:${S}`], keep3D: ["wheels"],
-        desc: "The wheel's centre plane, with the static camber and toe. Drag the wheel centre across to change the track.",
+        desc: "The wheel's center plane, with the static camber and toe. Drag the wheel center across to change the track.",
         metrics: () => { const k = kp(); return [["Static camber", (+q.cam).toFixed(2), "°"], ["Static toe", (+q.toe).toFixed(2), "°"], ["Track", mm(2 * Math.abs(g(`wc:${A}:${S}`)[1]), 1), "mm"], ["Kingpin inclination", k.kpi.toFixed(2), "°"], ["Caster", k.caster.toFixed(2), "°"], ["Scrub radius", mm(k.scrub), "mm"], ["Mechanical trail", mm(k.trail), "mm"]]; } }); }
     void kpAxis;
   }
@@ -351,7 +351,7 @@ export function planeList(M, P = M.pts) {
   // ---- your own: through three points
   for (const c of opts.custom || []) { const p = c.ids.map(g); if (p.some((q) => !q)) continue; const n = thru3(...p); if (!isFinite(n[0]) || len(cross(sub(p[1], p[0]), sub(p[2], p[0]))) < 1e-9) continue;
     add3({ id: c.id, group: "Your planes", label: c.label, o: p[0], n, members: c.ids, custom: true, desc: "A plane through three points you picked. It follows them when they move." }); }
-  // constructions: roll centre in a front plane at an axle; side-view instant centre in a side plane through a wheel centre
+  // constructions: roll center in a front plane at an axle; side-view instant center in a side plane through a wheel center
   const fr = L.find((p) => p.id === "front"), sd = L.find((p) => p.id === "side");
   fr.construct = (G) => { const out = { lines: [], marks: [], rows: [] };
     for (const [A, xa] of [["front", 0], ["rear", -wb]]) { if (Math.abs(fr.o[0] - xa) > 0.06 || !M.G.hardpoints[A]) continue;
@@ -360,7 +360,7 @@ export function planeList(M, P = M.pts) {
         const t = -cp[1] / (ic[1] - cp[1]), rc = [fr.o[0], 0, t * ic[2]];
         out.lines.push([[fr.o[0], q("UPRI_UppPnt")[1], q("UPRI_UppPnt")[2]], ic], [[fr.o[0], q("UPRI_LowPnt")[1], q("UPRI_LowPnt")[2]], ic], [cp, ic], [cp, rc]);
         out.marks.push([ic, `IC ${sideName(s)}`]);
-        if (s === 1) { out.marks.push([rc, `RC ${A}`]); out.rows.push([`Roll centre height, ${A} axle`, mm(rc[2]), "mm"], [`Front-view swing arm, ${A} axle`, mm(Math.hypot(ic[1] - cp[1], ic[2])), "mm"]); } } }
+        if (s === 1) { out.marks.push([rc, `RC ${A}`]); out.rows.push([`Roll center height, ${A} axle`, mm(rc[2]), "mm"], [`Front-view swing arm, ${A} axle`, mm(Math.hypot(ic[1] - cp[1], ic[2])), "mm"]); } } }
     return out; };
   sd.construct = (G) => { const out = { lines: [], marks: [], rows: [] }, h = G("cg")[2];
     for (const [A, xa] of [["front", 0], ["rear", -wb]]) { const yw = Math.abs(G(`wc:${A}:1`)[1]); if (Math.abs(Math.abs(sd.o[1]) - yw) > 0.06 || !M.G.hardpoints[A]) continue;
@@ -530,7 +530,7 @@ export class PlaneSketch {
     svg.setAttribute("width", this.W); svg.setAttribute("height", this.H);
     const pl = this.pl, M = this.M, P = this.preview || M.pts, tol = this.tol(), iso = this.iso(), { k } = this.vw, W = this.W, H = this.H;
     const [cu, cv] = [this.vw.cu, this.vw.cv], X = (U) => (W / 2 + k * (U - cu)).toFixed(1), Y = (V) => (H / 2 - k * (V - cv)).toFixed(1), o = [];
-    // grid in millimetres
+    // grid in millimeters
     const step = STEPS_MM.find((s) => s / 1000 * k >= 22) || 1000, st = step / 1000, [ua] = this.toUV(0, 0), [ub] = this.toUV(W, 0), [, va] = this.toUV(0, H), [, vb] = this.toUV(0, 0);
     for (let u = Math.ceil(ua / st) * st, n = 0; u <= ub && n < 400; u += st, n++) { const maj = Math.round(u / st) % 5 === 0; o.push(`<line x1="${X(u)}" x2="${X(u)}" y1="0" y2="${H}" class="g${maj ? " gm" : ""}"/>`); }
     for (let v = Math.ceil(va / st) * st, n = 0; v <= vb && n < 400; v += st, n++) { const maj = Math.round(v / st) % 5 === 0; o.push(`<line y1="${Y(v)}" y2="${Y(v)}" x1="0" x2="${W}" class="g${maj ? " gm" : ""}"/>`); }
@@ -551,7 +551,7 @@ export class PlaneSketch {
     for (const [it, q] of half) o.push(`<path d="${d(q)}" class="hf" stroke="${KIND_COL[it.kind] || "#888"}"/>`);
     for (const [it, q] of inl) o.push(`<path d="${d(q, it.closed)}" class="in${it.dash ? " ds" : ""}${it.ref ? " rf" : ""}${it.faint ? " ft" : ""}" stroke="${KIND_COL[it.kind] || "#888"}"/>`);
     for (const [u, v, kind] of pierce.slice(0, 600)) o.push(`<path d="M${+X(u) - 4},${+Y(v) - 4}l8,8m0,-8l-8,8" class="pc" stroke="${KIND_COL[kind] || "#888"}"/>`);
-    // constructions (instant centres, roll centre)
+    // constructions (instant centers, roll center)
     const con = pl.construct?.((id) => P.get(id)?.p);
     if (con) { for (const [a, b] of con.lines) { const qa = this.prj(a), qb = this.prj(b); o.push(`<line x1="${X(qa[0])}" y1="${Y(qa[1])}" x2="${X(qb[0])}" y2="${Y(qb[1])}" class="cn"/>`); }
       for (const [p, t] of con.marks) { const q = this.prj(p); o.push(`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="5" class="cm"/><text x="${+X(q[0]) + 8}" y="${+Y(q[1]) - 6}" class="cl">${t}</text>`); } }
@@ -628,7 +628,7 @@ export class PlaneSketch {
     const hpC = [...new Set(ids.map((i) => M.pts.get(i)).filter((q) => q.kind === "hp").map((q) => q.corner))];
     return el("div", { class: "psk-card gx-grp" }, el("b", {}, `Group · ${ids.length} point${ids.length > 1 ? "s" : ""}`),
       el("div", { class: "muted small" }, ids.map((i) => { const q = M.pts.get(i); return q.kind === "hp" ? `${q.short} ${q.corner}` : q.short; }).join(", ")),
-      el("div", { class: "muted small" }, "Ctrl / ⌘-click points to add or remove them. Dragging one moves them all (no rigid-part rule). Turning is about their centre, in this plane."),
+      el("div", { class: "muted small" }, "Ctrl / ⌘-click points to add or remove them. Dragging one moves them all (no rigid-part rule). Turning is about their center, in this plane."),
       hpC.length === 1 ? targetChips(hpC[0], () => this.drawSide()) : null,
       el("div", { class: "psk-two" }, num("u", "Δ → along", "mm"), num("v", "Δ ↑ up", "mm"), num("n", "Δ ⊥ off", "mm"), num("a", "Turn", "°")),
       el("div", { class: "psk-acts" }, el("button", { class: "btn small primary", onclick: go }, "Move the group"),
@@ -667,7 +667,7 @@ export class PlaneSketch {
     if (!this.metricsBox || !this.pl) return; const G = (id) => P.get(id)?.p;
     let rows = []; try { rows = (this.pl.metrics?.(G) || []).concat(this.pl.construct?.(G).rows || []); } catch { rows = []; }
     this.metricsBox.replaceChildren(el("b", {}, "Measured in this plane"), rows.length ? el("table", { class: "psk-m" }, ...rows.map(([l, v, u, warn]) => el("tr", { class: warn != null && Math.abs(parseFloat(v)) > warn ? "warn" : "" }, el("td", {}, l), el("td", {}, v), el("td", {}, u))))
-      : el("p", { class: "muted small" }, this.pl.main ? "Put the front plane at an axle for the roll centre, or the side plane through a wheel centre for the side-view instant centre." : "Nothing to measure here."));
+      : el("p", { class: "muted small" }, this.pl.main ? "Put the front plane at an axle for the roll center, or the side plane through a wheel center for the side-view instant center." : "Nothing to measure here."));
   }
   drawPoint() {
     const app = this.app, M = this.M, id = selId(app.store.s.selection), q = id && M.pts.get(id), box = this.ptBox; if (!box) return;
@@ -749,7 +749,7 @@ panels.register({
       wrap.replaceChildren(
         el("p", { class: "muted small" }, "Isolate a plane: the sketch shows what lies in it and lets you move it there. Element planes follow the parts as you edit them. Ctrl / ⌘-click points in the sketch to move a group."),
         el("div", { class: "gx-corners" }, el("span", { class: "muted small" }, "Corner planes:"), ...[[1, "Left"], [-1, "Right"]].map(([sd, t]) => el("button", { class: "chip" + (cornerSide() === sd ? " on" : ""), onclick: () => { prefs.put("planes.side", sd); const c = prefs.get("geom.corner", "FL"); prefs.put("geom.corner", c[0] + (sd > 0 ? "L" : "R")); app.store.set({ planeOpts: Date.now() }); } }, t))),
-        el("div", { class: "psk-acts" }, el("button", { class: "btn small" + (pk ? " primary" : ""), onclick: () => { if (pk) { app.planePick = null; app.status("Plane through three points: cancelled", ""); } else { app.planePick = []; app.status("Plane through three points: click the first point (in the sketch or the 3-D view)", "busy"); } draw(); app.store.set({ planeOpts: Date.now() }); } }, pk ? `Picking… ${pk.length} of 3 (cancel)` : "＋ Plane through 3 points"),
+        el("div", { class: "psk-acts" }, el("button", { class: "btn small" + (pk ? " primary" : ""), onclick: () => { if (pk) { app.planePick = null; app.status("Plane through three points: canceled", ""); } else { app.planePick = []; app.status("Plane through three points: click the first point (in the sketch or the 3-D view)", "busy"); } draw(); app.store.set({ planeOpts: Date.now() }); } }, pk ? `Picking… ${pk.length} of 3 (cancel)` : "＋ Plane through 3 points"),
           act ? el("button", { class: "btn small", onclick: () => setActive(app, null) }, "Close plane") : null),
         ...groups.map((g) => el("div", { class: "pgrp" }, el("div", { class: "pgh" }, g), ...PL.filter((p) => p.group === g).map((p) => {
           let chip = null; try { const r = p.metrics?.(G)?.find((x) => x[3] != null); if (r) chip = el("span", { class: "pchip" + (Math.abs(parseFloat(r[1])) > r[3] ? " warn" : ""), title: r[0] }, `${r[1]}${r[2] === "°" ? "°" : " " + r[2]}`); } catch { chip = null; }

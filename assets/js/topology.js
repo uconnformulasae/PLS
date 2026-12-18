@@ -60,7 +60,7 @@ async function topoRun() {
   let last = 0;
   const run = (TOPO.run = new C.TopoRun(P.spec, C.runOpt(TOPO.opt, P.mat), (r) => {
     TOPO.live = { it: r.it, xPhys: Float32Array.from(r.xPhys), history: [...TOPO.live.history, { it: r.it, c: r.compliance, ch: r.change, v: r.volume }] };
-    TOPO.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.grey != null ? `, grey ${(100 * r.grey).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
+    TOPO.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.gray != null ? `, gray ${(100 * r.gray).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
     topoMsg();
     if (performance.now() - last > 1500) { last = performance.now(); topoDrawShape(); topoDrawConv(); }
   }));
@@ -68,7 +68,7 @@ async function topoRun() {
   render();
   try {
     const out = await run.start();
-    TOPO.res = C.summarise(P, out); TOPO.step = 5;      // straight to the machine-ready part
+    TOPO.res = C.summarize(P, out); TOPO.step = 5;      // straight to the machine-ready part
     TOPO.msg = `${out.stopped ? "Stopped" : out.converged ? "Converged" : "Iteration limit"} after ${out.history.length} iterations, ${out.seconds.toFixed(1)} s` + (out.note ? `: ${out.note}` : "");
     setStatus(`Topology: ${P.part.name} ${fmt(TOPO.res.mass_g, 4)} g · ${TOPO.msg}`, "ok");
   } catch (e) { TOPO.msg = "Failed: " + e.message; setStatus("Topology failed: " + e.message, "err"); }
@@ -119,7 +119,7 @@ async function topoVerify() {
   const C = TOPO.core; if (!TOPO.vcad || TOPO.verifying || TOPO.run) return;
   let P; try { P = C.verifyProblem(TOPO.loads[S.car], TOPO.opt, TOPO.custom, TOPO.vcad, S.car, TOPO.vo); } catch (e) { TOPO.vmsg = e.message; render(); return; }
   TOPO.verifying = true; TOPO.vmsg = `Solving ${P.meta.cases.length} load case(s) on ${P.meta.elements.toLocaleString()} elements…`; render();
-  try { const out = await new C.TopoRun(P.spec, { tol: 0.01, rho: P.mat.rho }).verify(); TOPO.ver = C.summariseVerify(P, out, TOPO.vcad, TOPO.vo, TOPO.opt); TOPO.showVer = true; TOPO.vmsg = `${TOPO.ver.loose ? "It moves as a mechanism: check the fixtures. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`; }
+  try { const out = await new C.TopoRun(P.spec, { tol: 0.01, rho: P.mat.rho }).verify(); TOPO.ver = C.summarizeVerify(P, out, TOPO.vcad, TOPO.vo, TOPO.opt); TOPO.showVer = true; TOPO.vmsg = `${TOPO.ver.loose ? "It moves as a mechanism: check the fixtures. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`; }
   catch (e) { TOPO.vmsg = "Verification failed: " + e.message; }
   TOPO.verifying = false; render();
 }
@@ -199,10 +199,10 @@ function topoTraces() {
     if (TOPO.res) m = C.isoSurface(TOPO.res.meta.grid, TOPO.res.meta.frame, TOPO.res.val, 0.5);
     else if (TOPO.run && TOPO.live?.xPhys && TOPO.prob) m = C.isoSurface(P.meta.grid, P.meta.frame, C.gridValues(TOPO.prob, TOPO.live.xPhys), 0.5);
     if (m) C.smooth(m, 4, 0.5, -0.53);
-  } else if (step === 5 && TOPO.showVer && TOPO.ver) {   // the rebuilt part as verified, coloured by stress
+  } else if (step === 5 && TOPO.showVer && TOPO.ver) {   // the rebuilt part as verified, colored by stress
     const V = TOPO.ver; scal = V.vm; m = C.isoSurface(V.meta.grid, V.meta.frame, V.val, 0.5, scal); C.smooth(m, 4, 0.5, -0.53);
   } else if (step >= 5 && TOPO.res) {
-    if (o.colour === "stress" && step === 5) scal = TOPO.res.vm;
+    if (o.color === "stress" && step === 5) scal = TOPO.res.vm;
     m = C.partMesh(TOPO.res, o, scal);
   }
   if (m && m.index.length) tr.push(mesh3d(m, scal ? { intensity: Array.from(m.scalar), colorscale: [[0, "#1e3a8a"], [0.5, "#2dd4bf"], [0.8, "#facc15"], [1, "#ee6921"]], cmin: 0, cmax: (TOPO.showVer && TOPO.ver && step === 5 ? TOPO.ver : TOPO.res).mat.yield_MPa / Math.max(1, +o.sf || 2),
@@ -317,7 +317,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
   b.append(el("section", { class: "panel bp stu eng s3 topo-studio" }, el("i", { class: "tick tl" }), el("i", { class: "tick tr" }), el("i", { class: "tick bl" }), el("i", { class: "tick br" }),
     head, steps, title, el("div", { class: "stu-body" }, el("div", { class: "stu-stage" }, TOPO.shape,
       el("div", { class: "topo-frame", role: "group", "aria-label": "Axes of the view" },
-        el("button", { class: o.view?.car ? "" : "on", title: "The part square and centred in its own axes (u, v, w; w along the pin / through the plate), (0, 0, 0) at the middle of its pickups", onclick: () => { TOPO.opt.view = Object.assign({}, TOPO.opt.view, { car: false }); TOPO.save(); render(); } }, "Part axes"),
+        el("button", { class: o.view?.car ? "" : "on", title: "The part square and centered in its own axes (u, v, w; w along the pin / through the plate), (0, 0, 0) at the middle of its pickups", onclick: () => { TOPO.opt.view = Object.assign({}, TOPO.opt.view, { car: false }); TOPO.save(); render(); } }, "Part axes"),
         el("button", { class: o.view?.car ? "on" : "", title: "Where the part sits on the car: car axes, with the car's origin (0, 0, 0)", onclick: () => { TOPO.opt.view = Object.assign({}, TOPO.opt.view, { car: true }); TOPO.save(); render(); } }, "Car axes (0, 0, 0)"))), side), el("div", { class: "stu-foot" }, TOPO_STEPS[step].foot)));
   const next = step < TOPO_STEPS.length - 1 ? el("button", { class: "btn small primary", disabled: (step >= 4 && !r) || null, onclick: () => tGo(step + 1) }, `Next: ${TOPO_STEPS[step + 1].name.toLowerCase()} →`) : null;
   const kids = [];
@@ -355,7 +355,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
           o.part === "custom" ? el("button", { class: "btn small ghost-light", title: "A pickup on each round hole of the body, as it sits: the largest held, the others loaded (type their forces in the Load cases card)", onclick: () => { const P = C.pickupsFromHoles(TOPO.cad, TOPO.opt); if (!P.length) { setStatus("No round holes found in the body", "err"); return; } TOPO.custom.pickups = P; TOPO.save(); render(); } }, "Pickups from its holes") : null),
         ...[0, 1, 2].map((k) => stuRow(`Move ${"xyz"[k]}`, tNum(o.off[k], (v) => { TOPO.opt.off[k] = v; TOPO.save(); render(); }, { step: 1 }), "mm")),
         el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.mirror, onchange: (e) => topoSet("mirror", e.target.checked) }), "Mirror (a right-side part)"),
-        part ? el("div", { class: "stu-btns", style: "margin-top:4px" }, el("button", { class: "btn small ghost-light", onclick: () => { Object.assign(TOPO.opt, { place: { for: part.key || "custom", none: true }, off: [0, 0, 0] }); TOPO.opt.off = C.centreOffset(part, TOPO.cad, TOPO.opt); TOPO.save(); render(); } }, "Centre on the pickups")) : null);
+        part ? el("div", { class: "stu-btns", style: "margin-top:4px" }, el("button", { class: "btn small ghost-light", onclick: () => { Object.assign(TOPO.opt, { place: { for: part.key || "custom", none: true }, off: [0, 0, 0] }); TOPO.opt.off = C.centerOffset(part, TOPO.cad, TOPO.opt); TOPO.save(); render(); } }, "Center on the pickups")) : null);
       else kids.push(el("p", { class: "stu-note" }, "Its round holes are fitted to the part's pickups, so it can be in any axes; with no matching holes, export it from the assembly in car axes (x forward, y left, z up). STEP and IGES open in the Workspace's Topology tab."));
     }
     if (P) kids.push(el("h4", {}, "The space"), stuKv("Elements", P.meta.elements.toLocaleString()), stuKv("Element size", `${fmt(P.meta.grid.h_mm, 3)} mm`), stuKv("Mass if solid", `${fmt(space_g, 4)} g`), stuKv("Bosses", `${fmt(P.meta.bossFrac * space_g, 3)} g`));
@@ -384,7 +384,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
       el("h4", {}, "Symmetry & pull"),
       el("div", { class: "stu-subs" }, ...[0, 1, 2].map((d) => el("button", { class: o.sym?.[d] ? "on" : "", disabled: (d === 2 && o.extrude) || null, title: `Mirror the design across the design space's mid-plane across ${C.AXN[d]}`, onclick: () => { const v = [...(TOPO.opt.sym || [false, false, false])]; v[d] = !v[d]; topoSet("sym", v); } }, `Sym ${C.AXN[d]}`))),
       stuRow("Pull direction", tSel(Object.fromEntries(Object.entries(C.PULLS).filter(([k]) => !(o.extrude && k.startsWith("2:")))), C.pullKey(o.pull), (v) => topoSet("pull", C.pullOf(v)), "Pull direction")),
-      el("p", { class: "stu-note" }, o.pull ? `Cast or moulded: no undercuts along ${C.AXN[o.pull.axis]}${o.pull.dir ? `, the tool leaving toward ${o.pull.dir > 0 ? "+" : "−"}${C.AXN[o.pull.axis]}` : ", a parting plane between"}. Not on an axis with a symmetry plane.` : "u, v, w: the part's axes (w through a plate). None: machined or printed."),
+      el("p", { class: "stu-note" }, o.pull ? `Cast or molded: no undercuts along ${C.AXN[o.pull.axis]}${o.pull.dir ? `, the tool leaving toward ${o.pull.dir > 0 ? "+" : "−"}${C.AXN[o.pull.axis]}` : ", a parting plane between"}. Not on an axis with a symmetry plane.` : "u, v, w: the part's axes (w through a plate). None: machined or printed."),
       el("h4", {}, "Frozen regions"), el("p", { class: "stu-note" }, `${part ? `${part.pickups.length} boss${part.pickups.length === 1 ? "" : "es"} round the pickups, kept solid. ` : ""}Your own (car axes, mm): green kept solid, red kept empty.`),
       ...C.regionsOf(TOPO.opt, part).map((z) => { const put = () => { TOPO.save(); render(); };
         return el("div", { class: "stu-region" },
@@ -392,7 +392,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
             el("button", { class: z.shape !== "box" ? "on" : "", onclick: () => { z.shape = "ball"; put(); } }, "Ball"), el("button", { class: z.shape === "box" ? "on" : "", onclick: () => { z.shape = "box"; put(); } }, "Box"),
             el("button", { title: "Remove", onclick: () => { TOPO.opt.frozen.splice(TOPO.opt.frozen.indexOf(z), 1); put(); } }, "✕")),
           ...[0, 1, 2].map((k) => stuRow(`At ${"xyz"[k]}`, tNum(z.c_mm[k], (v) => { z.c_mm[k] = v; put(); }, { step: 1 }), "mm")),
-          part ? stuRow("Centre on", tSel(Object.fromEntries([["", "a pickup…"], ...part.pickups.map((q) => [q.name, q.name])]), "", (v) => { const q = part.pickups.find((p) => p.name === v); if (q) { z.c_mm = q.p_mm.map((x) => +(+x).toFixed(2)); put(); } }, "Centre on")) : null,
+          part ? stuRow("Center on", tSel(Object.fromEntries([["", "a pickup…"], ...part.pickups.map((q) => [q.name, q.name])]), "", (v) => { const q = part.pickups.find((p) => p.name === v); if (q) { z.c_mm = q.p_mm.map((x) => +(+x).toFixed(2)); put(); } }, "Center on")) : null,
           ...(z.shape === "box" ? [0, 1, 2].map((k) => stuRow(`Size ${C.AXN[k]}`, tNum(z.size_mm[k], (v) => { z.size_mm[k] = Math.max(0, v); put(); }, { min: 0, step: 1 }), "mm")) : [stuRow("Radius", tNum(z.r_mm, (v) => { z.r_mm = Math.max(0, v); put(); }, { min: 0, step: 1 }), "mm")])); }),
       el("div", { class: "stu-btns" }, el("button", { class: "btn small ghost-light", disabled: !part || null, onclick: () => { TOPO.opt.frozen = [...(TOPO.opt.frozen || []), C.newRegion(part)]; TOPO.save(); render(); } }, "Add a region")));
   } else if (step === 4) {
@@ -405,7 +405,7 @@ V("topology", "topo_run", "Topology studio", "Pick the part, its design space an
       r.f1_Hz ? stuKv("Lowest natural frequency", `${fmt(r.f1_Hz, 3)} Hz${+o.fmin > 0 ? (r.f1_Hz >= +o.fmin ? " (over the limit)" : " (under the limit)") : ""}`) : null,
       r.loose ? el("p", { class: "stu-note", style: "color:#ffb4a8" }, "The part moves as a mechanism: a force its fixtures cannot hold. Hold it at another point (Fixtures & loads), or check your forces.") : null,
       stuKv("Material", r.mat.name), r.meta.slab ? stuKv("Plate", `${fmt(r.meta.slab.hi - r.meta.slab.lo, 3)} mm`) : null, stuKv("On the car", `${r.part.count || 2}`),
-      el("h4", {}, "Show"), el("div", { class: "stu-subs" }, el("button", { class: o.colour !== "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "density"; TOPO.save(); topoDrawShape(); render(); } }, "The part"), el("button", { class: o.colour === "stress" ? "on" : "", onclick: () => { TOPO.opt.colour = "stress"; TOPO.save(); render(); } }, "Stress")),
+      el("h4", {}, "Show"), el("div", { class: "stu-subs" }, el("button", { class: o.color !== "stress" ? "on" : "", onclick: () => { TOPO.opt.color = "density"; TOPO.save(); topoDrawShape(); render(); } }, "The part"), el("button", { class: o.color === "stress" ? "on" : "", onclick: () => { TOPO.opt.color = "stress"; TOPO.save(); render(); } }, "Stress")),
       !(r.meta.slab && r.meta.extrude) ? el("label", { class: "stu-check" }, el("input", { type: "checkbox", checked: !!o.smooth, onchange: (e) => { TOPO.opt.smooth = e.target.checked; TOPO.save(); topoDrawShape(); } }), "Smooth the surface") : null,
       el("div", { class: "stu-btns" }, el("button", { class: "btn small primary", onclick: topoDrawing, title: "Open the machined part on the Drawings page: every dimension, tolerance and note editable; PDF, DXF, SVG, PNG" }, "Drawing ↗"),
         el("button", { class: "btn small ghost-light", onclick: topoStl, title: "Binary STL, mm, car axes" }, "Export STL")),
@@ -469,8 +469,8 @@ V("topology", "topo_about", "What the model is", "", (b) => withTopo(b, () => {
   b.append(el("div", { class: "prose", html: `
 <ul>
 <li><b>Loads</b>: the lap solver gives every wheel's vertical load along every lap; lateral and longitudinal forces are split from m·a<sub>y</sub> and m·a<sub>x</sub> (yaw balance, brake bias, rear-wheel drive, wheel load within an axle). The load cases are the envelope (peak wheel load, hardest cornering, braking, combined) plus a bump case. Each is carried through the corner's six links at ride height to the part's pickups as 3-D forces and moments.</li>
-<li><b>Design space</b>: your CAD body voxelised (the part as it is, or the room it may fill), or a box along the part's own axes around its pickups. A CAD body is fitted to the pickups by its own round holes (turned, moved, mirrored if need be), and each matched pickup's boss, support or load sits on that bore. Every pickup's boss is kept solid; held pickups are fixed.</li>
-<li><b>Optimizer</b>: SIMP (penalty 3) on 8-node hexahedra with incompatible modes (they bend without the stiffening of a plain brick, so a member two or three elements thick is within a few per cent of beam theory), stresses taken at the element corners and averaged at the nodes, a density filter (the smallest member), optimality-criteria updates, conjugate-gradient solves in parallel Web Workers. "Stiffest" minimises the summed compliance for the material kept; "lightest" settles the shape, checks the 99th-percentile von Mises stress against the safety factor and removes material until the next step would fail it.</li>
+<li><b>Design space</b>: your CAD body voxelized (the part as it is, or the room it may fill), or a box along the part's own axes around its pickups. A CAD body is fitted to the pickups by its own round holes (turned, moved, mirrored if need be), and each matched pickup's boss, support or load sits on that bore. Every pickup's boss is kept solid; held pickups are fixed.</li>
+<li><b>Optimizer</b>: SIMP (penalty 3) on 8-node hexahedra with incompatible modes (they bend without the stiffening of a plain brick, so a member two or three elements thick is within a few per cent of beam theory), stresses taken at the element corners and averaged at the nodes, a density filter (the smallest member), optimality-criteria updates, conjugate-gradient solves in parallel Web Workers. "Stiffest" minimizes the summed compliance for the material kept; "lightest" settles the shape, checks the 99th-percentile von Mises stress against the safety factor and removes material until the next step would fail it.</li>
 <li><b>Limits</b>: linear, static, isotropic; no fatigue, buckling or machining constraints. Use the STL as the start for the CAD part and check that in FEA before machining. The same optimizer is the Workspace's Topology tab, with a 3-D view and STEP / IGES import.</li>
 </ul>` }));
   if (part?.notes?.length) b.append(el("ul", { class: "prose muted", style: "font-size:12.5px" }, part.notes.map((n) => el("li", {}, n))));

@@ -53,10 +53,10 @@ finder and a link to each card, plus dynamic tires, suspension link loads and "w
 scores the run with the official 2026 best times and ranks it in the real field, plus the EV endurance strategy; Phase 6: whole-car optimization across Garage cars, on Optimize; Phase 7: the Race page, a ghost race of up to four cars on one event; the wing studio on Aero: design sections, angles and mesh, then results, flow and drag; the wing story videos are kept behind ?wingstory).
 
 - **Interface and feature model:** the build → drive/race → compare flow, the car showroom, part picking by subsystem,
-  live specs labelled by where each number comes from, build-vs-baseline comparison and ghost racing follow
+  live specs labeled by where each number comes from, build-vs-baseline comparison and ghost racing follow
   ModVision 3D's *Drive and race your build*: <https://modvision3d.com/drive-and-race-your-build>. Only the ideas are
   borrowed; no ModVision code, graphics or branding is used.
-- **Colours and type:** UConn Formula SAE, <https://uconnformulasae.com/> (navy `#000e2f`, orange `#ee6921`,
+- **Colors and type:** UConn Formula SAE, <https://uconnformulasae.com/> (navy `#000e2f`, orange `#ee6921`,
   IC `#f97316`, EV `#2dd4bf`; Archivo and Inter). All brand tokens are in `assets/css/theme.css`.
 - **Motion style** (blueprint grid, mono labels, strokes that draw in, callout rings, segmented progress): inspired by
   Formula Electric Belgium's explainer animations (Instagram `@formulaelectricbelgium`).

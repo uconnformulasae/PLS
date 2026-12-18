@@ -25,6 +25,6 @@ export const fmt = (x, sig = 4) => {
 
 export const pretty = (k) => String(k).replace(/^(vehicle|pt):/, "").split(".").pop().replace(/_/g, " ");
 
-/* Theme-aware colours for plots and the 3-D view, read from the CSS tokens. */
+/* Theme-aware colors for plots and the 3-D view, read from the CSS tokens. */
 export const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6", "#008300", "#8a9099"];

@@ -1,4 +1,4 @@
-/* Chassis studio: mass, centre of gravity and corner weights, the wheel loads through lateral and longitudinal
+/* Chassis studio: mass, center of gravity and corner weights, the wheel loads through lateral and longitudinal
    acceleration (the lap model's own load transfer: roll, pitch, anti geometry, aero), the frame's torsional stiffness
    against the suspension's roll stiffness, the grip envelope the mass and CG give, the loads around a lap, and the
    weight-distribution, CG-height and mass options. Model data: bridge chassis_studio. Built on studiokit.js. */
@@ -8,7 +8,7 @@
   const corners = [["fo", "FRONT OUTSIDE"], ["fi", "FRONT INSIDE"], ["ro", "REAR OUTSIDE"], ["ri", "REAR INSIDE"]];
   studio({
     page: "chassis", id: "chassisstudio", title: "Chassis studio", short: "chassis",
-    sub: "The CT-17 as a mass on four tires: weight, centre of gravity and corner weights, how the load moves between the tires through a corner and under braking and power, the frame's twist stiffness against the suspension's roll stiffness, the grip envelope that follows, and the ballast, CG and weight options. Change them and put them into the car.",
+    sub: "The CT-17 as a mass on four tires: weight, center of gravity and corner weights, how the load moves between the tires through a corner and under braking and power, the frame's twist stiffness against the suspension's roll stiffness, the grip envelope that follows, and the ballast, CG and weight options. Change them and put them into the car.",
     fn: "chassis_studio",
     keys: { mass: "vehicle:mass.mass_no_driver", driver: "vehicle:mass.driver_mass", ff: "vehicle:mass.front_weight_fraction", lf: "vehicle:mass.left_weight_fraction", h: "vehicle:mass.cg_height" },
     labels: { ff: "front weight share", h: "CG height", mass: "car mass (no driver)" },

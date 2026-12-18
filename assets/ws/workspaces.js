@@ -30,7 +30,7 @@ const PAGES = [
   ["powertrain", "Powertrain", "Powertrain"], ["energy", "Energy", "Accumulator (EV) / cooling and fuel (IC)"], ["tires", "Tires", "Tires and grip"],
   ["suspension", "Suspension", "Suspension"], ["aero", "Aero", "Aero (wing studio, wing designer, CFD replay)"], ["brakes", "Brakes", "Brakes"],
   ["chassis", "Chassis", "Chassis and frame"], ["multibody", "Multibody", "Multibody (min-time lap, transient check)"], ["topology", "Topology", "Topology optimization"],
-  ["studies", "Studies", "Studies (sweeps)"], ["optimise", "Optimize", "Optimization"], ["data", "Import / export", "Import and export (CAD, results)"],
+  ["studies", "Studies", "Studies (sweeps)"], ["optimize", "Optimize", "Optimization"], ["data", "Import / export", "Import and export (CAD, results)"],
   ["team", "Team", "Team designs and publishing"], ["inputs", "All inputs", "All inputs"], ["about", "Home", "Home (what each section does)"],
 ];
 
@@ -93,7 +93,7 @@ workspaces.register(
       { tab: "Car", groups: [{ label: "Simulation", commands: ["sim.run"] }, { label: "Edit", commands: ["edit.undo", "edit.redo", "edit.reset"] },
         { label: "Whole car", commands: ["page.overview", "page.drivers", "page.lap", "page.inputs"] }] },
       { tab: "Subsystems", groups: [{ label: "Subsystems", commands: ["page.powertrain", "page.energy", "page.tires", "page.suspension", "page.aero", "page.brakes", "page.chassis"] }] },
-      { tab: "Analysis", groups: [{ label: "Analysis", commands: ["page.multibody", "page.topology", "page.studies", "page.optimise"] }, { label: "Share", commands: ["page.data", "page.team", "page.about"] }] },
+      { tab: "Analysis", groups: [{ label: "Analysis", commands: ["page.multibody", "page.topology", "page.studies", "page.optimize"] }, { label: "Share", commands: ["page.data", "page.team", "page.about"] }] },
     ],
     regions: { left: ["tree", "props"], center: ["pages"], right: [], bottom: ["messages"] },
     sizes: { left: 280, bottom: 110 } },

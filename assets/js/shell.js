@@ -7,7 +7,7 @@
 
 // ------------------------------------------------------------------ new pages
 PAGES.splice(PAGES.findIndex((p) => p.id === "about") + 1, 0,
-  { id: "garage", label: "Garage", intro: "Every car in the catalog. Pick one to analyse, build from or race against." },
+  { id: "garage", label: "Garage", intro: "Every car in the catalog. Pick one to analyze, build from or race against." },
   { id: "build", label: "Build", intro: "Build the car subsystem by subsystem. Skip any step and it keeps the most recent car's configuration." },
   { id: "race", label: "Race", intro: "Your build against the baseline, lap by lap." });
 
@@ -21,7 +21,7 @@ const NAV_GROUPS = [
   ["Driver", ["drivers"]],
   ["Studies & Data", ["studies", "inputs", "data", "team"]],
 ];
-const NAV_TOP = ["about", "garage", "build", "studios", "@analyze", "overview", "optimise", "race"];
+const NAV_TOP = ["about", "garage", "build", "studios", "@analyze", "overview", "optimize", "race"];
 const NAV_LABEL = { about: "Home", overview: "Full Car Simulation", optimize: "Optimize" };
 const SHELL_PAGES = { garage: () => (typeof CATALOG !== "undefined" ? CATALOG.page() : garagePage()), build: buildPage, race: racePage,
   studios: () => (typeof STUDIOS_PAGE === "function" ? STUDIOS_PAGE() : el("div", { class: "muted" }, "Loading…")) };   // studios.js
@@ -242,14 +242,14 @@ function trackViz(host, lap, name = "Autocross", tShown = null) {
   const P = (i) => [ox + (xs[i] - x0) * sc, H - (oy + (ys[i] - y0) * sc)];
   let vmin = Infinity, vmax = -Infinity, imin = 0, imax = 0;
   for (let i = 0; i < n; i++) { if (v[i] < vmin) { vmin = v[i]; imin = i; } if (v[i] > vmax) { vmax = v[i]; imax = i; } }
-  const svg = sv("svg", { class: "trk", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": `${name} lap coloured by speed` });
+  const svg = sv("svg", { class: "trk", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": `${name} lap colored by speed` });
   const all = []; for (let i = 0; i < n; i++) all.push(P(i).map((q) => q.toFixed(1)).join(","));
   svg.append(sv("polyline", { class: "shadow", points: all.join(" ") }));
   const CH = 90, step = Math.ceil(n / CH);
   for (let k = 0, j = 0; k < n - 1; k += step, j++) {
     const e = Math.min(n - 1, k + step), pts = [], vm = [];
     let len = 0; for (let i = k; i <= e; i++) { const p = P(i); if (pts.length) { const q = pts[pts.length - 1]; len += Math.hypot(p[0] - q[0], p[1] - q[1]); } pts.push(p); vm.push(v[i]); }
-    const f = (vm.reduce((a, b) => a + b, 0) / vm.length) * 3.6 / V_TOP;       // fixed scale: 0 to 100 km/h, same colours on every event
+    const f = (vm.reduce((a, b) => a + b, 0) / vm.length) * 3.6 / V_TOP;       // fixed scale: 0 to 100 km/h, same colors on every event
     svg.append(sv("polyline", { class: "seg draw", points: pts.map((p) => p.map((q) => q.toFixed(1)).join(",")).join(" "), stroke: speedColor(f),
       style: `--len:${len.toFixed(1)};animation-delay:${(j / CH * 1.8).toFixed(3)}s;animation-duration:.35s` }));
   }
@@ -295,7 +295,7 @@ function garagePage() {
   const empty = (title, text) => el("div", { class: "carcard empty" }, el("span", { class: "soon" }, "Phase 2"), el("b", {}, title), el("span", {}, text));
   return el("section", { class: "panel bp" }, ...frame(),
     el("span", { class: "kicker" }, "Garage · Catalog"), el("h2", {}, "The Cars"),
-    el("p", {}, "Every car in the catalog with its baseline results. Open one to analyse it; the Build and Optimize sections start from the car picked here."),
+    el("p", {}, "Every car in the catalog with its baseline results. Open one to analyze it; the Build and Optimize sections start from the car picked here."),
     el("div", { class: "showroom" }, card("ic"), card("ev"),
       empty("Older UConn Cars", "CT-14 to CT-16 join the catalog once their specs are in."),
       empty("Your Team", "Import a team pack (car file, hard points, dyno, tire fit, CAD) and keep your own catalog.")));

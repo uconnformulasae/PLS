@@ -2,9 +2,9 @@
    mono tags, chapter bar):
 
      1 Kinematics     the double wishbones solved from the hardpoints through bump, droop and roll: arms, upright,
-                      tie rod, pull rod, rocker and damper; the instant centres and the roll centre they make;
-                      camber, toe (bump steer), roll centre, track and motion ratio against wheel travel
-     2 Steering       side view: caster, mechanical trail and the side-view instant centre (anti-dive, anti-squat,
+                      tie rod, pull rod, rocker and damper; the instant centers and the roll center they make;
+                      camber, toe (bump steer), roll center, track and motion ratio against wheel travel
+     2 Steering       side view: caster, mechanical trail and the side-view instant center (anti-dive, anti-squat,
                       anti-lift); front view: kingpin inclination and scrub radius; Ackermann from above; the camber
                       steering puts on the front wheels
      3 Springs & roll the body rolling on its springs, bars and tires: wheel, ride and roll rates, ride frequencies,
@@ -20,7 +20,7 @@
    The model is fsae_vd (hardpoints.Corner, axlemodel, suspension, vehicle.state) through the bridge's susp_studio and
    susp_sweep, and the transient check (bridge transient). Settings go into the car as vehicle inputs (springs, ARB
    blades, static camber, dampers) and trackside adjustments (camber shims, tie and pull rods).
-   Uses the colours and helpers of wingstory.js (loaded before this file). */
+   Uses the colors and helpers of wingstory.js (loaded before this file). */
 "use strict";
 
 const SUS = { step: 0, axle: "front", motion: "heave", set: {}, play: true, travel: 0, ph: 0, ay: 1.0, ayAnim: 0, qt: 0,
@@ -143,8 +143,8 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
     if (SUS.step === 0) {
       if (!A.poses) return ["No hardpoints for this axle.", "The kinematics come from the OptimumK hardpoint export; this axle uses the summary values."];
       const p = poseAt(nm, SUS.travel);
-      return [`${nm[0].toUpperCase() + nm.slice(1)} corner at ${fmtN(SUS.travel, 1)} mm ${SUS.travel >= 0 ? "bump" : "droop"}: camber ${fmtN(p.camber_deg, 2)}°, toe ${fmtN(p.toe_deg, 3)}°, roll centre ${fmtN(p.rc_mm)} mm.`,
-        `The two arms swing about their chassis pivots; their lines meet at the instant centre, ${fmtN(g.fvsa, 2)} m from the tire. The line from the contact patch through it crosses the centreline at the roll centre. Camber gain ${fmtN(g.camber_gain_deg_per_mm * 25.4, 2)}° per inch of bump, bump steer ${fmtN(g.bump_steer_deg_per_mm * 25.4, 3)}°/in, motion ratio ${fmtN(g.motion_ratio_wheel_per_damper, 3)} (wheel per damper).`];
+      return [`${nm[0].toUpperCase() + nm.slice(1)} corner at ${fmtN(SUS.travel, 1)} mm ${SUS.travel >= 0 ? "bump" : "droop"}: camber ${fmtN(p.camber_deg, 2)}°, toe ${fmtN(p.toe_deg, 3)}°, roll center ${fmtN(p.rc_mm)} mm.`,
+        `The two arms swing about their chassis pivots; their lines meet at the instant center, ${fmtN(g.fvsa, 2)} m from the tire. The line from the contact patch through it crosses the centerline at the roll center. Camber gain ${fmtN(g.camber_gain_deg_per_mm * 25.4, 2)}° per inch of bump, bump steer ${fmtN(g.bump_steer_deg_per_mm * 25.4, 3)}°/in, motion ratio ${fmtN(g.motion_ratio_wheel_per_damper, 3)} (wheel per damper).`];
     }
     if (SUS.step === 1) {
       const F = AX("front").geometry || {}, Rg = AX("rear").geometry || {}, an = cd.anti;
@@ -261,7 +261,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
       kv("Wheel rate", `${fmtN(rt.wheel_rate / LBF_IN)} lbf/in`), kv("Ride rate (with tire)", `${fmtN(rt.ride_rate / LBF_IN)} lbf/in`), kv("Ride frequency", `${fmtN(rt.ride_frequency, 2)} Hz`),
       kv("Roll stiffness", `${fmtN(rt.roll_total)} N·m/°`), kv("Motion ratio (wheel/damper)", fmtN(1 / rt.motion_ratio_damper_per_wheel, 3)),
       kv("Static camber", `${fmtN(g.static_camber_deg ?? cur("camber" + sfx()), 2)}°`), kv("Static toe", `${fmtN(A.static.static_toe_deg, 3)}°`),
-      kv("Roll centre", `${fmtN(1000 * (g.rc_height ?? NaN))} mm`), kv("Ride height change", `${fmtN(g.body_rise_mm ?? 0, 1)} mm`),
+      kv("Roll center", `${fmtN(1000 * (g.rc_height ?? NaN))} mm`), kv("Ride height change", `${fmtN(g.body_rise_mm ?? 0, 1)} mm`),
       el("h4", {}, "Into the car"),
       el("p", { class: "stu-note" }, n ? `${n} input${n === 1 ? "" : "s"}: ${Object.keys(ov).map((k) => k.replace("vehicle:", "")).join(", ")}. The lap and the multibody car read them.` : "Nothing changed from the car's suspension."),
       el("div", { class: "stu-btns", style: "margin-top:6px" },
@@ -371,21 +371,21 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
       return { cp, ic: P(p.ic, side), wc };
     };
     const L = drawCorner(pl, -1, WS_C.orange), Rr = drawCorner(pr, 1, WS_C.orange);
-    // instant centres and the roll centre
+    // instant centers and the roll center
     const x0 = 10, x1 = 880;
     for (const [c, col] of [[L, "rgba(238,105,33,.85)"], [Rr, "rgba(45,212,191,.85)"]]) {
       const e = clipTo(c.cp, c.ic, x0, x1); line(c.cp, e, col, 1.6, [7, 5]);
       if (!e[2]) { disc(c.ic, 6, col); } else tag(`IC ${fmtN(Math.hypot(c.ic[0] - c.cp[0], c.ic[1] - c.cp[1]) / k / 1000, 2)} M ${e[0] < cx ? "←" : "→"}`, e[0] < cx ? x0 + 4 : x1 - 4, e[1] - 14, col, e[0] < cx ? "left" : "right");
     }
     const rc = meet(L.cp, L.ic, Rr.cp, Rr.ic);
-    if (rc && rc[1] > 200 && rc[1] < gy + 80) { disc(rc, 8, "#fff"); tag(`ROLL CENTRE ${fmtN((gy - rc[1]) / k)} MM`, rc[0] + 14, rc[1] - 14, "#fff"); }
+    if (rc && rc[1] > 200 && rc[1] < gy + 80) { disc(rc, 8, "#fff"); tag(`ROLL CENTER ${fmtN((gy - rc[1]) / k)} MM`, rc[0] + 14, rc[1] - 14, "#fff"); }
     tag(`CAMBER ${fmtN(pl.camber_deg, 2)}°`, Math.max(12, L.wc[0] - 50), 150, WS_C.orange); tag(`CAMBER ${fmtN(pr.camber_deg, 2)}°`, Math.min(870, Rr.wc[0] + 50), 150, "#2dd4bf", "right");
     tag(`${SUS.motion === "roll" ? "ROLL" : "BUMP"} ${fmtN(zl, 1)} MM`, 30, 60, "#facc15");
     txt(`TOE ${fmtN(pl.toe_deg, 3)}° · TRACK ${fmtN(2 * pl.track_half_mm)} MM · DAMPER ${fmtN(pl.damper_mm, 1)} MM`, 30, 96, { font: MONO(600, 12), col: WS_C.dim });
     // curves against travel
     const ps = A.poses, z = ps.map((q) => q.travel_mm), cx2 = 960, w2 = 280, h2 = 92;
     const plots = [["CAMBER [°]", ps.map((q) => q.camber_deg), WS_C.orange, pl.camber_deg], ["TOE: BUMP STEER [°]", ps.map((q) => q.toe_deg), "#facc15", pl.toe_deg],
-      ["ROLL CENTRE [MM]", ps.map((q) => q.rc_mm), "#fff", pl.rc_mm], ["HALF TRACK [MM]", ps.map((q) => q.track_half_mm), "#7fb0ff", pl.track_half_mm],
+      ["ROLL CENTER [MM]", ps.map((q) => q.rc_mm), "#fff", pl.rc_mm], ["HALF TRACK [MM]", ps.map((q) => q.track_half_mm), "#7fb0ff", pl.track_half_mm],
       ["MOTION RATIO DAMPER/WHEEL", ps.map((q) => q.mr_damper_per_wheel), "#2dd4bf", pl.mr_damper_per_wheel]];
     plots.forEach(([t, ys, col, now], i) => { const C = chart(cx2, 46 + i * 132, w2, h2, [{ pts: pts(z, ys), col, w: 2.4 }], { xr: [-30, 30], yl: t, mark: zl, xl: i === plots.length - 1 ? "WHEEL TRAVEL [MM] · + BUMP" : "" }); dot(C, zl, now, col); });
   }
@@ -405,11 +405,11 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
     line(gnd, ext(1.6), WS_C.orange, 2.5, [8, 5]); line(LBJ, UBJ, WS_C.orange, 6); disc(LBJ, 5, "#fff"); disc(UBJ, 5, "#fff");
     line([gnd[0], gy + 18], [cp[0], gy + 18], "#facc15", 3); txt(`TRAIL ${fmtN(1000 * g.mech_trail, 1)} MM`, (gnd[0] + cp[0]) / 2, gy + 38, { align: "center", font: MONO(600, 12), col: "#facc15" });
     tag(`CASTER ${fmtN(g.caster_deg, 2)}°`, ext(1.6)[0] + 10, ext(1.6)[1], WS_C.orange);
-    // side-view instant centre and the anti-dive line
+    // side-view instant center and the anti-dive line
     const sv = S2(g.sv_ic), e = clipTo(cp, sv, 30, 610);
     line(cp, e, "#2dd4bf", 1.8, [6, 5]); tag(`SVIC ${fmtN(Math.abs(g.sv_ic[0] - cpx) / 1000, 2)} M BEHIND · ANTI-DIVE ${fmtN(100 * cd.anti.anti_dive)} %`, 40, 64, "#2dd4bf");
     txt("FRONT CORNER FROM THE SIDE · FORWARD ←", 40, 400, { font: MONO(500, 11), col: WS_C.dim });
-    if (Rx.geometry) { const rg = Rx.geometry; txt(`REAR: ANTI-SQUAT ${fmtN(100 * cd.anti.anti_squat)} % (FROM THE WHEEL CENTRE, INBOARD DRIVE) · ANTI-LIFT ${fmtN(100 * cd.anti.anti_lift)} % · SVIC ${fmtN(rg.sv_ic[2])} MM HIGH`, 40, 422, { font: MONO(500, 11), col: WS_C.dim }); }
+    if (Rx.geometry) { const rg = Rx.geometry; txt(`REAR: ANTI-SQUAT ${fmtN(100 * cd.anti.anti_squat)} % (FROM THE WHEEL CENTER, INBOARD DRIVE) · ANTI-LIFT ${fmtN(100 * cd.anti.anti_lift)} % · SVIC ${fmtN(rg.sv_ic[2])} MM HIGH`, 40, 422, { font: MONO(500, 11), col: WS_C.dim }); }
     // front view of the steering axis: KPI and scrub radius
     const fx = 740, fk = 0.56, F2 = (q) => [fx - (q[1] - p.cp[1]) * fk, gy - q[2] * fk];
     const up = [-p.up[1] * fk, -p.up[2] * fk], sp = [-p.spin[1] * fk, -p.spin[2] * fk], wf = F2(p.wc), W = 90;
@@ -422,7 +422,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
     txt(`SCRUB ${fmtN(1000 * g.scrub_radius, 1)} MM`, (fg[0] + fcp[0]) / 2, gy + 38, { align: "center", font: MONO(600, 12), col: "#facc15" });
     tag(`KPI ${fmtN(g.kpi_deg, 1)}°`, fl[0] + fd[0] * 1.6 + 8, fl[1] + fd[1] * 1.6, WS_C.orange);
     txt("FRONT VIEW · OUTBOARD ←", 610, 400, { font: MONO(500, 11), col: WS_C.dim });
-    // Ackermann from above, steering animated (left turn; the turn centre is off to the left)
+    // Ackermann from above, steering animated (left turn; the turn center is off to the left)
     const st = R().steering;
     if (SUS.play) SUS.ph += dt * 2 * Math.PI / 5;
     const Rt = 4 + 18 * (0.5 + 0.5 * Math.cos(SUS.ph)), di = susLerp(Rt, st.R, st.inner_deg), dout = susLerp(Rt, st.R, st.outer_deg);
@@ -434,7 +434,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
     for (const [x, a, col] of [[ax0 - tf / 2, di, WS_C.orange], [ax0 + tf / 2, dout, "#2dd4bf"]]) { const r_ = a * Math.PI / 180; line([x, frontY], [x - Math.cos(r_) * 900, frontY + Math.sin(r_) * 900], col, 1.2, [4, 4]); }
     wheel(ax0 - trr / 2, rearY, 0, "#5d6f93"); wheel(ax0 + trr / 2, rearY, 0, "#5d6f93"); wheel(ax0 - tf / 2, frontY, di, WS_C.orange); wheel(ax0 + tf / 2, frontY, dout, "#2dd4bf");
     c2.restore();
-    tag(`TURN CENTRE ${fmtN(Rt, 1)} M ←`, 940, rearY + 30, "#fff");
+    tag(`TURN CENTER ${fmtN(Rt, 1)} M ←`, 940, rearY + 30, "#fff");
     txt(`ACKERMANN ${fmtN(100 * st.ackermann)} % · INSIDE ${fmtN(di, 1)}° · OUTSIDE ${fmtN(dout, 1)}°`, 940, 410, { font: MONO(600, 11.5), col: "#fff" });
     txt("FROM ABOVE · TURNING LEFT", 940, 56, { font: MONO(500, 10.5), col: WS_C.dim });
     // camber from steering, and the steer angles against the turn radius
@@ -459,7 +459,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
       const x = cx + side * tr / 2 * k; c2.fillStyle = "#0b1633"; c2.strokeStyle = "rgba(201,214,238,.7)"; c2.lineWidth = 2; c2.fillRect(x - 32, gy - 146, 64, 146); c2.strokeRect(x - 32, gy - 146, 64, 146);
       arrow(x, gy + 110, x, gy + 110 - Math.max(6, F / 14), col, 4); txt(`${fmtN(F)} N`, x, gy + 136, { align: "center", font: MONO(700, 14), col });
     }
-    // body rolled about the roll centre
+    // body rolled about the roll center
     const rcy = gy - rc * k, phi = 4 * roll * Math.PI / 180;            // drawn four times larger
     c2.save(); c2.translate(cx, rcy); c2.rotate(phi);
     c2.fillStyle = "rgba(18,40,90,.9)"; c2.strokeStyle = "rgba(201,214,238,.7)"; c2.lineWidth = 2; c2.beginPath(); c2.roundRect(-tr / 2 * k + 60, -250, tr * k - 120, 200, 14); c2.fill(); c2.stroke();
@@ -471,7 +471,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
       spring([bx, by], [x - side * 34, gy - 90], "#2dd4bf"); txt(`${fmtN(z, 1)} MM`, x + side * 70, gy - 160, { align: "center", font: MONO(600, 12), col: z >= 0 ? WS_C.orange : "#7fb0ff" });
     }
     line([cx - tr / 2 * k + 90, rcy - 30], [cx + tr / 2 * k - 90, rcy - 30], "#facc15", 3); txt("ANTI-ROLL BAR", cx, rcy - 40, { align: "center", font: MONO(600, 10.5), col: "#facc15" });
-    disc([cx, rcy], 6, "#fff"); tag(`ROLL CENTRE ${fmtN(rc)} MM`, cx + 16, rcy + 22, "#fff");
+    disc([cx, rcy], 6, "#fff"); tag(`ROLL CENTER ${fmtN(rc)} MM`, cx + 16, rcy + 22, "#fff");
     tag(`ROLL ${fmtN(roll, 2)}° (DRAWN ×4)`, 40, 90, WS_C.orange);
     // roll stiffness split: springs and bar (in series with the tires)
     const F = r.axles.front.rates, Rr = r.axles.rear.rates, bx0 = 700, bw = 520, mx = Math.max(F.roll_springs + F.roll_arb, Rr.roll_springs + Rr.roll_arb) * 1.1;
@@ -551,7 +551,7 @@ V("suspension", "suspstudio", "Suspension studio", "The CT-17's double wishbones
       for (const [v, col] of [[g_, SUS_COL.geo], [e_, SUS_COL.el], [u_, SUS_COL.uns]]) { const w = Math.max(0, bw * v / mx); c2.fillStyle = col; c2.fillRect(x, y, w, 26); x += w; }
       txt(`${n} ${fmtN(g_ + e_ + u_)} = ${fmtN(g_)} GEO + ${fmtN(e_)} ELASTIC + ${fmtN(u_)} UNSPRUNG`, bx, y + 44, { font: MONO(600, 11), col: "#fff" });
     });
-    txt("GEOMETRIC: THROUGH THE ROLL CENTRE, NOW · ELASTIC: THROUGH THE SPRINGS AND BAR, AS THE BODY ROLLS", bx, by + 144, { font: MONO(500, 10.5), col: WS_C.dim });
+    txt("GEOMETRIC: THROUGH THE ROLL CENTER, NOW · ELASTIC: THROUGH THE SPRINGS AND BAR, AS THE BODY ROLLS", bx, by + 144, { font: MONO(500, 10.5), col: WS_C.dim });
     const C = chart(930, 360, 300, 200, [{ pts: pts(c.ay_g.slice(1), c.lltd_front.slice(1)), col: WS_C.orange, w: 2.4 }], { xr, yr: [35, 75], yl: "FRONT SHARE OF THE LOAD TRANSFER [%]", mark: ay, xl: "LATERAL G", hline: [100 * cd.front_fraction, "rgba(255,255,255,.5)", `WEIGHT ON FRONT ${fmtN(100 * cd.front_fraction)} %`] });
     dot(C, Math.max(ay, c.ay_g[1]), atAy("lltd_front", Math.max(ay, c.ay_g[1])), WS_C.orange);
     const L = (r.limit || []).filter((x) => x.ay_g);

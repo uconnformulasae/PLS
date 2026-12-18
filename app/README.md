@@ -10,7 +10,7 @@ The website already **is** an app on every device: it is a Progressive Web App (
 
 What makes it one:
 
-* `manifest.webmanifest`: the name, icons (`assets/img/app-*.png`), colours, start page and shortcuts.
+* `manifest.webmanifest`: the name, icons (`assets/img/app-*.png`), colors, start page and shortcuts.
 * `sw.js`: the service worker. Pages and data come from the network when there is one (a new version shows at once)
   and from the last copy kept when there isn't; three.js, the Python runtime (Pyodide, about 10 MB) and the fonts are
   kept on the device after the first load, so the in-browser simulation runs offline at the track.
@@ -37,6 +37,6 @@ Before shipping to a store:
    (Capacitor Browser plugin + a GitHub OAuth app), not a pasted token.
 3. Pyodide in a native shell: either keep it on the CDN (first launch needs signal) or copy it into `www/` (adds
    ~25 MB to the app, fully offline from install).
-4. Store review wants app-like behaviour: the menu, studios and offline copy already qualify; add a splash screen
-   (`@capacitor/splash-screen`) and the status-bar plugin for colours.
+4. Store review wants app-like behavior: the menu, studios and offline copy already qualify; add a splash screen
+   (`@capacitor/splash-screen`) and the status-bar plugin for colors.
 5. Desktop: the PWA install covers it; a Tauri or Electron shell is only worth it for file access (logs, CAD).

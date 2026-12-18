@@ -7,14 +7,14 @@
      4 Results    downforce, pressure, slots, tip vortex and induced drag, endplates, ground effect (front),
                   and what the wing does to the lap once it is written into the car
      5 Flow       the air around the wing (particles and pressure from the solve), the drag breakdown, and the
-                  whole car: both wings on its side view, their downforce, induced drag, centre of pressure and balance
-                  (this replaced the old 2-D lattice-Boltzmann tunnel, whose loads were per metre of a slice)
+                  whole car: both wings on its side view, their downforce, induced drag, center of pressure and balance
+                  (this replaced the old 2-D lattice-Boltzmann tunnel, whose loads were per meter of a slice)
 
    The design is the wing designer's (WD in wings.js): editing here edits there.
    Loads: lapsim_web.wing_stack / wing_flow (2-D panel method on the meshed sections, per stretch of span), then
    the finite-span and endplate correction of wdFinite, and a skin-friction estimate for profile drag. Every
    result is set beside the CAD wing solved on the same mesh, so the change is like for like.
-   Uses the colours and helpers of wingstory.js (loaded before this file). */
+   Uses the colors and helpers of wingstory.js (loaded before this file). */
 "use strict";
 
 const STU = { wing: "rear_wing", step: 0, el: null, sub: 0, view: "particles",
@@ -88,7 +88,7 @@ async function stuSolve(force) {
   })().catch((e) => { STU.err = String(e.message || e); setStatus("The wing could not be solved: " + STU.err, "err"); throw e; }).finally(() => { STU.busy = false; });
   return STU.busy;
 }
-/* Both wings on the car: downforce (finite span and endplates), induced drag, centre of pressure and the wings' front
+/* Both wings on the car: downforce (finite span and endplates), induced drag, center of pressure and the wings' front
    balance, for the design and the CAD. x is rearward from the front axle. */
 function stuCar(res) {
   const q = 0.5 * stuRho() * STU.speed ** 2, T = GEO().tunnel || {}, wb = T.wheels ? T.wheels.wheelbase : 1.53;
@@ -158,7 +158,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     if (sub === "slots") return ["Each slot feeds the next element.", F.slots.length ? F.slots.map((x) => `${x.a}→${x.b} ${fmtN(x.gap * 1e3, 1)} mm`).join(" · ") + ". Shares of the load: " + F.els.map((e) => `${e.name} ${fmtN(100 * e.downforce_N_per_m / STU.res.flow.downforce_N_per_m)} %`).join(", ") + "." : "One element: no slots."];
     if (sub === "tip") return [`${fmtN(F.induced, 1)} N of induced drag.`, `Air spills round the tip and spins. Effective aspect ratio ${fmtN(F.f1.ARe, 2)} (the span alone gives ${fmtN(F.f1.AR, 2)}), with ${fmtN(F.f1.h * 1e3)} mm outer endplates.`];
     if (sub === "plates") { const n0 = F.keepH(0), L0 = F.strip * n0.keep, d0 = F.Di(L0, n0.ARe); return ["Endplates fence the air in.", `Against no plate: ${chg(F.est / L0 - 1)} downforce, ${chg(F.induced / d0 - 1)} induced drag.`]; }
-    if (sub === "ground") { const G = STU.res.ground; return [`${fmtN(100 * (G.at / G.free - 1))} % more than in free air.`, `Lowest point ${fmtN(G.low * 1e3)} mm off the road. Downforce per metre of span against height, your section.`]; }
+    if (sub === "ground") { const G = STU.res.ground; return [`${fmtN(100 * (G.at / G.free - 1))} % more than in free air.`, `Lowest point ${fmtN(G.low * 1e3)} mm off the road. Downforce per meter of span against height, your section.`]; }
     if (sub === "lap") return STU.lap && STU.lap.after ? [`${STU.lap.dPts >= 0 ? "+" : ""}${fmtN(STU.lap.dPts, Math.abs(STU.lap.dPts) < 1 ? 2 : 1)} points at Michigan.`, "Your wing, written into the car's aero inputs and run on all four events."] :
       ["What is it worth on the lap?", "Write this wing into the car's aero inputs (downforce, drag and mass), and run the full-car simulation."];
     return ["", ""];
@@ -225,7 +225,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
       if (STU.view === "car" && STU.res) { const W = stuCar(STU.res), n = W.now, o = W.cad, kv = (k, v) => el("div", { class: "stu-kv" }, el("span", {}, k), el("b", {}, v));
         kids.push(el("h4", {}, `Both wings at ${fmtN(STU.speed * 3.6)} km/h · CAD in brackets`), kv("Front wing downforce", `${fmtN(n.F.L)} N (${fmtN(o.F.L)})`), kv("Rear wing downforce", `${fmtN(n.R.L)} N (${fmtN(o.R.L)})`),
           kv("Both wings", `${fmtN(n.L)} N (${fmtN(o.L)})`), kv("Induced drag, both", `${fmtN(n.Di, 1)} N (${fmtN(o.Di, 1)})`),
-          kv("Centre of pressure", `${fmtN(n.xcp * 1e3)} mm behind the front axle`), kv("Wing balance, front", `${fmtN(100 * n.front, 1)} % (${fmtN(100 * o.front, 1)} %)`),
+          kv("Center of pressure", `${fmtN(n.xcp * 1e3)} mm behind the front axle`), kv("Wing balance, front", `${fmtN(100 * n.front, 1)} % (${fmtN(100 * o.front, 1)} %)`),
           el("p", { class: "stu-note" }, "The wings only: the body and undertray are in the 3-D flow replay below. Each wing is its 2-D panel solve over every stretch of span, cut by its finite span and endplates.")); }
       if (STU.res && STU.res.wing === STU.wing) { const F = stuFacts(STU.res), mx = Math.max(F.profile, F.induced, 1e-6);
         kids.push(el("h4", {}, `Drag of the whole wing at ${fmtN(STU.speed * 3.6)} km/h`), ...[["Skin friction (profile)", F.profile, "#7fadea"], ["Induced (tip vortices)", F.induced, "#ff8a8a"]].map(([k, v, c]) => el("div", { class: "stu-bar" }, el("span", {}, k), el("i", { style: `width:${100 * v / mx}%;background:${c}` }), el("b", {}, `${fmtN(v, 1)} N`))),
@@ -239,7 +239,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
   function drawFoot() {
     const t = { 0: "SECTION: CAD UNLESS CHANGED HERE OR IN THE WING DESIGNER · DASHED: THE CAD SECTION", 1: "ANGLES ABOUT EACH ELEMENT'S LEADING EDGE · SLOT = NARROWEST GAP FROM THE TRAILING EDGE AHEAD",
       2: "HESS-SMITH PANEL METHOD: A SOURCE ON EVERY PANEL, A VORTEX PER SECTION, KUTTA AT EVERY TRAILING EDGE", 3: "2-D PANEL METHOD, INVISCID (NO STALL) · FINITE SPAN AND ENDPLATES: AR(1 + 1.9 h/b), LIFTING LINE · COMPARE DESIGNS, NOT ABSOLUTES",
-      4: STU.view === "car" ? "BOTH WINGS FROM THE PANEL SOLVE, FINITE SPAN AND ENDPLATES · ARROWS: DOWNFORCE (DASHED: CAD) · ▲ CENTRE OF PRESSURE" : "AIR FROM THE PANEL SOLVE OF YOUR WING · PROFILE DRAG: TURBULENT SKIN FRICTION × FORM FACTOR (ESTIMATE)" }[STU.step];
+      4: STU.view === "car" ? "BOTH WINGS FROM THE PANEL SOLVE, FINITE SPAN AND ENDPLATES · ARROWS: DOWNFORCE (DASHED: CAD) · ▲ CENTER OF PRESSURE" : "AIR FROM THE PANEL SOLVE OF YOUR WING · PROFILE DRAG: TURBULENT SKIN FRICTION × FORM FACTOR (ESTIMATE)" }[STU.step];
     foot.textContent = t;
   }
 
@@ -397,12 +397,12 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
       chart(190 + (DW - 300) / 2, 120, (DW - 300) / 2, 420, [{ pts: Ds, col: "#ff8a8a", label: "INDUCED DRAG" }], { xl: "OUTER ENDPLATE HEIGHT [mm] →", yl: "INDUCED DRAG [N]", mark: [F.f1.h * 1e3, F.induced, `${fmtN(F.induced, 1)} N`], yfmt: (v) => fmtN(v, 1) }); }
     if (sub === "ground") { const G = STU.res.ground;
       chart(130, 110, DW - 260, 460, [{ pts: G.sweep.map((p) => [p.h * 1e3, p.n]), col: WS_C.orange, label: "OVER THE ROAD" }, { pts: [[G.sweep[0].h * 1e3, G.free], [G.sweep[G.sweep.length - 1].h * 1e3, G.free]], col: "#7fadea", dash: [6, 6], w: 1.5, label: "FREE AIR" }],
-        { xl: "LOWEST POINT OFF THE ROAD [mm] →", yl: "DOWNFORCE PER METRE OF SPAN [N/m]", mark: [G.low * 1e3, G.at, `YOURS · ${fmtN(G.low * 1e3)} mm`] });
+        { xl: "LOWEST POINT OFF THE ROAD [mm] →", yl: "DOWNFORCE PER METER OF SPAN [N/m]", mark: [G.low * 1e3, G.at, `YOURS · ${fmtN(G.low * 1e3)} mm`] });
       txt("INVISCID: A REAL WING LOSES DOWNFORCE AGAIN VERY CLOSE TO THE ROAD", 130, DH - 40, { col: WS_C.dim, font: "500 11px 'JetBrains Mono', monospace" }); }
     if (sub === "lap") { wingSide(F, {}); if (STU.lap && STU.lap.after) { const A = STU.lap.after, B = STU.lap.before; let y = 120;
       Object.keys(A).filter((e) => A[e].time_s != null).forEach((e) => { const d = A[e].time_s - B[e].time_s; tag(`${(EVENT_NAMES[e] || e).toUpperCase()} ${d >= 0 ? "+" : ""}${d.toFixed(3)} s`, 40, y, d < 0 ? "#2dd4bf" : d > 0 ? "#ff8a8a" : WS_C.dim); y += 34; }); } }
   }
-  // the whole car: both wings on its side view, downforce arrows and the centre of pressure
+  // the whole car: both wings on its side view, downforce arrows and the center of pressure
   function drawCar(t) {
     const T = GEO().tunnel || {}, W = stuCar(STU.res), wb = W.wb, r = T.wheels ? T.wheels.radius : 0.23;
     const fw = stuNames("front_wing").map((n) => stuMesh(stuGeo(n))), rw = stuNames("rear_wing").map((n) => stuMesh(stuGeo(n)));
@@ -423,7 +423,7 @@ V("aero", "wingstudio", "Wing studio", "Design the wing step by step: the airfoi
     const yr = arrow(W.now.R.x, top(rw), W.now.R.L, WS_C.orange, false); arrow(W.cad.R.x, top(rw), W.cad.R.L, "rgba(255,255,255,.6)", true, 26);
     tag(`FRONT WING ${fmtN(W.now.F.L)} N`, S2(W.now.F.x, 0)[0] - 70, yf - 16, WS_C.orange); tag(`REAR WING ${fmtN(W.now.R.L)} N`, S2(W.now.R.x, 0)[0] - 70, yr - 16, WS_C.orange);
     const cp = (x, col, lab, dy) => { const [a] = S2(x, 0); c2.fillStyle = col; c2.beginPath(); c2.moveTo(a, gy - 2); c2.lineTo(a - 9, gy + 14); c2.lineTo(a + 9, gy + 14); c2.closePath(); c2.fill(); txt(lab, a, gy + 34 + dy, { align: "center", col, font: "600 12px 'JetBrains Mono', monospace" }); };
-    cp(W.cad.xcp, "rgba(255,255,255,.6)", `CAD ${fmtN(100 * W.cad.front, 1)} % FRONT`, 20); cp(W.now.xcp, WS_C.orange, `CENTRE OF PRESSURE · ${fmtN(100 * W.now.front, 1)} % FRONT`, 0);
+    cp(W.cad.xcp, "rgba(255,255,255,.6)", `CAD ${fmtN(100 * W.cad.front, 1)} % FRONT`, 20); cp(W.now.xcp, WS_C.orange, `CENTER OF PRESSURE · ${fmtN(100 * W.now.front, 1)} % FRONT`, 0);
     tag(`BOTH WINGS ${fmtN(W.now.L)} N · INDUCED DRAG ${fmtN(W.now.Di, 1)} N · ${fmtN(STU.speed * 3.6)} KM/H`, 40, 40, "#fff");
   }
   // flow view: particles in the field of your wing, or the pressure field

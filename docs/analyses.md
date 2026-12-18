@@ -38,8 +38,8 @@ limit and picks the one that scores the most endurance + efficiency points while
 **Optimize → Optimize the whole car for its track** works on one or more cars: the inputs on screen, and any car in
 the Garage, so older cars count once they are added there. For each car it runs three steps:
 
-1. **Screen** (`lapsim_web.optimise_screen`): every chosen design input alone, at the bottom and top of its range.
-2. **Search** (`lapsim_web.optimise_search`): SciPy differential evolution over the inputs that helped most. Teeth
+1. **Screen** (`lapsim_web.optimize_screen`): every chosen design input alone, at the bottom and top of its range.
+2. **Search** (`lapsim_web.optimize_search`): SciPy differential evolution over the inputs that helped most. Teeth
    stay whole, and inputs with fixed settings (springs, diff preload) stay on those settings.
 3. **Check**: the best set is run on all four events and scored at Michigan 2026.
 
@@ -64,7 +64,7 @@ chapter bar), and works out the story's information for the wing you design (`as
    load, the tip vortex and induced drag, endplate height, ground effect (front wing), and **On the lap**. That writes
    both wings into the car's aero inputs (downforce, drag, mass) and runs the full-car simulation.
 5. **Flow & drag**: the air around your wing (particles or the pressure field), the drag broken into skin friction and
-   induced drag, and the whole car: both wings on its side view with their downforce, induced drag, centre of
+   induced drag, and the whole car: both wings on its side view with their downforce, induced drag, center of
    pressure and front balance (this replaced the 2-D lattice-Boltzmann wind tunnel).
 
 How the numbers are made: `lapsim_web.wing_stack` and `wing_flow` solve each stretch of span with the 2-D panel
@@ -130,19 +130,19 @@ The suspension in the wing studio's look (`assets/js/suspstudio.js`), seven chap
 
 1. **Kinematics**: one axle from behind in bump or roll, solved in 3-D from the OptimumK hardpoints
    (`fsae_vd.hardpoints.Corner`): arms, upright, tie rod, pull rod, rocker and damper, the front-view instant
-   centres and the roll centre they make, and camber, toe (bump steer), roll centre, half track and motion ratio
+   centers and the roll center they make, and camber, toe (bump steer), roll center, half track and motion ratio
    against wheel travel.
-2. **Steering**: the front corner from the side (caster, mechanical trail, side-view instant centre, anti-dive;
+2. **Steering**: the front corner from the side (caster, mechanical trail, side-view instant center, anti-dive;
    anti-squat and anti-lift for the rear), the steering axis from the front (KPI, scrub radius), Ackermann from above,
    and the camber that caster and KPI add with steer.
-3. **Springs & roll**: the body rolling about the roll centre on springs, bar and tires; roll stiffness split
+3. **Springs & roll**: the body rolling about the roll center on springs, bar and tires; roll stiffness split
    (springs, ARB, with the tires in series), wheel and ride rates, ride frequencies, roll gradient, and pitch against
    longitudinal g on the anti geometry.
 4. **Dampers**: a quarter car (corner sprung mass, unsprung mass, wheel rate, tire rate, split bump / rebound
    damping from the damping ratios) over a 25 mm cosine bump at 12 m/s: body, wheel, tire load (0 = airborne), the
    damper force-velocity line and the road-to-body and road-to-wheel transmissibility.
 5. **In a corner**: `vehicle.state` at 15 m/s swept in lateral g: each tire's load, camber to the road and μ, the
-   lateral load transfer split into geometric (roll centre), elastic (springs and bar) and unsprung parts, the front
+   lateral load transfer split into geometric (roll center), elastic (springs and bar) and unsprung parts, the front
    share of it, and which axle limits first at 10-25 m/s.
 6. **Around a lap**: the transient check (`fsae_vd.multibody`) on one event with the studio's settings: roll, pitch
    and wheel loads against the quasi-steady lap.
@@ -163,7 +163,7 @@ the rear or front wing as MP4, 16:9 or 9:16.
 
 **Race** (`assets/js/race.js`) runs up to four cars as ghosts on one event: your last run, the baseline, and any Garage
 car (simulated in the browser when picked). Each car moves along its own simulated lap, so the map, the live gap and
-the speed and gap traces show where one car gains on another. All cars follow the same centre line; it is not a
+the speed and gap traces show where one car gains on another. All cars follow the same center line; it is not a
 racing line. A gap under 0.1 % of the lap is called too close to call. Cars whose lap for that event is a different
 length (IC and EV endurance) are left out of that race, with a note.
 

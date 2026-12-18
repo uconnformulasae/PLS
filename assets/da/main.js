@@ -128,6 +128,17 @@ const layoutBase = (extra = {}) => Object.assign({ margin: { l: 56, r: 16, t: 10
   font: { family: getComputedStyle(document.body).fontFamily, size: 11, color: getComputedStyle(document.body).getPropertyValue("--text-2") || "#47526a" }, showlegend: false }, extra);
 const axis = (a = {}) => Object.assign({ gridcolor: "rgba(127,140,160,.18)", zerolinecolor: "rgba(127,140,160,.35)", linecolor: "rgba(127,140,160,.35)", automargin: true }, a);
 const PCONF = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
+/* An axis title that fits along px pixels: broken onto up to three lines (at " / " first, then spaces), the last one ended
+   with … when there is still too much, so a title never runs past its pane into the next one. */
+const fitTitle = (text, px, fs = 10) => {
+  const max = Math.max(6, Math.floor(px / (fs * 0.6))), words = String(text).split(/(?<= \/) | (?=\/)|\s+/).filter(Boolean), lines = [];
+  let cur = "";
+  for (const w of words) { const t = cur ? cur + " " + w : w; if (t.length <= max || !cur) cur = t; else { lines.push(cur); cur = w; } }
+  if (cur) lines.push(cur);
+  const out = lines.slice(0, 3).map((l) => (l.length > max ? l.slice(0, max - 1) + "…" : l));
+  if (lines.length > 3) out[2] = (out[2].length >= max ? out[2].slice(0, max - 1) : out[2]) + "…";
+  return out.join("<br>");
+};
 
 // ---- Graphs: stacked panes, the reference lap and the overlaid laps, time delta on top
 VIEWS.graphs = (v) => {
@@ -144,11 +155,12 @@ VIEWS.graphs = (v) => {
   const panes = D.panes.filter((p) => p.length);
   const useDelta = D.delta && ref && laps.length > 1 && D.x === "s" && ref.S.roles.distance;
   const rows = panes.length + (useDelta ? 1 : 0);
-  const p = plotEl(Math.max(320, 70 + rows * 150) + "px"), cur = el("div", { class: "da-cursor" });
+  const H = Math.max(320, 70 + rows * 150), p = plotEl(H + "px"), cur = el("div", { class: "da-cursor" });
   v.replaceChildren(tools, paneBar, p, cur);
   if (!rows) return;
   const traces = [], layout = layoutBase({ hovermode: "x unified", xaxis: axis({ title: { text: D.x === "s" ? "distance into the lap [m]" : "time into the lap [s]" }, showspikes: true, spikemode: "across", spikethickness: 1, spikecolor: "#888" }), shapes: [] });
-  const gap = 0.035, h = (1 - gap * (rows - 1)) / rows;
+  const gap = 0.035, h = (1 - gap * (rows - 1)) / rows, paneH = (H - 70) * h;          // a pane's height in pixels, for its title
+  layout.xaxis.anchor = rows > 1 ? "y" + rows : "y";                                       // the distance or time scale under the bottom pane, not between the first two
   let row = 0;
   const yax = (r) => (r === 0 ? "y" : "y" + (r + 1)), ykey = (r) => (r === 0 ? "yaxis" : "yaxis" + (r + 1));
   const dom = (r) => { const top = 1 - r * (h + gap); return [Math.max(0, top - h), top]; };
@@ -157,7 +169,7 @@ VIEWS.graphs = (v) => {
     const tr = LG.timeAtDistance(ref.S, ref.L, grid, ref.L.len);
     for (const { S, L } of laps) { if (S === ref.S && L === ref.L) continue; const tc = LG.timeAtDistance(S, L, grid, ref.L.len); if (!tc) continue;
       traces.push({ x: grid, y: tc.map((t, i) => t - tr[i]), name: "Δt " + lapName(S, L), yaxis: yax(row), mode: "lines", line: { width: 1.6, color: colorOf(S, L) }, hovertemplate: "%{y:+.3f} s" }); }
-    layout[ykey(row)] = axis({ domain: dom(row), title: { text: "Δt [s]" }, zeroline: true });
+    layout[ykey(row)] = axis({ domain: dom(row), title: { text: fitTitle("Δt [s]", paneH) }, zeroline: true });
     row++;
   }
   for (const pane of panes) {
@@ -167,7 +179,7 @@ VIEWS.graphs = (v) => {
       const dash = pane.length > 1 ? ["solid", "dot", "dash", "dashdot"][pane.indexOf(key) % 4] : "solid";
       traces.push({ x: se.x, y: se.y, name: `${n} · ${lapName(S, L)}`, yaxis: yax(row), mode: "lines", line: { width: S === ref?.S && L === ref?.L ? 1.8 : 1.3, color: colorOf(S, L), dash }, hovertemplate: `%{y:.4~g}` });
     }
-    layout[ykey(row)] = axis({ domain: dom(row), title: { text: pane.length === 1 ? labelOf(pane[0]) : pane.map(L0).join(" / "), font: { size: 10 } } });
+    layout[ykey(row)] = axis({ domain: dom(row), title: { text: fitTitle(pane.length === 1 ? labelOf(pane[0]) : pane.map(L0).join(" / "), paneH), font: { size: 10 } } });
     row++;
   }
   if (D.cursor != null) layout.shapes.push({ type: "line", xref: "x", yref: "paper", x0: D.cursor, x1: D.cursor, y0: 0, y1: 1, line: { color: "#e34948", width: 1 } });
@@ -190,7 +202,7 @@ VIEWS.map = (v) => {
   const keys = channelKeys();
   const sel = el("select", { onchange: (e) => { D.mapColor = e.target.value; draw(); } }, keys.map((k) => el("option", { value: k, selected: k === D.mapColor || null }, labelOf(k))));
   const p = plotEl("calc(100vh - 210px)");
-  v.replaceChildren(el("div", { class: "da-tools" }, el("span", {}, "Colour the reference lap by "), sel, el("span", { class: "muted small" }, "Other shown laps are drawn as lines. The red dot is the graphs' cursor.")), p);
+  v.replaceChildren(el("div", { class: "da-tools" }, el("span", {}, "Color the reference lap by "), sel, el("span", { class: "muted small" }, "Other shown laps are drawn as lines. The red dot is the graphs' cursor.")), p);
   if (!ref || !ref.S.roles.x) { p.replaceWith(el("div", { class: "da-empty" }, "This run has no GPS latitude / longitude, so there is no track map. Check the channel roles under Processing.")); return; }
   const X = ref.S.ch[ref.S.roles.x].data, Y = ref.S.ch[ref.S.roles.y].data, n = chOf(ref.S, D.mapColor), c = n ? ref.S.ch[n].data : null;
   const xs = [], ys = [], cs = [];
@@ -209,10 +221,10 @@ function channelKeys() {
 // ---- Scatter (G-G and any X-Y)
 VIEWS.scatter = (v) => {
   const keys = channelKeys(), sc = D.scatter, put = () => { pref.put("scatter", sc); draw(); };
-  const pick = (k) => el("select", { onchange: (e) => { sc[k] = e.target.value; put(); } }, (k === "c" ? [["", "lap colour"]] : []).concat(keys.map((x) => [x, labelOf(x)])).map(([x, l]) => el("option", { value: x, selected: sc[k] === x || null }, l)));
+  const pick = (k) => el("select", { onchange: (e) => { sc[k] = e.target.value; put(); } }, (k === "c" ? [["", "lap color"]] : []).concat(keys.map((x) => [x, labelOf(x)])).map(([x, l]) => el("option", { value: x, selected: sc[k] === x || null }, l)));
   const pre = (l, x, y, c) => el("button", { class: "btn small", onclick: () => { Object.assign(sc, { x, y, c }); put(); } }, l);
   const p = plotEl("calc(100vh - 220px)");
-  v.replaceChildren(el("div", { class: "da-tools" }, "X ", pick("x"), " Y ", pick("y"), " colour ", pick("c"), el("span", { class: "spacer" }),
+  v.replaceChildren(el("div", { class: "da-tools" }, "X ", pick("x"), " Y ", pick("y"), " color ", pick("c"), el("span", { class: "spacer" }),
     pre("G-G diagram", "role:ay", "role:ax", "role:speed"), pre("Gearing (rpm against speed)", "role:speed", "role:rpm", ""), pre("Throttle against speed", "role:speed", "role:throttle", "")), p);
   const traces = [];
   for (const { S, L } of shownLaps()) {
@@ -428,7 +440,7 @@ VIEWS.opt = async (v) => {
     const [it, pop] = O.effort.split(",").map(Number), n = pop * O.picks.length * (it + 1) + 10;
     if (!confirm(`About ${n} lap simulations in your browser${O.objective === "events" ? " (all three events each: slow)" : " on the logged course"}. Several minutes; the page stays usable. Start?`)) return;
     go.disabled = true; status("Optimizing the real car…", "busy"); const t0 = performance.now();
-    try { O.res = await engine.call("log_optimise", [D.car, S?.text || "", O.picks, carOv(), O.calibrate, O.objective, ["acceleration", "skidpad", "autocross"], O.span / 100, it, pop, false]); status(`Optimization finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); }
+    try { O.res = await engine.call("log_optimize", [D.car, S?.text || "", O.picks, carOv(), O.calibrate, O.objective, ["acceleration", "skidpad", "autocross"], O.span / 100, it, pop, false]); status(`Optimization finished in ${((performance.now() - t0) / 60000).toFixed(1)} min.`, "ok"); }
     catch (e) { status("Optimization failed: " + e.message, "err"); } go.disabled = false; draw(); } }, "Search for a better set-up");
   v.replaceChildren(el("div", { class: "da-scroll" },
     el("p", {}, "The lap sim's own optimizer, on the real car: the model is first calibrated to the logged run (grip from its cornering, drag and rolling resistance from its coasting), and then searched for the set-up that is fastest ", el("b", {}, "on the course the car was actually driven"), ", or that scores the most points at the competition."),

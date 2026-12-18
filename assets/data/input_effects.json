@@ -386,7 +386,7 @@
     "effect": "unused",
     "why": "The lap model does not read this value."
    },
-   "pack:thermal.neighbour_conductance": {
+   "pack:thermal.neighbor_conductance": {
     "effect": "unused",
     "why": "The lap model does not read this value."
    },
@@ -1032,7 +1032,7 @@
     "effect": "unused",
     "why": "The lap model does not read this value."
    },
-   "pt:final_drive.centre_distance": {
+   "pt:final_drive.center_distance": {
     "effect": "unused",
     "why": "The lap model does not read this value."
    },

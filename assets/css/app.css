@@ -211,6 +211,7 @@ table.edit select { text-align: left; max-width: 220px; }
 table.edit tr.changed td { background: var(--changed); } table.edit tr.selrow td { background: #e6eefb; }
 table.edit tbody tr { cursor: default; }
 .field.list { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } .field.list input { text-align: left; font-family: var(--mono); font-size: 12px; }
+@media (max-width: 600px) { .field.list { grid-template-columns: minmax(0, 1fr); gap: 4px; } }   /* a phone: the name over the list, so neither covers the other */
 #live { padding: 3px 10px; font-size: 12px; }
 @media (max-width: 600px) {
   .views, .views.three { grid-template-columns: 1fr; } .views.three > :nth-child(3) { grid-column: auto; grid-row: auto; } svg.view { max-height: 340px; }
@@ -273,7 +274,7 @@ table.edit th { white-space: nowrap; }
 .ctl select, .card select { max-width: 100%; }
 
 /* what an input does to the simulation (assets/data/input_effects.json): tag beside its name */
-.etag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font: 600 10px/16px var(--sans, inherit); letter-spacing: .02em; vertical-align: 1px; white-space: nowrap; cursor: help; }
+.etag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font: 600 10px/16px var(--sans, inherit); letter-spacing: .02em; vertical-align: 1px; max-width: 100%; cursor: help; }   /* wraps inside its own box rather than running under the field beside it */
 .etag.e-unused, .etag.e-estimator { background: #eceef2; color: #5b6475; }
 .etag.e-display, .etag.e-transient { background: #fdeed3; color: #7a4a00; }
 .field.eff .n { color: var(--ink-3); }
@@ -281,3 +282,6 @@ table.edit th { white-space: nowrap; }
 /* embedded in the workspace (index.html?embed=1): the workspace has the title bar, car switch, page list and Run */
 body.embed header.top, body.embed nav.tabs, body.embed footer.foot, body.embed .runbar, body.embed #reset { display: none !important; }
 body.embed main { padding-bottom: 24px; }
+
+/* a field too narrow for its hint or value ends it with … instead of cutting a word in half */
+input, input::placeholder { text-overflow: ellipsis; }

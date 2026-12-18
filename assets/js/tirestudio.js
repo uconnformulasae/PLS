@@ -29,9 +29,9 @@
       stuKv("Rim", `${w.name || "rim"} ${fmtN(w.diameter / 0.0254)} × ${fmtN(w.width / 0.0254, 1)} ET${fmtN(w.offset * 1000)}`),
       stuKv("Rim mass", `${fmtN(w.mass, 2)} kg (${fmtN(w.mass / 0.45359237, 1)} lb)`),
       ...inertiaRows(w.inertia),
-      fr ? stuKv("Hub face from centre line F / R", `${fmtN(fr.hub_face_y * 1000)} / ${rr ? fmtN(rr.hub_face_y * 1000) : "–"} mm`) : null,
+      fr ? stuKv("Hub face from center line F / R", `${fmtN(fr.hub_face_y * 1000)} / ${rr ? fmtN(rr.hub_face_y * 1000) : "–"} mm`) : null,
       fr ? stuKv("Upright to barrel F / R", `${clr(fr)} / ${clr(rr)}`) : null,
-      el("p", { class: "stu-note" }, `ET is the hub face's distance from the rim's centre plane, + outboard: ET${fmtN(w.offset * 1000)} puts it ${fmtN(w.offset * 1000)} mm outboard of the tire's centre, so the lower ball joint sits inside the barrel ("upright to barrel" is the closest upright point's clearance to the barrel's inside). The tire model's TTC fit is the 8 in rim run, so it matches this wheel; the wheel spin inertia is the tire's (binder), the rim's (from its mass and size) and the hub and rotor's (assumed until weighed), plus each rear wheel's share of the driveline. Put measured numbers in the tire and tire-dynamics inputs and it recalculates.`)];
+      el("p", { class: "stu-note" }, `ET is the hub face's distance from the rim's center plane, + outboard: ET${fmtN(w.offset * 1000)} puts it ${fmtN(w.offset * 1000)} mm outboard of the tire's center, so the lower ball joint sits inside the barrel ("upright to barrel" is the closest upright point's clearance to the barrel's inside). The tire model's TTC fit is the 8 in rim run, so it matches this wheel; the wheel spin inertia is the tire's (binder), the rim's (from its mass and size) and the hub and rotor's (assumed until weighed), plus each rear wheel's share of the driveline. Put measured numbers in the tire and tire-dynamics inputs and it recalculates.`)];
   };
 
   studio({
@@ -140,7 +140,7 @@
           return [`${X.st.event[0].toUpperCase() + X.st.event.slice(1)} in ${fmtN(L.time, 3)} s: the outside front peaks at ${fmtN(mx)} N, the outside rear at ${fmtN(mxr)} N.`, "Outside and inside are relative to each corner. Load swings from tire to tire with every turn and every stop; the less a tire carries, the more of its grip each newton of load is worth."]; },
         draw(X, dt) {
           const L = X.lap(X.st.event), c = L.channels, P = X.playS(L, dt), s = P.s, S_ = c.s[c.s.length - 1];
-          X.trackMap(L, 50, 70, 360, 300, c.Fz_fo, s, { legend: "COLOUR: OUTSIDE-FRONT LOAD (BLUE LOW, RED HIGH)" });
+          X.trackMap(L, 50, 70, 360, 300, c.Fz_fo, s, { legend: "COLOR: OUTSIDE-FRONT LOAD (BLUE LOW, RED HIGH)" });
           const Fz = (k) => stuLerp(s, c.s, c["Fz_" + k]), st0 = X.r.static, ref = { fo: st0.Fz_front, fi: st0.Fz_front, ro: st0.Fz_rear, ri: st0.Fz_rear };
           corners.forEach(([k, n], i) => { const x = 80 + (i % 2) * 170, y = 450 + Math.floor(i / 2) * 120, f = Fz(k), sc = Math.sqrt(Math.max(f, 0) / ref[k]);
             X.box(x + 50 - 30 * sc, y + 40 - 45 * sc, 60 * sc, 90 * sc, f > ref[k] ? "rgba(238,105,33,.6)" : "rgba(127,176,255,.5)");

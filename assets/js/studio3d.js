@@ -1,4 +1,4 @@
-/* Studio 3-D: an animated, labelled 3-D model of the part each studio is about, on the Studios page (studios.js).
+/* Studio 3-D: an animated, labeled 3-D model of the part each studio is about, on the Studios page (studios.js).
 
    mount(host, o) draws the model of studio o.id into host and returns the viewer:
      { parts: [{ id, label, desc, color }], setLabels(b), setContext(b), setPart(id, shown), setLabel(id, shown),
@@ -14,12 +14,12 @@
    Where a shape is not in the data (a crankcase, a caliper, a radiator core) it is a plain box or cylinder of
    about the right size, to show where the part is and what it does, not a CAD model.
 
-   Coordinates: the lap sim's, x forward, y left, z up, metres, origin on the ground under the front axle centre. */
+   Coordinates: the lap sim's, x forward, y left, z up, meters, origin on the ground under the front axle center. */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const C = { navy: 0x000e2f, orange: 0xee6921, teal: 0x2dd4bf, blue: 0x3b82f6, sky: 0x7fb0ff, yellow: 0xfacc15, steel: 0xaab3c0, dark: 0x262b33,
-  white: 0xffffff, red: 0xef4444, green: 0x22c55e, purple: 0x8b7cf6, grey: 0x64748b, ghost: 0x93a4c6 };
+  white: 0xffffff, red: 0xef4444, green: 0x22c55e, purple: 0x8b7cf6, gray: 0x64748b, ghost: 0x93a4c6 };
 const LINK = { arm: 0x3b82f6, upright: 0xaab3c0, tie: 0x2dd4bf, rod: 0xee6921, rocker: 0xfacc15, damper: 0xef4444, arb: 0x8b7cf6 };
 const D2R = Math.PI / 180, G0 = 9.81, SLOW = 1 / 160;            // SLOW: shafts turn at 1/160 of their real speed
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -53,17 +53,17 @@ function gearGeo(r, teeth, w, pointed = false) {
   return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -w / 2).rotateX(Math.PI / 2);
 }
 const sprocketR = (N, p = 0.015875) => p / (2 * Math.sin(Math.PI / N));
-/* The wheel: the tire on the team's rim, a BRAID Sturace FSAE (spin-forged one-piece aluminium, 10 in bead seat,
-   8 in barrel, offset ET23: the hub face 23 mm outboard of the rim's centre plane, so the face sits deep in the
+/* The wheel: the tire on the team's rim, a BRAID Sturace FSAE (spin-forged one-piece aluminum, 10 in bead seat,
+   8 in barrel, offset ET23: the hub face 23 mm outboard of the rim's center plane, so the face sits deep in the
    wheel). The 10 in Sturace face is a dish with eight slots round its edge, four lug holes with four lightening holes
-   between them, and a centre bore. Axis along y; side = +1 for a left wheel (outboard +y), -1 for a right one.
+   between them, and a center bore. Axis along y; side = +1 for a left wheel (outboard +y), -1 for a right one.
    spin is the part that turns; userData.tire is the tire mesh. */
 const RIM = { name: "BRAID Sturace FSAE", width: 0.2032, offset: 0.023, mass: 2.676, flange: 0.0173, wall: 0.004, pcd: 0.1, lugs: 4, slots: 8 };
 function rimOf(K) { const c = (k, d) => (K && K.cur ? K.cur("vehicle:tires." + k, d) : d) ?? d;
   return Object.assign({}, RIM, { name: c("rim_name", RIM.name), width: c("rim_width", RIM.width), offset: c("rim_offset", RIM.offset), mass: c("rim_mass", RIM.mass) }); }
 function sturace(Rr, R, rimMat) {
   const g = new THREE.Group(), W = R.width / 2, F = R.flange, t = R.wall, e = R.offset;
-  // the barrel in section (outboard is +y): flange lips, bead seats with their safety humps, the drop centre
+  // the barrel in section (outboard is +y): flange lips, bead seats with their safety humps, the drop center
   const outer = [[-W - 0.007, Rr + F - 0.003], [-W - 0.006, Rr + F], [-W - 0.002, Rr + F - 0.002], [-W + 0.001, Rr + 0.004], [-W + 0.003, Rr],
     [-W + 0.016, Rr + 0.001], [-W + 0.02, Rr + 0.0025], [-W + 0.024, Rr], [-W + 0.03, Rr - 0.004],
     [e + 0.05, Rr - 0.004], [e + 0.06, Rr - 0.013], [W - 0.04, Rr - 0.013], [W - 0.03, Rr - 0.002],
@@ -75,7 +75,7 @@ function sturace(Rr, R, rimMat) {
   // the face: a flat disc at the hub face with its holes, and the dish curving out to the barrel
   const rf = Rr - 0.03, s = new THREE.Shape(); s.absarc(0, 0, rf, 0, Math.PI * 2, false);
   const hole = (f) => { const h = new THREE.Path(); f(h); s.holes.push(h); };
-  hole((h) => h.absarc(0, 0, 0.028, 0, Math.PI * 2, true));                                                   // centre bore
+  hole((h) => h.absarc(0, 0, 0.028, 0, Math.PI * 2, true));                                                   // center bore
   for (let i = 0; i < R.lugs; i++) { const a = (i / R.lugs) * Math.PI * 2 + Math.PI / 4, b = a + Math.PI / R.lugs;
     hole((h) => h.absarc((R.pcd / 2) * Math.cos(a), (R.pcd / 2) * Math.sin(a), 0.0065, 0, Math.PI * 2, true));   // lug holes
     hole((h) => h.absarc(0.056 * Math.cos(b), 0.056 * Math.sin(b), 0.011, 0, Math.PI * 2, true)); }               // lightening holes
@@ -123,7 +123,7 @@ function arrow(color) {
   };
   return g;
 }
-/* colour ramps */
+/* color ramps */
 const ramp = (stops) => (f) => { f = clamp(f, 0, 1) * (stops.length - 1); const i = Math.min(stops.length - 2, Math.floor(f)), t = f - i;
   return new THREE.Color(stops[i]).lerp(new THREE.Color(stops[i + 1]), t); };
 const HEAT = ramp([0x3b82f6, 0x2dd4bf, 0xfacc15, 0xee6921, 0xef4444]);
@@ -253,7 +253,7 @@ export function mount(host, o) {
   }
 
   // ---------------------------------------------------------------- loop
-  let raf = 0, last = performance.now(), visible = true, W = 0, H = 0, hudText = "";
+  let raf = 0, last = performance.now(), visible = true, W = 0, H = 0, hudText = "", hudW = -1, hudBot = 0;
   const io = new IntersectionObserver((e) => { visible = e[0].isIntersecting; }); io.observe(wrap);
   const ro = new ResizeObserver(() => { W = wrap.clientWidth; H = wrap.clientHeight; if (!W || !H) return; renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); });
   ro.observe(wrap);
@@ -266,7 +266,7 @@ export function mount(host, o) {
     const sp = +spd.value || 0.25;
     if (playing && tl) tau = (tau + dt * sp) % tl.T;
     const s = model.update(tau, playing ? dt * sp : 0, dt) || "";
-    if (s !== hudText) { hudText = s; hud.innerHTML = s; }
+    if (s !== hudText || hudW !== W) { if (s !== hudText) { hudText = s; hud.innerHTML = s; } hudW = W; hudBot = s ? hud.offsetTop + hud.offsetHeight : 0; }   // where the readout ends: labels stay below it
     if (tl && document.activeElement !== scrub) scrub.value = tau;
     if (tl) tTxt.textContent = `${fmt(tau, 1)} / ${fmt(tl.T, 1)} s`;
     controls.update(); renderer.render(scene, camera);
@@ -282,11 +282,22 @@ export function mount(host, o) {
       shown.push({ p, d, x: ((tmp.x + 1) / 2) * W, y: ((1 - tmp.y) / 2) * H });
       d.classList.toggle("on", focused === p.id);
     }
-    /* a narrow model (a phone) has no room for two columns of names: numbered dots on the parts instead, a tap names one */
-    const dots = W < 560;
+    /* a narrow model (a phone) has no room for two columns of names: numbered dots on the parts instead, a tap names one,
+       ... and so has a view too short for either column of names between the readout and the timeline */
+    const top_ = Math.max(74, hudBot + 8), bot = H - 58, gap = 27, segs = [];
+    const fits = [true, false].every((left) => shown.filter((q) => (q.x < W / 2) === left).length * gap <= bot - top_ + gap);
+    const dots = W < 560 || !fits;
     if (dots !== pins.classList.contains("dots")) { pins.classList.toggle("dots", dots); pinOf.forEach((d) => { d._w = 0; }); }
-    if (dots) { for (const q of shown) q.d.style.transform = `translate(${(q.x - 11).toFixed(1)}px, ${(q.y - 11).toFixed(1)}px)`; lines.innerHTML = ""; return; }
-    const top_ = 74, bot = H - 58, gap = 27, segs = [];
+    if (dots) {   // each dot on its part, below the readout, nudged down off any dot already placed so no two numbers cover each other
+      const put = [];
+      for (const q of shown.slice().sort((a, b) => a.y - b.y)) {
+        const x = q.x - 11, lo = hudBot + 4, hi = Math.max(lo, bot - 22), y0 = Math.min(hi, Math.max(lo, q.y - 11)), hit = (y) => put.some((r) => Math.abs(r[0] - x) < 24 && Math.abs(r[1] - y) < 24);
+        let y = y0; for (let k = 0; k < 40 && hit(y) && y + 6 <= hi; k++) y += 6;        // down first, then up, staying between the readout and the timeline
+        if (hit(y)) { y = y0; for (let k = 0; k < 40 && hit(y) && y - 6 >= lo; k++) y -= 6; }
+        put.push([x, y]); q.d.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      }
+      lines.innerHTML = ""; return;
+    }
     for (const left of [true, false]) {
       const col = shown.filter((q) => (q.x < W / 2) === left).sort((a, b) => a.y - b.y);
       let y = top_; for (const q of col) { q.sy = Math.max(y, Math.min(bot, q.y) - 12); y = q.sy + gap; }
@@ -363,8 +374,8 @@ function carAround(K, { frame = true, susp = true, wheels = true, solidWheels = 
 /* Which side the radiator's side pod is on: +1 the car's left, as in the team's CFD model (sidepod_l, radiator at
    y = -0.43 m in its x-rearward, y-right axes). The muffler and its exhaust run down the other side. */
 const LAYOUT = { radiatorSide: 1 };
-/* a loft through cross-sections { x, y (centre), w (half width), zb, zt }: rounded-box rings (superellipse ex),
-   the last one closed to a point tip metres ahead of it (or behind, tip < 0) */
+/* a loft through cross-sections { x, y (center), w (half width), zb, zt }: rounded-box rings (superellipse ex),
+   the last one closed to a point tip meters ahead of it (or behind, tip < 0) */
 function loftGeo(secs, n = 32, ex = 2.8, tip = 0) {
   const pos = [], idx = [], sp = (c) => Math.sign(c) * Math.abs(c) ** (2 / ex);
   for (const s of secs) for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2; pos.push(s.x, s.y + s.w * sp(Math.cos(a)), (s.zb + s.zt) / 2 + ((s.zt - s.zb) / 2) * sp(Math.sin(a))); }
@@ -388,7 +399,7 @@ function bodyShell(K, m = null) {
   const M = m || (() => mat(0xdfe6f3, { transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, metalness: 0.1, roughness: 0.3 }));
   return { nose: mesh(loftGeo(secs, 36, 2.8, 0.035), M()), pod: mesh(loftGeo(pod, 28, 3, -0.1), M()), tip: v3(xb + 0.235, 0, (secs[5].zb + secs[5].zt) / 2), hoop: fh, podAt: v3(-0.5, s * 0.58, 0.42) };
 }
-/* the bodywork as labelled parts (chassis, aero and cooling studios) */
+/* the bodywork as labeled parts (chassis, aero and cooling studios) */
 function bodyLabels(K, op, { nose = true } = {}) {
   const M = () => mat(0xdfe6f3, { transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, metalness: 0.15, roughness: 0.35 }), B = bodyShell(K, M);
   if (nose) K.add("nose", "Nose cone and hood", "The bodywork from the front hoop to the tip of the impact attenuator, round the driver's legs and the pedal box. Sized from the frame's front hoop and bulkhead; a rough shape until the team's body CAD is in.", B.nose, () => B.tip.clone(), C.white);
@@ -410,7 +421,7 @@ function chain(K, P1, r1, P2, r2, y, m) {
   const upd = (off) => { for (let i = 0; i < n; i++) { const [x, z, an] = at(i * L / n + off); P.set(x, y, z); Q.setFromAxisAngle(v3(0, 1, 0), -an); M.compose(P, Q, S); inst.setMatrixAt(i, M); } inst.instanceMatrix.needsUpdate = true; };
   upd(0); inst.userData.upd = upd; return inst;
 }
-/* particles running along a curve; color(i) gives each a colour */
+/* particles running along a curve; color(i) gives each a color */
 function flow(curve, n, r, m) {
   const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(r, 8, 6), m, n), M = new THREE.Matrix4();
   inst.userData.upd = (off) => { for (let i = 0; i < n; i++) { const p = curve.getPointAt((((i / n) + off) % 1 + 1) % 1); M.makeTranslation(p.x, p.y, p.z); inst.setMatrixAt(i, M); } inst.instanceMatrix.needsUpdate = true; };
@@ -422,19 +433,19 @@ const sideOut = (ay) => (ay >= 0 ? -1 : 1);                          // a left t
 
 // ==================================================================== placeholders for the team's own parts
 /* The CT-17 IC has its own top-entry intake and its own fuel tank. Their CAD changes year to year and isn't in the
-   site yet, so these are ROUGH shapes from the numbers below (metres). Change the numbers, or swap the two builders
+   site yet, so these are ROUGH shapes from the numbers below (meters). Change the numbers, or swap the two builders
    (intakeParts, tankShape) for the CAD when it's in. */
 const INTAKE = {
-  inletHeight: 0.3,       // top of the air filter above the plenum's centre
+  inletHeight: 0.3,       // top of the air filter above the plenum's center
   filter: [0.05, 0.09],   // radius, length
   throttle: [0.03, 0.04], // throttle body radius, length
   restrictor: 0.15,       // length of the converging-diverging restrictor (20 mm throat)
   plenum: [0.06, 0.045],  // half-height, half-depth of the plenum box over the cylinders (its length spans the head)
-  above: 0.12,            // plenum centre above the head's intake side
+  above: 0.12,            // plenum center above the head's intake side
   runner: 0.016,          // runner radius
 };
 const FUEL_TANK = {
-  at: [-0.8, 0, 0.36],    // car position of the tank's bottom centre (behind the seat, ahead of the engine)
+  at: [-0.8, 0, 0.36],    // car position of the tank's bottom center (behind the seat, ahead of the engine)
   width: 0.26,            // across the car
   /* side view, x forward / z up, before it is scaled to the tank volume: sloped front to follow the seat back,
      a sump at the rear bottom for the pump pickup, a filler neck on top */
@@ -515,8 +526,8 @@ function engineParts(K, { detail = true, label = true } = {}) {
     ys.forEach((y) => { const lobe = box(0.014, 0.01, 0.022, steel); lobe.position.set(0, y, 0.004); cg.add(lobe); }); camG.add(cg); return cg; });
   add("pistons", "Pistons", "Pushed down by the burning mixture on the power stroke; each one goes up and down twice a cycle.", pistonG, () => pist[0].getWorldPosition(v3()), C.steel);
   add("rods", "Connecting rods", "Join each piston to the crankshaft and turn its up-and-down into rotation.", rodG, () => rods[1].getWorldPosition(v3()), C.steel);
-  add("crank", "Crankshaft", "Flat-plane: cylinders 1 and 4 at top dead centre together, 2 and 3 half a turn later. Firing order 1-2-4-3.", crankG, () => W(0, -len / 2 - 0.02, 0), C.steel);
-  add("gas", "Combustion chambers", "The gas above each piston, coloured by stroke: intake blue, compression light blue, power orange, exhaust grey.", gasG, () => W(0, ys[2] ?? ys[0], deck - 0.01), C.blue);
+  add("crank", "Crankshaft", "Flat-plane: cylinders 1 and 4 at top dead center together, 2 and 3 half a turn later. Firing order 1-2-4-3.", crankG, () => W(0, -len / 2 - 0.02, 0), C.steel);
+  add("gas", "Combustion chambers", "The gas above each piston, colored by stroke: intake blue, compression light blue, power orange, exhaust gray.", gasG, () => W(0, ys[2] ?? ys[0], deck - 0.01), C.blue);
   add("plugs", "Spark plugs", "Fire each cylinder near the top of its compression stroke: they flash orange.", plugG, () => W(0, ys[1], deck + 0.1), C.orange);
   add("valves", "Valves", "Intake valves (rear) open on the intake stroke, exhaust valves (front) on the exhaust stroke.", valveG, () => W(0.014, ys[0], deck + 0.03), C.steel);
   add("cams", "Camshafts", "Turn at half the crank speed and open the valves.", camG, () => W(-0.014, ys[n - 1], deck + 0.07), C.yellow);
@@ -554,7 +565,7 @@ function engineParts(K, { detail = true, label = true } = {}) {
   const PH = " Rough shape until the team's CAD is in.";
   E.intake = [inG, filt, thr, restrictorG, runnerG];
   add("filter", "Air filter", "Clean air in, at the top of the inlet stack." + PH, filt, () => filt.position.clone().add(v3(0, 0, fl_ / 2)), C.white);
-  add("throttle", "Throttle body", "The driver's throttle; it glows with the lap's throttle channel." + PH, thr, () => thr.position.clone(), C.grey);
+  add("throttle", "Throttle body", "The driver's throttle; it glows with the lap's throttle channel." + PH, thr, () => thr.position.clone(), C.gray);
   add("restrictor", "Restrictor", "The rule's single 20 mm (gasoline) throat every bit of air must pass, pointing straight down into the plenum: it caps the power at high rpm." + PH, restrictorG, () => v3(pc.x, pc.y, topZ + INTAKE.restrictor * 0.45), C.yellow);
   add("plenum", "Plenum", "The team's own top-entry plenum: air comes in from above and the four runners draw from underneath." + PH, inG, () => pc.clone().add(v3(pdep, len / 2, ph * 0.5)), C.sky);
   add("runners", "Intake runners", "From the bottom of the plenum down into each intake port." + PH, runnerG, () => runners[n - 1].geometry.parameters.path.getPointAt(0.5), C.sky);
@@ -575,9 +586,9 @@ function engineParts(K, { detail = true, label = true } = {}) {
   add("collector", "Pairs and collector (4-2-1)", "Cylinders 1 and 4, and 2 and 3, share a pipe (they exhaust 360° apart); the two pairs join in the collector.", collG, () => col.clone(), C.steel);
   add("muffler", "Muffler", `Keeps the car under the sound limit. It runs down the car's ${ms > 0 ? "left" : "right"} side, opposite the radiator's side pod.`, muf, () => mufB.clone(), C.steel);
 
-  // timing: firing order 1-2-4-3, 180° apart; phase 0 = top dead centre at ignition
+  // timing: firing order 1-2-4-3, 180° apart; phase 0 = top dead center at ignition
   const fire = [0, 180, 540, 360].slice(0, n);
-  const STROKE = [["POWER", C.orange], ["EXHAUST", C.grey], ["INTAKE", C.blue], ["COMPRESSION", C.sky]];
+  const STROKE = [["POWER", C.orange], ["EXHAUST", C.gray], ["INTAKE", C.blue], ["COMPRESSION", C.sky]];
   let th = 0;
   E.update = (rpm, thrPct, dt) => {
     th = (th + (rpm || 0) * 6 * SLOW * dt) % 720;
@@ -708,7 +719,7 @@ MODELS.gearstudio = (K) => {
   const sr = mesh(gearGeo(rr, Nr, 0.008, true), mat(0x9ca3af, { metalness: 0.7 })); sr.position.copy(Pdf);
   const ch = chain(K, Pout, rf, Pdf, rr, ys, mat(0x52525b, { metalness: 0.7 }));
   K.add("sprocket_f", `Front sprocket (${Nf}T)`, "On the gearbox output shaft.", sf, () => sf.position.clone().add(v3(0, 0, rf)), C.steel);
-  K.add("chain", "Chain final drive", `${Nr}/${Nf} = ${fmt(final, 2)}:1. No reverse gear and no overdrive.`, ch, () => Pout.clone().lerp(Pdf, 0.5).setY(ys).add(v3(0, 0, (rf + rr) / 2)), C.grey);
+  K.add("chain", "Chain final drive", `${Nr}/${Nf} = ${fmt(final, 2)}:1. No reverse gear and no overdrive.`, ch, () => Pout.clone().lerp(Pdf, 0.5).setY(ys).add(v3(0, 0, (rf + rr) / 2)), C.gray);
   K.add("sprocket_r", `Rear sprocket (${Nr}T)`, "Bolted to the differential.", sr, () => Pdf.clone().add(v3(0, 0, rr)), C.steel);
   const half = new THREE.Group(); for (const s of [1, -1]) half.add(rod(v3(Pdf.x, s * 0.08, Rax), v3(Pdf.x, s * (car.cs.rear.w.half_track - 0.07), Rax), 0.011, mat(0x9aa3ae, { metalness: 0.6 })));
   half.add(mesh(cylY(0.06, 0.12, 24), glass(0xc9d6ee, 0.3)).translateX(Pdf.x).translateZ(Rax));
@@ -823,11 +834,11 @@ MODELS.edrivestudio = (K) => {
   const sd = LAYOUT.radiatorSide, cool = pipe([Pm.clone().add(v3(0.08, sd * 0.05, 0.06)), v3(X + 0.45, sd * 0.25, 0.3), v3(-0.82, sd * 0.42, 0.28)], 0.007, mat(C.teal, { emissive: C.teal, emissiveIntensity: 0.2 }), 32);
   const pk = K.cur("ev:motor.peak_torque", 230), pp = K.cur("ev:motor.peak_power", 100000);
   K.add("motor", "Motor", `Axial-flux, ${fmt(pk)} N·m peak, ${fmt(pp / 1000)} kW peak. The rotor's magnets turn; the stator coils glow with the phase current.`, motor, () => Pm.clone().add(v3(0, 0.05, 0.12)), C.orange);
-  K.add("inverter", "Inverter", `Turns the pack's DC into the motor's three phases, up to ${fmt(K.cur("ev:inverter.max_phase_current", 400))} A.`, inv, () => inv.position.clone().add(v3(0, 0, 0.05)), C.grey);
+  K.add("inverter", "Inverter", `Turns the pack's DC into the motor's three phases, up to ${fmt(K.cur("ev:inverter.max_phase_current", 400))} A.`, inv, () => inv.position.clone().add(v3(0, 0, 0.05)), C.gray);
   K.add("hv", "HV DC cables", "From the accumulator to the inverter. The dots run backwards when the motor regenerates.", hv, () => hvCurves[0].getPointAt(0.5), C.orange);
   K.add("phases", "Phase cables", "Three-phase AC to the motor.", ph, () => phCurves[1].getPointAt(0.5), C.orange);
   K.add("sprocket_f", `Motor sprocket (${Nf}T)`, `Reduction ${Nr}/${Nf} = ${fmt(Nr / Nf, 2)}:1.`, sf, () => sf.position.clone().add(v3(0, 0, rf)), C.steel);
-  K.add("chain", "Chain", "Motor to differential.", ch, () => Pm.clone().lerp(Pd, 0.5).setY(ys).add(v3(0, 0, rr)), C.grey);
+  K.add("chain", "Chain", "Motor to differential.", ch, () => Pm.clone().lerp(Pd, 0.5).setY(ys).add(v3(0, 0, rr)), C.gray);
   K.add("sprocket_r", `Rear sprocket (${Nr}T)`, "On the differential.", sr, () => Pd.clone().add(v3(0, 0, rr)), C.steel);
   K.add("cooling", "Motor coolant", "Water-glycol from the side-pod radiator.", cool, () => v3(X + 0.45, sd * 0.25, 0.3), C.teal);
   let am = 0, off = 0, pf = 0;
@@ -868,9 +879,9 @@ MODELS.coolstudio = (K) => {
   const rail = E.railAt(E.ys[0] + 0.03), fline = curveOf([TK.sump, TK.sump.clone().add(v3(-0.08, -0.06, -0.06)), rail.clone().add(v3(0.02, 0.04, 0.1)), rail]);
   const fl = new THREE.Group(); fl.add(mesh(new THREE.TubeGeometry(fline, 32, 0.004, 8), mat(0x9ca3af)), flow(fline, 14, 0.004, mat(C.yellow, { emissive: C.yellow, emissiveIntensity: 1 })));
   K.add("radiator", "Radiator", `${K.cur("pt:cooling.radiator", "Radiator")}: the core goes from hot (top) to cool (bottom).`, rad, () => rw(0.03, 0, 0.14), C.orange);
-  K.add("fan", "Fan", "Pulls air through the core when the car is slow; its speed follows the endurance's fan duty.", fan, () => rw(-0.06, 0.1, 0), C.grey);
+  K.add("fan", "Fan", "Pulls air through the core when the car is slow; its speed follows the endurance's fan duty.", fan, () => rw(-0.06, 0.1, 0), C.gray);
   K.add("hoses", "Coolant hoses", "Hot coolant from the head to the radiator top, cooled coolant back to the pump. The dots flow with engine speed.", hoses, () => hot.getPointAt(0.5), C.orange);
-  K.add("pump", "Water pump", "Driven by the engine.", pump, () => pump.position.clone(), C.grey);
+  K.add("pump", "Water pump", "Driven by the engine.", pump, () => pump.position.clone(), C.gray);
   bodyLabels(K, 0.14, { nose: false });
   K.add("tank", "Fuel tank", `The team's own tank, ${fmt(vol * 1000, 1)} L: sloped front behind the seat, a sump at the bottom for the pump, filler on top. The level falls with the fuel the engine burns over the endurance. Rough shape until the team's CAD is in.`, tank, () => TK.top.clone(), C.yellow);
   TK.fuel = tank.children[1];                                          // K.add cloned the materials: read the clone, which holds the plane
@@ -917,12 +928,12 @@ MODELS.packstudio = (K) => {
   const hv = new THREE.Group(); hv.add(mesh(new THREE.TubeGeometry(hvC, 32, 0.008, 8), mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.25 }))); const hvf = flow(hvC, 14, 0.007, mat(C.yellow, { emissive: C.yellow, emissiveIntensity: 1 })); hv.add(hvf);
   K.add("container", "Accumulator container", "The pack's box behind the driver, with the segments, contactors, fuse and BMS inside.", box_, () => v3(X0 + cw / 2, cd / 2, Z0 + chh), C.steel);
   K.add("segments", `Segments (${Nseg})`, `Each segment ${Math.ceil(S_ / Nseg)}s${P_}p, under the rules' voltage and energy limits per segment.`, segs, () => lay[0].clone().add(v3(0, 0, ch / 2 + 0.02)), C.teal);
-  K.add("cells", `Cells (${S_}s${P_}p)`, `${n} cells, coloured by temperature over the endurance (blue cool → orange hot).`, cells, () => lay[Math.min(bottom, Nseg - 1)].clone().add(v3(segL / 3, 0, 0.03)), C.orange);
+  K.add("cells", `Cells (${S_}s${P_}p)`, `${n} cells, colored by temperature over the endurance (blue cool → orange hot).`, cells, () => lay[Math.min(bottom, Nseg - 1)].clone().add(v3(segL / 3, 0, 0.03)), C.orange);
   K.add("soc", "State of charge", "The bar on each segment shows the charge left.", gauges, () => bars[bars.length - 1].position.clone(), C.teal);
   K.add("bms", "BMS boards", "Measure each cell's voltage and temperature.", bms, () => lay[1 % Nseg].clone().add(v3(0, 0.02, ch / 2 + 0.02)), C.green);
-  K.add("airs", "Contactors (AIRs)", "Open the pack at both poles whenever the car is not ready to drive.", airs, () => airs.children[0].position.clone(), C.grey);
+  K.add("airs", "Contactors (AIRs)", "Open the pack at both poles whenever the car is not ready to drive.", airs, () => airs.children[0].position.clone(), C.gray);
   K.add("fuse", "HV fuse", "Protects the pack against a short.", fuse, () => v3(X0 + cw / 2 - 0.04, -0.18, Z0 + chh - 0.06), C.yellow);
-  K.add("fans", "Cooling fans", "Air through the segments.", fans, () => fans.children[0].position.clone(), C.grey);
+  K.add("fans", "Cooling fans", "Air through the segments.", fans, () => fans.children[0].position.clone(), C.gray);
   K.add("hv", "HV to the inverter", "The dots run with the pack current: backwards when it regenerates.", hv, () => hvC.getPointAt(0.6), C.orange);
   const tmpC = new THREE.Color(); let pf = 0, af = 0;
   return {
@@ -950,7 +961,7 @@ MODELS.packstudio = (K) => {
      size       patch length from the vertical deflection Fz / kt (tire stiffness table), width from the tread
      heat       tread surface and carcass temperatures from the tire-dynamics inputs: sliding and rolling heat in,
                 air (speed dependent), road and carcass out
-   Drawn: the outline (colour = tread temperature, thicker = more of the grip in use), its leading part teal (gripping)
+   Drawn: the outline (color = tread temperature, thicker = more of the grip in use), its leading part teal (gripping)
    and trailing part orange (sliding), the tread pushed sideways by the slip angle (shown ×4), shorter on the unloaded
    shoulder with camber, and a readout beside each tire. */
 MODELS.tirestudio = (K) => {
@@ -1133,8 +1144,8 @@ MODELS.tirestudio = (K) => {
   const tr = `${fmt(cs.front.w.tire_diameter / 0.0254)} × ${fmt(cs.front.w.tire_width / 0.0254, 1)}-${fmt(cs.front.w.rim_diameter / 0.0254)}`, RS = car.rim;
   const rimTxt = `${RS.name} ${fmt(cs.front.w.rim_diameter / 0.0254)} × ${fmt(RS.width / 0.0254, 1)} ET${fmt(RS.offset * 1000)}`;
   const lbj = cs.front.pts.UPRI_LowPnt, wf = cs.front.w, lbjAx = lbj ? (lbj.y - wf.half_track) * 1000 : null, lbjClr = lbj ? (wf.rim_diameter / 2 - RIM.wall - Math.hypot(lbj.x - wf.x_offset, lbj.z - wf.tire_diameter / 2)) * 1000 : null;
-  K.add("tire", `Tire ${tr} on ${rimTxt}`, `The wheel: a ${RS.name} rim (spin-forged one-piece aluminium, ${fmt(RS.mass, 2)} kg; ${fmt(RS.width / 0.0254, 1)} in barrel, eight-slot dished face, four lugs) with the hub face ${fmt(RS.offset * 1000)} mm outboard of the rim's centre plane (ET${fmt(RS.offset * 1000)}), so the face sits deep in the wheel and the lower ball joint tucks inside the barrel${lbj ? ` (${fmt(-lbjAx)} mm inboard of the tire's centre plane, ${fmt(lbjClr)} mm inside the barrel)` : ""}. The tire's beads sit on the ${fmt(RS.width / 0.0254, 1)} in rim, wider than its ${fmt(cs.front.w.tire_width / 0.0254, 1)} in tread, so the walls lean in to the shoulders; the tire model's TTC fit is the ${fmt(RS.width / 0.0254)} in rim run. The slick the lap simulation and the multibody car drive on (its MF 6.1 fit is in the diagram view). It leans with the lap's camber and turns with the steering, and deforms with the load, real size: the beads stay on the rim, the tread is squashed flat on the road (load ÷ the tire table's vertical stiffness), the sidewalls shorten and bow out, and cornering and drive or braking push the tread over the rim (carcass stiffness ${fmt(ky / 1000)} N/mm sideways, ${fmt(kx / 1000)} N/mm fore and aft). The tread is tinted by its temperature.`, flG, () => fl.position.clone().add(v3(0.1, 0.05, cs.front.R * 1.6)), C.dark);
-  K.add("patch", "Contact patches", `Where each tire's tread meets the road, outlined on the tire itself (seen through it, since it is underneath): its shape from the tire squashed against the road, so it grows with load and is longer on the loaded shoulder with camber; its colour from the tread temperature (blue cold, teal at the ${fmt(T_.opt)} °C optimum, yellow warm, red hot); thicker as more of the grip is used. Teal inside, and on the tread: the part gripping; orange: the part sliding. The tread in the patch is pushed sideways by the slip angle (shown ×${EXG}).`, patchG, () => ground("fr"), C.teal);
+  K.add("tire", `Tire ${tr} on ${rimTxt}`, `The wheel: a ${RS.name} rim (spin-forged one-piece aluminum, ${fmt(RS.mass, 2)} kg; ${fmt(RS.width / 0.0254, 1)} in barrel, eight-slot dished face, four lugs) with the hub face ${fmt(RS.offset * 1000)} mm outboard of the rim's center plane (ET${fmt(RS.offset * 1000)}), so the face sits deep in the wheel and the lower ball joint tucks inside the barrel${lbj ? ` (${fmt(-lbjAx)} mm inboard of the tire's center plane, ${fmt(lbjClr)} mm inside the barrel)` : ""}. The tire's beads sit on the ${fmt(RS.width / 0.0254, 1)} in rim, wider than its ${fmt(cs.front.w.tire_width / 0.0254, 1)} in tread, so the walls lean in to the shoulders; the tire model's TTC fit is the ${fmt(RS.width / 0.0254)} in rim run. The slick the lap simulation and the multibody car drive on (its MF 6.1 fit is in the diagram view). It leans with the lap's camber and turns with the steering, and deforms with the load, real size: the beads stay on the rim, the tread is squashed flat on the road (load ÷ the tire table's vertical stiffness), the sidewalls shorten and bow out, and cornering and drive or braking push the tread over the rim (carcass stiffness ${fmt(ky / 1000)} N/mm sideways, ${fmt(kx / 1000)} N/mm fore and aft). The tread is tinted by its temperature.`, flG, () => fl.position.clone().add(v3(0.1, 0.05, cs.front.R * 1.6)), C.dark);
+  K.add("patch", "Contact patches", `Where each tire's tread meets the road, outlined on the tire itself (seen through it, since it is underneath): its shape from the tire squashed against the road, so it grows with load and is longer on the loaded shoulder with camber; its color from the tread temperature (blue cold, teal at the ${fmt(T_.opt)} °C optimum, yellow warm, red hot); thicker as more of the grip is used. Teal inside, and on the tread: the part gripping; orange: the part sliding. The tread in the patch is pushed sideways by the slip angle (shown ×${EXG}).`, patchG, () => ground("fr"), C.teal);
   K.add("readouts", "Patch readouts", "Beside each tire: inner or outer, load, slip angle, friction coefficient and how much of it is used, how much of the patch slides, slip ratio, tread and core temperatures, how far the tire is squashed and how far the tread is pushed over the rim.", readG, () => readG.children[0].position.clone(), C.white);
   K.add("forces", "Tire forces", "Each tire's force on the car: cornering plus drive or braking, in proportion to its load.", ag, () => ground("rr").add(v3(0, 0, 0.05)), C.teal);
   K.add("slip", "Slip angle", "White: where the front tire points. Yellow: where it is actually going. The angle between them is the slip angle.", slip, () => fl.position.clone().add(v3(0.35, 0, 0.02 - fl.position.z)), C.yellow);
@@ -1191,7 +1202,7 @@ MODELS.suspstudio = (K) => {
   const bodyG = new THREE.Group(); bodyG.matrixAutoUpdate = false; K.scene.add(bodyG);
   const W_ = (p) => (p ? bodyG.localToWorld(p.clone()) : null);
   const fl = corners_[0], mid = (c, p, q) => () => (c.P[p] && c.P[q] ? W_(c.P[p].clone().lerp(c.P[q], 0.5)) : null);
-  const tag = { arm: ["Wishbones", "Upper and lower A-arms: they hold the upright and set the camber and roll-centre."], upright: ["Upright", "Carries the hub and the brake; it moves up and down with the wheel."],
+  const tag = { arm: ["Wishbones", "Upper and lower A-arms: they hold the upright and set the camber and roll-center."], upright: ["Upright", "Carries the hub and the brake; it moves up and down with the wheel."],
     tie: ["Tie rod (toe link)", "Sets the toe; on the front it is the steering."], rod: ["Pull rod", "Pulls the rocker as the wheel rises, moving the spring and damper."],
     rocker: ["Rocker (bell crank)", "Turns the pull rod's motion into spring and damper travel: the motion ratio."], damper: ["Spring and damper", "The damper's red body and silver shaft, the yellow coil spring around it, compressing with the lap's damper travel."],
     arb: ["Anti-roll bar", "Links the two sides: resists body roll, and on a one-sided bump pulls the other wheel up a little."], joints: ["Hard points", "Every joint where the hard-point table puts it."] };
@@ -1491,7 +1502,7 @@ MODELS.aerostudio = (K) => {
   K.add("front_df", "Front downforce", "On the front axle, from the lap's aero map at this speed and ride height.", fA, () => v3(0, 0, 0.75), C.orange);
   K.add("rear_df", "Rear downforce", "On the rear axle.", rA, () => v3(-L, 0, 0.75), C.orange);
   K.add("drag", "Drag", "Pulls the car back; it costs top speed and fuel or charge.", dA, () => v3(-L - 0.5, 0, 0.45), C.red);
-  K.add("cop", "Centre of pressure", "Where the downforce acts along the wheelbase: the aero balance.", cp, () => cp.position.clone().add(v3(0, 0, 0.03)), C.yellow);
+  K.add("cop", "Center of pressure", "Where the downforce acts along the wheelbase: the aero balance.", cp, () => cp.position.clone().add(v3(0, 0, 0.03)), C.yellow);
   return {
     timeline: lap, view: [0.2, 1.4, 0.55], zoom: 0.95, focus: [K.context],
     update(tau, dt) {
@@ -1520,7 +1531,7 @@ MODELS.chassisstudio = (K) => {
   const top = F.nodes.reduce((m, p) => (p.z > m.z ? p : m)), fhoop = F.nodes.filter((p) => p.x > top.x + 0.25).reduce((m, p) => (p.z > m.z ? p : m), v3(0, 0, -1));
   const front = F.nodes.filter((p) => p.x > xmax - 0.06), side = F.nodes.filter((p) => Math.abs(p.y) > 0.22 && p.x < fhoop.x && p.x > top.x && p.z < 0.45), rear = F.nodes.filter((p) => p.x < xmin + 0.08);
   const mean = (ps) => ps.length ? ps.reduce((a, p) => a.add(p), v3()).divideScalar(ps.length) : null;
-  K.add("frame", "Spaceframe", `${F.tubes.length} 4130 steel tubes, ${fmt(fr.mass, 1)} kg. Colour: tube size, thin (blue) to thick (red).`, all, () => mean(side) || top.clone(), C.steel);
+  K.add("frame", "Spaceframe", `${F.tubes.length} 4130 steel tubes, ${fmt(fr.mass, 1)} kg. Color: tube size, thin (blue) to thick (red).`, all, () => mean(side) || top.clone(), C.steel);
   const pin = (id, lab, desc, p) => { if (!p) return; const g = new THREE.Group(); const s = mesh(new THREE.SphereGeometry(0.014, 12, 8), mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.6 })); s.position.copy(p); g.add(s); K.add(id, lab, desc, g, () => s.position.clone(), C.orange); return s; };
   const markers = [pin("mainhoop", "Main hoop", "The roll hoop behind the driver.", top.clone()), pin("fronthoop", "Front hoop", "The roll hoop over the driver's legs.", fhoop.z > 0 ? fhoop.clone() : null),
     pin("bulkhead", "Front bulkhead", "Carries the impact attenuator.", mean(front)), pin("sideimpact", "Side impact structure", "Protects the driver from the side.", mean(side.filter((p) => p.y > 0))), pin("rearbay", "Rear bay", "Engine or motor and the rear suspension.", mean(rear))].filter(Boolean);

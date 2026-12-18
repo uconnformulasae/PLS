@@ -3,10 +3,10 @@
    studio's whole-car view gives the wing loads.) */
 "use strict";
 
-/* Replays the 3-D CFD runs exported by web/export_cfd.py (data/cfd/*.json): the car's surface coloured by pressure,
+/* Replays the 3-D CFD runs exported by web/export_cfd.py (data/cfd/*.json): the car's surface colored by pressure,
    streamlines of the time-averaged flow, and smoke carried along them. Nothing is solved in the page. */
 const CF = { cache: {}, index: null, faces: null };
-const CF_CP = [[0, "#1f5fbf"], [0.5, "#7fadea"], [0.7143, "#e8ebf0"], [1, "#eb6834"]];      // Cp from -2.5 (suction, blue) through 0 (grey) to +1 (orange)
+const CF_CP = [[0, "#1f5fbf"], [0.5, "#7fadea"], [0.7143, "#e8ebf0"], [1, "#eb6834"]];      // Cp from -2.5 (suction, blue) through 0 (gray) to +1 (orange)
 const CF_LINE = [[0, "#2f5fd0"], [0.45, "#7fb0ff"], [0.7, "#e8edf6"], [1, "#ee6921"]];       // flow speed / free stream: slow blue, fast orange
 async function cfLoad(state) {
   if (!CF.index) CF.index = await getJSON("assets/data/cfd/index.json");
@@ -25,7 +25,7 @@ async function cfLoad(state) {
   }
   return CF.cache[state];
 }
-/* the car's surface, one mesh per group, coloured by pressure */
+/* the car's surface, one mesh per group, colored by pressure */
 function cfSurface(d, hide, o = {}) {
   const tr = []; let first = true;
   for (const g of Object.keys(d.groups)) { if (hide.has(g)) continue;
@@ -69,10 +69,10 @@ studio3d({
     const [x, y, z, c] = cfSmoke(d, X.ui.tau); Plotly.restyle(X.plot, { x: [x], y: [y], z: [z], "marker.color": [c] }, [X.ui.smokeAt]);
   },
   steps: [
-    { name: "Surface pressure", foot: "SURFACE COLOURED BY PRESSURE COEFFICIENT · BLUE: SUCTION · ORANGE: STAGNATION · TIME-AVERAGED · DRAG TO ROTATE",
+    { name: "Surface pressure", foot: "SURFACE COLORED BY PRESSURE COEFFICIENT · BLUE: SUCTION · ORANGE: STAGNATION · TIME-AVERAGED · DRAG TO ROTATE",
       head(X) { const d = CF.cache[X.ui.state || "base"], s = d.summary; return [`${d.label}: ${fmtN(s.downforce_N[0])} N of downforce, ${fmtN(s.drag_N[0])} N of drag at ${fmtN(d.speed, 1)} m/s.`,
         `The suction (blue) under the wings and the undertray makes the downforce; the orange where the air stops on the nose, the wheels and the driver is most of the pressure drag. ${(100 * s.front_balance[0]).toFixed(1)} % of the downforce is on the front axle.`]; } },
-    { name: "Streamlines", foot: "STREAMLINES OF THE TIME-AVERAGED FLOW · COLOUR: LOCAL SPEED OVER THE FREE STREAM · BLUE SLOW, ORANGE FAST",
+    { name: "Streamlines", foot: "STREAMLINES OF THE TIME-AVERAGED FLOW · COLOR: LOCAL SPEED OVER THE FREE STREAM · BLUE SLOW, ORANGE FAST",
       head(X) { const d = CF.cache[X.ui.state || "base"]; return [`${d.lines.length} streamlines through the ${d.label.toLowerCase().split(",")[0]} run.`,
         "The air speeds up (orange) under the wing elements and the floor, where the pressure is low, and slows (blue) in the wakes of the wheels and behind the driver: the wake is the drag."]; } },
     { name: "Smoke", foot: "SMOKE CARRIED ALONG THE STREAMLINES · ABOUT A FIFTEENTH OF REAL SPEED · PLAY / PAUSE AT THE TOP",

@@ -11,7 +11,7 @@
    The model is fsae_pt.cycle (crank-angle R6, calibrated to the mean-value engine the lap uses) through the bridge's
    engine_cycle and engine_launch. Settings the powertrain config has (restrictor, fuel, lambda, runner, primary, rev
    limit) go into the car as inputs; spark, burn and compression ratio as the engine torque scale they cause.
-   Uses the colours and helpers of wingstory.js (loaded before this file). */
+   Uses the colors and helpers of wingstory.js (loaded before this file). */
 "use strict";
 
 const ENG = { step: 0, rpm: 9000, throttle: 1, set: {}, slow: 1 / 300, play: true, theta: 0, res: null, key: null, busy: null, err: null,
@@ -88,8 +88,8 @@ V("powertrain", "enginestudio", "Engine studio", "The Yamaha R6 of the CT-17 IC,
     const p = Pt(), c = C(), ms = 120000 / ENG.rpm;
     if (ENG.step === 0) return [`${fmtN(c.displacement_cc)} cc, four cylinders, ${fmtN(ENG.rpm)} rpm: ${fmtN(p.torque, 1)} N·m and ${fmtN(p.power_hp, 1)} hp at the crank.`,
       `Each cylinder fires once every two turns, in the order 1-2-4-3, so one fires every 180°. At this speed a whole cycle takes ${fmtN(ms, 1)} ms. The ${fmtN(ENG.set.restrictor_mm ?? c.restrictor_mm, 1)} mm restrictor ${p.choked ? "is choked: the air through it is at the speed of sound" : `holds the plenum at ${fmtN(p.map / 1e5, 2)} bar`}.`];
-    if (ENG.step === 1) return [`${fmtN(p.p_max_bar)} bar peak, ${fmtN(p.p_max_atdc)}° after top dead centre; ${fmtN(p.imep_net_bar, 1)} bar of work per stroke.`,
-      `Spark ${fmtN(p.spark_btdc)}° before top centre (best for this burn: ${fmtN(p.mbt_btdc)}°). The loop's area is the work: ${fmtN(p.imep_gross_bar, 1)} bar from compression and power, less ${fmtN(p.imep_gross_bar - p.imep_net_bar, 2)} bar to pump the air in and out. Knock: ${fmtN(100 * p.knock)} % of the way to the end gas lighting by itself.`];
+    if (ENG.step === 1) return [`${fmtN(p.p_max_bar)} bar peak, ${fmtN(p.p_max_atdc)}° after top dead center; ${fmtN(p.imep_net_bar, 1)} bar of work per stroke.`,
+      `Spark ${fmtN(p.spark_btdc)}° before top center (best for this burn: ${fmtN(p.mbt_btdc)}°). The loop's area is the work: ${fmtN(p.imep_gross_bar, 1)} bar from compression and power, less ${fmtN(p.imep_gross_bar - p.imep_net_bar, 2)} bar to pump the air in and out. Knock: ${fmtN(100 * p.knock)} % of the way to the end gas lighting by itself.`];
     if (ENG.step === 2) { const ts = p.torque_shaft, lo = Math.min(...ts), hi = Math.max(...ts), rip = engRipple();
       return [`The crank sees ${fmtN(lo)} to ${fmtN(hi)} N·m every 180°; it averages ${fmtN(p.torque, 1)} N·m.`,
         `Gas pressure pushes on each crank pin through its rod; the pistons' own mass (${fmtN(215)} g each) speeding up and slowing down adds a torque that averages to zero. On the crank and clutch alone the speed ripples ±${fmtN(rip, 0)} rpm.`]; }
@@ -212,7 +212,7 @@ V("powertrain", "enginestudio", "Engine studio", "The Yamaha R6 of the CT-17 IC,
   const dot = (C, px, py, col = "#fff", lab = "") => { if (!C) return; c2.fillStyle = col; c2.beginPath(); c2.arc(C.X(px), C.Y(py), 6, 0, 7); c2.fill(); if (lab) txt(lab, C.X(px) + 10, C.Y(py) - 10, { font: MONO(600, 12), col }); };
 
   // ---------------------------------------------------------------- step 1: the engine turning
-  const CX = [330, 480, 630, 780], CRANK_Y = 578, K = 1.55;       // cylinder centres, crank line, px per mm
+  const CX = [330, 480, 630, 780], CRANK_Y = 578, K = 1.55;       // cylinder centers, crank line, px per mm
   const parts = [];                                                 // particles: {path, s, v, col, life}
   const EX_X = { 1: 912, 4: 932, 2: 958, 3: 978 }, LANE = { 1: 162, 2: 180, 3: 198, 4: 216 };
   const exPath = (c) => { const x = CX[c - 1] + 30, lx = EX_X[c], pair = c === 1 || c === 4 ? 922 : 968;
@@ -255,7 +255,7 @@ V("powertrain", "enginestudio", "Engine studio", "The Yamaha R6 of the CT-17 IC,
     tag(`EXHAUST ${fmtN(p.egt_K - 273.15)} °C`, 1215, 572, WS_C.orange, "right");
     // block, crankcase
     c2.fillStyle = "rgba(18,40,90,.55)"; c2.strokeStyle = "rgba(201,214,238,.35)"; c2.lineWidth = 1.2; c2.beginPath(); c2.roundRect(240, deck - 2, 620, CRANK_Y - deck + 80, 18); c2.fill(); c2.stroke();
-    // crankshaft centre line
+    // crankshaft center line
     c2.strokeStyle = "rgba(201,214,238,.5)"; c2.lineWidth = 10; c2.beginPath(); c2.moveTo(250, CRANK_Y); c2.lineTo(850, CRANK_Y); c2.stroke();
     for (const cy of [1, 2, 3, 4]) {
       const x = CX[cy - 1], ph = phase(cy), tdc = cy === 1 || cy === 4 ? 0 : 180, a = (ENG.theta - tdc) * Math.PI / 180;
@@ -378,7 +378,7 @@ V("powertrain", "enginestudio", "Engine studio", "The Yamaha R6 of the CT-17 IC,
     const B = chart(700, 70, 520, 280, pw, { xr, yr: [0, Math.max(ENG_SPEC.hp, ...w.power_hp) * 1.12], xl: "RPM", yl: "POWER [HP]", mark: ENG.rpm, hline: [ENG_SPEC.hp, "#facc15", `SPEC SHEET ${ENG_SPEC.hp} HP`] });
     dot(A, ENG.rpm, interp(ENG.rpm, w.rpm, w.torque), "#fff"); dot(B, ENG.rpm, interp(ENG.rpm, w.rpm, w.power_hp), "#fff", `${fmtN(interp(ENG.rpm, w.rpm, w.power_hp), 1)} HP`);
     const s = r.spark, kn = s.spark.findIndex((_, i) => s.knock[i] >= 1);
-    const C3 = chart(80, 440, 520, 190, [{ pts: pts(s.spark, s.torque), col: WS_C.orange, w: 3 }], { xr: [s.spark[0], s.spark[s.spark.length - 1]], xl: "SPARK ADVANCE [° BEFORE TOP CENTRE]", yl: `TORQUE AT ${fmtN(ENG.rpm)} RPM [N·M] · RED: KNOCKS`, mark: Pt().spark_btdc,
+    const C3 = chart(80, 440, 520, 190, [{ pts: pts(s.spark, s.torque), col: WS_C.orange, w: 3 }], { xr: [s.spark[0], s.spark[s.spark.length - 1]], xl: "SPARK ADVANCE [° BEFORE TOP CENTER]", yl: `TORQUE AT ${fmtN(ENG.rpm)} RPM [N·M] · RED: KNOCKS`, mark: Pt().spark_btdc,
       band: kn >= 0 ? { x0: s.spark[kn], x1: s.spark[s.spark.length - 1], col: "rgba(255,90,90,.18)" } : null, yr: [Math.min(...s.torque) * 0.9, Math.max(...s.torque) * 1.05] });
     dot(C3, Pt().spark_btdc, Pt().torque, "#fff", `MBT ${fmtN(Pt().mbt_btdc)}°`);
     const D = chart(700, 440, 520, 190, [{ pts: pts(w.rpm, w.map.map((v) => v / 1e5)), col: "#7fb0ff", w: 3, label: "PLENUM", lab: [w.rpm[w.rpm.length - 1], w.map[w.map.length - 1] / 1e5], ldy: 18 }, { pts: pts(b0.rpm, b0.map.map((v) => v / 1e5)), col: "#fff", w: 1.4, dash: [6, 5] }],

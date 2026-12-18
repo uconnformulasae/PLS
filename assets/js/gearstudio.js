@@ -54,7 +54,7 @@
           const v = wr * 2 * Math.PI * r.tire_radius;
           X.tag(`GEAR ${gear} · ${fmtN(rpm)} RPM → ${fmtN(v * 3.6)} KM/H`, 760, 120, WS_C.orange);
         } },
-      { name: "Pull and shifts", foot: "FORCE AT THE TIRES IN EACH GEAR (WOT TORQUE × RATIO × EFFICIENCY / TIRE RADIUS) · GREY: AERO DRAG + ROLLING RESISTANCE · DOTS: SHIFT POINTS",
+      { name: "Pull and shifts", foot: "FORCE AT THE TIRES IN EACH GEAR (WOT TORQUE × RATIO × EFFICIENCY / TIRE RADIUS) · GRAY: AERO DRAG + ROLLING RESISTANCE · DOTS: SHIFT POINTS",
         head(X) { const t = X.r.traction || {}; return [`Shift up at ${(t.v_shift || []).slice(0, 5).map((v) => fmtN(v * 3.6)).join(", ")} km/h; top speed ${fmtN((t.v_top || 0) * 3.6)} km/h where the pull meets the drag.`, "The best shift point is where the next gear's force curve crosses this one's; past the crossing the higher gear pulls harder. With the restrictor the R6 pulls almost to the limiter in every gear."]; },
         draw(X) {
           const t = X.r.traction; if (!t) { X.msg("No traction data.", true); return; }
@@ -86,12 +86,12 @@
           const C = X.chart(880, 100, 340, 480, [{ pts: ch.map((c) => [c.gear, c.tension_N]), col: WS_C.orange, w: 3, label: "TENSION" }], { xl: "GEAR", yl: "CHAIN TENSION [N]", xr: [1, 6], hlines: X.r.chain_tensile_N ? [{ y: X.r.chain_tensile_N / 3, col: "#ff8a8a", label: "BREAKING / 3" }] : [], xfmt: (v) => fmtN(v) });
           ch.forEach((c) => X.dot(C, c.gear, c.tension_N, "#fff"));
         } },
-      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S GEAR AND ENGINE SPEED · DOT: WHERE THE CAR IS · COLOUR: GEAR",
+      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S GEAR AND ENGINE SPEED · DOT: WHERE THE CAR IS · COLOR: GEAR",
         head(X) { const L = X.lap(X.st.event); if (!L) return [`Driving the ${X.st.event}…`, ""]; const sm = L.summary || {};
           return [`${X.st.event[0].toUpperCase() + X.st.event.slice(1)}: ${sm.n_upshifts ?? "–"} upshifts, ${fmtN(sm["time_gear2_%"])} % of the lap in 2nd and ${fmtN(sm["time_gear3_%"])} % in 3rd.`, `${fmtN(sm.driveline_loss_kJ)} kJ lost in the driveline per lap; the chain peaks at ${fmtN(sm.peak_chain_N)} N.`]; },
         draw(X, dt) {
           const L = X.lap(X.st.event), c = L.channels, P = X.playS(L, dt), S_ = c.s[c.s.length - 1], sm = L.summary || {};
-          X.trackMap(L, 50, 70, 380, 330, c.gear, P.s, { lo: 1, hi: 4, legend: "COLOUR: GEAR (BLUE 1ST → RED 4TH)" });
+          X.trackMap(L, 50, 70, 380, 330, c.gear, P.s, { lo: 1, hi: 4, legend: "COLOR: GEAR (BLUE 1ST → RED 4TH)" });
           X.chart(500, 70, 720, 220, [{ pts: X.pts(c.s, c.rpm), col: STU_COL.a, w: 1.8 }], { xr: [0, S_], yl: "ENGINE [RPM]", mark: P.s, zero: false });
           X.chart(500, 340, 720, 140, [{ pts: X.pts(c.s, c.gear), col: STU_COL.d, w: 2.2 }], { xr: [0, S_], yr: [0, 6.5], yl: "GEAR", xl: "DISTANCE [M]", mark: P.s, yfmt: (v) => fmtN(v) });
           X.bars(90, 540, 1130, [{ label: "TIME IN GEAR", parts: [1, 2, 3, 4, 5, 6].map((g) => ({ v: sm[`time_gear${g}_%`] || 0, col: STU_SERIES[g - 1] })), value: [1, 2, 3, 4, 5, 6].map((g) => `${g}: ${fmtN(sm[`time_gear${g}_%`])}%`).filter((s) => !s.endsWith(" 0%")).join(" ") }], { lw: 150, rh: 30, max: 100 });

@@ -45,7 +45,7 @@ ask for it, so a change to the lap sim never changes the site by itself:
 ## What is published
 
 Only what `.github/build.py` bundles: the `lapsim` package, the car files with their data (`cars/`: hard points,
-the dyno curve, the frame tube list) and the track centre lines (`tracks/`). Raw TTC data, logs, CAD and results
+the dyno curve, the frame tube list) and the track center lines (`tracks/`). Raw TTC data, logs, CAD and results
 are not in this repository.
 
 **Check before making the site public:** the car files contain tire coefficients fitted from TTC data
@@ -55,7 +55,7 @@ needs GitHub Enterprise Cloud; Pages from a private repository on other paid pla
 
 ## Team styling
 
-Colours are the variables at the top of `assets/css/app.css`. `--navy` (`#000E2F`) is sampled from the team logo.
+Colors are the variables at the top of `assets/css/app.css`. `--navy` (`#000E2F`) is sampled from the team logo.
 `assets/img/logo.png` is the team mark cut out of the square logo image (white on transparent) and
 `favicon.png` is the square logo. A vector (SVG) copy of the logo would be sharper on high-density screens.
 
@@ -81,8 +81,8 @@ Colours are the variables at the top of `assets/css/app.css`. `--navy` (`#000E2F
 
 * **Wing studio** on the Aero page (`assets/js/wingstudio.js`): the wing designed step by step and solved with the
   bridge's panel method. Its Flow step has a **Whole car** view (both wings on the car's side outline from
-  `tunnel_shapes()`, their downforce, induced drag, centre of pressure and front balance, against the CAD). It
-  replaced the 2-D lattice-Boltzmann wind tunnel, whose loads were per metre of one slice at a Reynolds number far
+  `tunnel_shapes()`, their downforce, induced drag, center of pressure and front balance, against the CAD). It
+  replaced the 2-D lattice-Boltzmann wind tunnel, whose loads were per meter of one slice at a Reynolds number far
   below the car's.
 
 * **Engine studio** on the Powertrain page (IC, `assets/js/enginestudio.js`): the R6 animated cycle by cycle, in the
@@ -177,14 +177,14 @@ the result otherwise) and the smallest member in mm (`member_mm`: the density fi
 1.1 elements; 0 keeps the radius in elements). Results give the largest displacement of the 0/1 part per case.
 Manufacturing controls (`ws/topo/simp3d.js` setup, `problem.js`): *symmetry planes* (`o.sym`, the design space's
 mid-planes across the part's u, v, w; an element and its mirror share a design variable, and the filter folds its
-neighbours the same way; the panel warns when the pickups are not mirror images, as on the rocker, where mirrored
+neighbors the same way; the panel warns when the pickups are not mirror images, as on the rocker, where mirrored
 members end at nothing); a *pull direction* (`o.pull = {axis, dir}`: one-sided ±u/v/w or both ways) for a cast or
-moulded part, applied between the filter and the projection: along each line of the axis a position is the smooth
+molded part, applied between the filter and the projection: along each line of the axis a position is the smooth
 "or" 1 − ∏(1 − x) of the densities beyond it toward the die side (both ways: the product of the two sides, so no
 hollow inside a line), with its exact transpose for the sensitivities and the bosses counted as material; on the
 quick-mesh upright, +w left no void under material (634 free) for a 60 % rise in compliance; not with a symmetry
 plane on the same axis, and a plate needs none through its thickness); and *frozen regions* (`o.frozen`, per part:
-a ball or a box along the part's axes, car-axis centre, kept solid or kept empty; drawn green / red in both views).
+a ball or a box along the part's axes, car-axis center, kept solid or kept empty; drawn green / red in both views).
 Fixtures and loads of your own (`o.extra`, per part, `withExtra` in `core.js`): held points and forces besides the
 lap's pickups, each with a boss; a force is added to every lap case or is a load case of its own (after the lap's,
 so their indices keep); they do not decide whether a box is a plate. **Click to add** over either 3-D view (the
@@ -195,12 +195,12 @@ the view back to car axes. A result that moves more than 2 % of its size is flag
 fixtures cannot hold). `solid01` now also fills joints where solid elements touch only along an edge or at a corner
 (a hinge in a brick mesh): on the quick-mesh rocker with a placed force these had made the 0/1 part fold (46–1380 mm
 against 0.6 mm), and the plain rocker comes out a little stiffer (largest displacement 0.0913 mm against 0.0952).
-**Export & verify** (`TopoRun.verify`, `verifyProblem` / `summariseVerify` / `fitVerify` in `core.js`): the part
+**Export & verify** (`TopoRun.verify`, `verifyProblem` / `summarizeVerify` / `fitVerify` in `core.js`): the part
 rebuilt in CAD (STEP, IGES, SolidWorks, STL, OBJ, GLB in the workspace; STL, OBJ, SolidWorks in the studio) is the
 design space, every element solid, solved tightly under the same load cases (your fixtures and forces included) on
 the study's mesh: stress, safety factor, largest displacement per case, the mass of the body from its triangles. It
 sits in car axes as exported from the assembly or from this page's STL, or is fitted to the pickups by its holes
-(its own placement, apart from the design space's). Shown in the view coloured by stress; **Drawing** sends the CAD
+(its own placement, apart from the design space's). Shown in the view colored by stress; **Drawing** sends the CAD
 body itself (not the voxels) to the Drawings page, which stays its own page. The workspace's Result panel has it for
 any part (ribbon: Verify); the studio under 6 Export & verify. Check: the quick-mesh rocker's exported STL verified
 at 133.3 g, safety factor 10.0 and 0.103 mm against the optimizer's own 10.4 and 0.0945 mm; in node its safety factor
@@ -238,9 +238,9 @@ mirrored so the bores sit on the part's pickups. Every way three (two) pickups' 
 tried; the pose that lands the most pickups on a bore of their size wins and all matched pairs refine it. Each
 matched pickup then moves onto its bore and takes its axis, diameter and length: the boss is the body's material round
 that bore along its length, and the support or load acts on the bore's wall. The panel says how many pickups matched
-and how far apart (rms); with no match the body is centred on the pickups to line up by hand. For a custom part,
+and how far apart (rms); with no match the body is centered on the pickups to line up by hand. For a custom part,
 "Pickups from its holes" puts a pickup on each bore (the largest held, the others loaded: type their forces). The 3-D
-views show the part square and centred in its own axes (u, v, w, from the part's frame: w along the pin or through
+views show the part square and centered in its own axes (u, v, w, from the part's frame: w along the pin or through
 the plate; (0, 0, 0) at the middle of its pickups, `core.viewFrame`); "Car axes (0, 0, 0)" shows it where it sits on
 the car, with the car's origin and axes drawn. Exports (STL, drawing) stay in car axes. A box around pickups that lie in one plane (a rocker,
 a wishbone) is a plate of the set thickness (12.7 mm by default) with the pins' bores cut through it and a boss ring
@@ -253,7 +253,7 @@ volume fraction and material are per part: each part starts from its design hint
 `parts3d`: a swan neck 6.35 mm at 12 %, a frame tab 4.8 mm 4130 at 50 %, a wishbone 9.5 mm) and keeps any value
 set for it; a large thin plate is meshed two or one element through. A plate held at two or more bolts has each bolt
 finer than the mesh as a pin on its axis, so the bolts share the moment. The final 0/1 part joins any held or loaded
-boss the threshold left as an island (a member thinner than the filter can stay grey) along the densest path through
+boss the threshold left as an island (a member thinner than the filter can stay gray) along the densest path through
 the design (`solid01` in `topo/simp3d.js`); its stress and mass are of that joined part. A frame tab is one plate of a
 double-shear clevis (half the pickup's force, four an axle). The swan necks
 carry half their wing's downforce and drag at the lap's top speed plus its mass in a bump, braking and cornering (and,
@@ -340,10 +340,10 @@ the lap sim or imported from CAD, kept in the browser (IndexedDB `lapsim-drawing
   any font), datums, section line position, notes, general tolerance block, hole table heading, title block (part,
   number, parent, drawn / checked by, material, finish, rev, car, team line). Drawing settings: units, decimals,
   scale, paper, which views, hole positions (baseline, ordinate, table only), hole count style (THRU X2 or 2X), default
-  hole tolerance, front face, turn, levelling, squaring to the bores (a CAD part modelled slightly off its axes), datum
+  hole tolerance, front face, turn, leveling, squaring to the bores (a CAD part modeled slightly off its axes), datum
   (auto, corner or any hole). Add: notes, leaders, linear dimensions (ends snap to holes and to view corners),
   angle dimensions,
-  GD&T frames, datums, balloons, surface finish, centre lines, holes.
+  GD&T frames, datums, balloons, surface finish, center lines, holes.
 - **Export.** PDF (vector, written by `toPDF` in `drawing.js`, every sheet, A4 / A3 / A2 / Letter / Tabloid / ANSI C),
   Print, DXF per sheet (layered R12), DXF profile (CAM / water-jet), SVG, PNG (300 dpi), STL of the part, and the
   drawing file (`.drawing.json`: part + edits; Import re-opens it).

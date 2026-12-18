@@ -101,8 +101,8 @@ h1, h2, h3, .page-head h1 { font-family: var(--head); letter-spacing: -.005em; }
 .optcars { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }
 .optcar { display: flex; align-items: center; gap: 8px; font-size: 13.5px; } .optcar span { flex: 1; }
 .optcar .tag.ic { background: rgba(249, 115, 22, .14); color: #b4540f; } .optcar .tag.ev { background: rgba(45, 212, 191, .16); color: #0f766e; }
-.optgroups { display: grid; gap: 6px; margin-top: 8px; }
-.optgroup { border: 1px solid #e6eaf2; border-radius: 10px; padding: 6px 10px; }
+.optgroups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 8px; }
+.optgroup { border: 1px solid #e6eaf2; border-radius: 10px; padding: 6px 10px; min-width: 0; overflow-x: auto; }
 .optgroup summary { cursor: pointer; font-weight: 600; } .optgroup summary small { font-weight: 400; color: #6b7690; }
 .opttab { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 4px; } .opttab td { padding: 3px 6px; border-top: 1px solid #f0f2f7; }
 .opttab td:first-child { width: 24px; }
@@ -203,12 +203,12 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .trk text { font: 500 10.5px var(--mono); letter-spacing: .14em; fill: var(--ev); text-transform: uppercase; }
 .trk .fade { opacity: 0; animation: fadein .6s var(--ease) forwards; animation-delay: 2s; }
 @keyframes fadein { to { opacity: 1; } }
-.hero .legend { display: block; margin: 0; }
-.legend { position: absolute; left: 0; bottom: 6px; background: rgba(0, 8, 30, .75); border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; padding: 8px 10px; width: 190px; }
-.legend .kicker { color: #fff; display: block; margin-bottom: 6px; }
-.legend .bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #6d5cf6, #3b82f6, #2dd4bf, #a3e635, #facc15, #f97316, #ef4444); }
-.legend .ends { display: flex; justify-content: space-between; gap: 8px; font: 500 10px var(--mono); letter-spacing: .12em; color: var(--on-navy-2); margin-top: 4px; }
-.legend .note { font: 500 9.5px var(--mono); letter-spacing: .1em; color: var(--on-navy-2); margin-top: 6px; text-transform: uppercase; }
+/* the hero's speed key only: a bare .legend here also floated every other legend (the hard-point editor's) over the page */
+.hero .legend { display: block; margin: 0; position: absolute; left: 0; bottom: 6px; background: rgba(0, 8, 30, .75); border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; padding: 8px 10px; width: 190px; }
+.hero .legend .kicker { color: #fff; display: block; margin-bottom: 6px; }
+.hero .legend .bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #6d5cf6, #3b82f6, #2dd4bf, #a3e635, #facc15, #f97316, #ef4444); }
+.hero .legend .ends { display: flex; justify-content: space-between; gap: 8px; font: 500 10px var(--mono); letter-spacing: .12em; color: var(--on-navy-2); margin-top: 4px; }
+.hero .legend .note { font: 500 9.5px var(--mono); letter-spacing: .1em; color: var(--on-navy-2); margin-top: 6px; text-transform: uppercase; }
 
 /* ---------- section panels (Garage, Build, Race) */
 .panel { padding: 20px 24px 24px; margin-bottom: 16px; }
@@ -311,6 +311,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   .product { display: none; }
 }
 @media (max-width: 900px) {
+  .wslink { display: none; }      /* Workspace, Data, Drawings are in the menu: without them the header stays one row */
   .top { flex-wrap: wrap; }
   .navtoggle { display: inline-flex; order: 2; }
   .mainnav { order: 4; flex-basis: 100%; display: none; flex-direction: column; align-items: stretch; padding: 6px 0 4px; }
@@ -326,7 +327,6 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   .steps { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 600px) {
-  .wslink { display: none; }
   .top-controls { flex-wrap: wrap; }
   .steps, .ddpanel { grid-template-columns: 1fr; }
   .ddcols { columns: 1; } .ddhead span { display: none; }
@@ -344,7 +344,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 /* ---------------------------------------------------------------- Race (race.js) */
 .race .rc-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .race .rc-top h2 { margin: 4px 0 0; }
-.rc-seg { display: inline-flex; border: 1px solid rgba(255, 255, 255, .25); border-radius: 999px; overflow: hidden; }
+.rc-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid rgba(255, 255, 255, .25); border-radius: 18px; overflow: hidden; }   /* wraps on a narrow screen instead of hiding the last choices */
 .rc-seg button { background: transparent; color: rgba(255, 255, 255, .8); border: 0; padding: 7px 14px; font: 500 12.5px/1 var(--mono); cursor: pointer; }
 .rc-seg.small button { padding: 5px 10px; font-size: 11.5px; }
 .rc-seg button.on { background: var(--orange); color: #fff; }
@@ -408,7 +408,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .stu-view { font: 500 12px/1 var(--mono); letter-spacing: .14em; color: var(--orange); text-align: center; }
 .stu-logo { height: 22px; padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, .18); }
 .stu-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0 14px; }
-.stu-steps button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: rgba(255, 255, 255, .55); font: 500 11.5px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.stu-steps button { min-width: 0; overflow-wrap: break-word; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: rgba(255, 255, 255, .55); font: 500 11.5px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .stu-steps button i { display: block; height: 4px; background: rgba(255, 255, 255, .16); margin-bottom: 6px; }
 .stu-steps button.done i { background: #fff; }
 .stu-steps button.on i { background: var(--orange); }
@@ -428,7 +428,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
 .stu-side { background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; padding: 12px; color: #fff; font-size: 13px; max-height: 640px; overflow: auto; }
 .stu-side h4 { margin: 12px 0 8px; font: 500 10.5px/1.2 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--orange); }
 .stu-side h4:first-child { margin-top: 0; }
-/* the topology view's axes switch: part axes (centred) or car axes, over the stage's top-left corner */
+/* the topology view's axes switch: part axes (centered) or car axes, over the stage's top-left corner */
 .topo-frame { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 16px); }
 .topo-frame button { background: rgba(0, 14, 47, .78); color: rgba(255, 255, 255, .85); border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 3px 10px; font: 500 11.5px/1.2 var(--mono); cursor: pointer; white-space: nowrap; }
 .topo-frame button.on { background: var(--orange); border-color: var(--orange); color: #fff; }
@@ -481,6 +481,7 @@ main.enter .card:nth-child(4) { animation-delay: .15s; } main.enter .card:nth-ch
   .stu-head { grid-template-columns: 1fr auto; }
   .stu-view, .stu-logo { display: none; }
 }
+@media (max-width: 600px) { .stu-steps, .sus .stu-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }   /* a phone: room for each step's words */
 
 /* Garage: car pictures (uploaded), final results, penalties */
 .carcard img.carpic { width: 100%; height: 110px; object-fit: contain; border-radius: 6px; background: transparent; }

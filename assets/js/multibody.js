@@ -94,7 +94,7 @@ V("multibody", "mb_results", "Multibody against quasi-steady", "Fastest lap of t
   b.append(el("div", { class: "kpis" }, tiles),
     table({ columns: ["event", "multibody optimum [s]", "quasi-steady [s]", "difference [%]", "logged [s]", "time-domain replay [s]", "grade"], rows }),
     el("p", { class: "muted", style: "font-size:12.5px" }, `Pre-computed for the baseline ${d.name || S.car.toUpperCase()} (${d.model} model, ${d.powertrain}), ${d.built}${d.commit ? ", commit " + d.commit : ""}. ` +
-      "Most of the gain over the quasi-steady lap is the racing line: the quasi-steady lap drives the centre line."));
+      "Most of the gain over the quasi-steady lap is the racing line: the quasi-steady lap drives the center line."));
   if (Object.keys(S.applied[S.car]).length) b.append(el("div", { class: "note warn" }, "Your changed inputs are not in these numbers: the minimum-lap-time solve needs IPOPT, which does not run in a browser. The transient check below does use them."));
 }), { wide: true, first: true });
 const needOptMsg = () => S.car === "ev" ? "The minimum-lap-time multibody solve is built on the IC powertrain model (fsae_pt); the EV car has no multibody powertrain yet. The transient check below runs for both cars."
@@ -110,11 +110,11 @@ V("multibody", "mb_checks", "How far to trust it", "The grade and the checks beh
       "finer-mesh time [s]": x.mesh_time != null ? fmt(x.mesh_time, 6) : null, "logged": x.log_what }));
 }), { car: "ic" });
 
-V("multibody", "mb_line", "Optimal racing line", "Coloured by speed. Grey: track edges the optimizer had to stay inside, and the centre line the quasi-steady lap drives.", (b) => withMB(b, () => {
+V("multibody", "mb_line", "Optimal racing line", "Colored by speed. Gray: track edges the optimizer had to stay inside, and the center line the quasi-steady lap drives.", (b) => withMB(b, () => {
   const x = needOpt(), E = x.edges, p = plotDiv("tall"); b.append(p);
   const edge = (o, name, extra = {}) => Object.assign({ x: o.x, y: o.y, mode: "lines", name, hoverinfo: "skip", line: { color: "#c9ced8", width: 1 } }, extra);
   const v = kmh(x.channels.v), sx = x.channels.s;
-  plot(p, [edge(E.left, "track edge"), edge(E.right, "track edge", { showlegend: false }), edge(E.centre, "centre line", { line: { color: "#c9ced8", width: 1, dash: "dash" } }),
+  plot(p, [edge(E.left, "track edge"), edge(E.right, "track edge", { showlegend: false }), edge(E.center, "center line", { line: { color: "#c9ced8", width: 1, dash: "dash" } }),
     { x: x.line.x, y: x.line.y, mode: "markers+lines", name: "optimal line", line: { color: "rgba(0,14,47,.15)", width: 1 },
       marker: { size: 5, color: v, colorscale: SEQ, colorbar: { thickness: 10, len: 0.8, title: { text: "km/h", side: "right", font: { size: 11 } } } },
       customdata: sx.map((s, i) => [s, v[i], x.channels.n[i]]), hovertemplate: "s %{customdata[0]:.0f} m<br>%{customdata[1]:.1f} km/h<br>offset %{customdata[2]:.2f} m<extra></extra>" },
@@ -133,11 +133,11 @@ V("multibody", "mb_speed", "Speed", "Multibody optimum, quasi-steady lap and the
 V("multibody", "mb_inputs", "Driver inputs", "Steer at the road wheels, and the drive and brake force the optimizer chose.", (b) => withMB(b, () => {
   const x = needOpt(), c = x.channels, s = c.s, p = plotDiv(); b.append(p);
   mbStack(p, [{ title: "steer [deg]", series: [{ name: "steer", x: s, y: c.delta_deg, color: NAVY }] },
-    { title: "lateral offset [m]", series: [{ name: "offset from centre line", x: s, y: c.n, color: PAL[2] }] },
+    { title: "lateral offset [m]", series: [{ name: "offset from center line", x: s, y: c.n, color: PAL[2] }] },
     { title: "force [N]", series: [{ name: "drive", x: s, y: c.F_drive, color: PAL[1] }, { name: "brake (neg.)", x: s, y: (c.F_brake || []).map((v) => -v), color: PAL[0] }] }]);
 }), { wide: true, car: "ic" });
 
-V("multibody", "mb_gg", "g-g diagram", "Multibody optimum coloured by speed, quasi-steady lap in grey.", (b) => withMB(b, () => {
+V("multibody", "mb_gg", "g-g diagram", "Multibody optimum colored by speed, quasi-steady lap in gray.", (b) => withMB(b, () => {
   const x = needOpt(), c = x.channels, p = plotDiv("tall"), g = 9.80665, t = [];
   if (x.qss) t.push({ x: x.qss.ay.map((v) => v / g), y: x.qss.ax.map((v) => v / g), mode: "markers", name: "quasi-steady", marker: { size: 3, color: C_QSS, opacity: 0.45 }, hoverinfo: "skip" });
   t.push({ x: c.ay.map((v) => v / g), y: c.ax.map((v) => v / g), mode: "markers", name: "multibody", marker: { size: 5, color: kmh(c.v), colorscale: SEQ, showscale: true, colorbar: { thickness: 10, len: 0.8, title: { text: "km/h", side: "right", font: { size: 11 } } } },

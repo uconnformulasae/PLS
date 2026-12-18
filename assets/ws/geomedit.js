@@ -1,8 +1,8 @@
 /* Geometry editing for the four suspension corners: the corner model, which corners an edit applies to, rigid parts,
-   and the catalogue of dimensions (lengths, angles, offsets) you can type for each subsystem.
+   and the catalog of dimensions (lengths, angles, offsets) you can type for each subsystem.
 
    Corners. Each corner's points are kept "as on the left": axle-local (front points from the front axle, rear in car
-   x), y positive outboard, z up, metres. The right corner (y negated) mirrors the left unless it has its own points:
+   x), y positive outboard, z up, meters. The right corner (y negated) mirrors the left unless it has its own points:
      geom:hardpoints = { front: {point: [x, y, z]},        the left corner, where it differs from the CAD
                          rear: {...},
                          front_right: {point: [x, y, z]},  the right corner, where it differs from the left's mirror
@@ -142,7 +142,7 @@ const kAx = (C) => unit(sub(C.UPRI_UppPnt, C.UPRI_LowPnt));
 const steerAng = (C) => { const r = perpTo(sub(C.UPRI_TiePnt, C.UPRI_LowPnt), kAx(C)); return Math.atan2(-r[1], -r[0]) * DEG; };
 const coord = (sub_, id, label, nm, i, moves, extra = []) => ({ sub: sub_, id, label, unit: "mm", get: (C) => C[nm][i], set: (C, v) => { const d = [0, 0, 0]; d[i] = v - C[nm][i]; return shiftN(C, [nm, ...extra], d); }, moves });
 
-/* The dimensions of one corner. ax: "front" | "rear". Each: sub (subsystem), id, label, unit ("mm" in metres, "°", ""),
+/* The dimensions of one corner. ax: "front" | "rear". Each: sub (subsystem), id, label, unit ("mm" in meters, "°", ""),
    get(C, x) and set(C, value, x) -> {point: position} or null; ro: read only. x = {cp, wc, R} of the corner, as on the left. */
 export function cornerParams(ax, C) {
   const P = [], push = (...a) => P.push(...a), link = ax === "front" ? "Tie rod" : "Toe link", arm = ax === "front" ? "Steering arm" : "Toe-link arm";
@@ -153,7 +153,7 @@ export function cornerParams(ax, C) {
       { sub: W, id: `${w}.legA`, label: "Rear leg length", unit: "mm", get: (C) => len(sub(C[B], C[A])), set: (C, v) => along(C, B, A, v), moves: "the rear chassis pivot, along the leg" },
       { sub: W, id: `${w}.span`, label: "Chassis pivot span", unit: "mm", get: (C) => len(sub(C[F], C[A])), set: (C, v) => { const c = m(C), u = unit(sub(C[F], C[A])); return { [F]: add(c, mul(u, v / 2)), [A]: add(c, mul(u, -v / 2)) }; }, moves: "both chassis pivots, about their midpoint" },
       { sub: W, id: `${w}.midx`, label: "Chassis pivots, fore–aft (mid)", unit: "mm", get: (C) => m(C)[0], set: (C, v) => shiftN(C, [F, A], [v - m(C)[0], 0, 0]), moves: "both chassis pivots" },
-      { sub: W, id: `${w}.midy`, label: "Chassis pivots, from the centreline (mid)", unit: "mm", get: (C) => m(C)[1], set: (C, v) => shiftN(C, [F, A], [0, v - m(C)[1], 0]), moves: "both chassis pivots" },
+      { sub: W, id: `${w}.midy`, label: "Chassis pivots, from the centerline (mid)", unit: "mm", get: (C) => m(C)[1], set: (C, v) => shiftN(C, [F, A], [0, v - m(C)[1], 0]), moves: "both chassis pivots" },
       { sub: W, id: `${w}.midz`, label: "Chassis pivots, height (mid)", unit: "mm", get: (C) => m(C)[2], set: (C, v) => shiftN(C, [F, A], [0, 0, v - m(C)[2]]), moves: "both chassis pivots" },
       { sub: W, id: `${w}.fv`, label: "Front-view angle (ball joint above the pivots)", unit: "°", get: (C) => Math.atan2(C[B][2] - m(C)[2], C[B][1] - m(C)[1]) * DEG,
         set: (C, v, x) => solve(C, x, (D) => Math.atan2(D[B][2] - mid(D[F], D[A])[2], D[B][1] - mid(D[F], D[A])[1]) * DEG, (D, t) => shiftN(D, [F, A], [0, 0, t]), v), moves: "both chassis pivots, up or down" },
@@ -168,7 +168,7 @@ export function cornerParams(ax, C) {
     { sub: "Upright and kingpin", id: "caster", label: "Caster", unit: "°", get: (C, x) => kpOf(C, x).caster, set: (C, v) => { const lo = C.UPRI_LowPnt, up = C.UPRI_UppPnt; return { UPRI_UppPnt: [lo[0] - Math.tan(v / DEG) * (up[2] - lo[2]), up[1], up[2]] }; }, moves: "the upper ball joint, fore–aft" },
     { sub: "Upright and kingpin", id: "bjspan", label: "Ball joint to ball joint", unit: "mm", get: (C) => len(sub(C.UPRI_UppPnt, C.UPRI_LowPnt)), set: (C, v) => along(C, "UPRI_LowPnt", "UPRI_UppPnt", v), moves: "the upper ball joint, along the kingpin axis" },
     { sub: "Upright and kingpin", id: "scrub", label: "Scrub radius (at the ground)", unit: "mm", get: (C, x) => kpOf(C, x).scrub, set: (C, v, x) => shiftN(C, UPRIGHT, [0, kpOf(C, x).scrub - v, 0]), moves: "the whole upright, sideways (the wheel stays)" },
-    { sub: "Upright and kingpin", id: "kpoff", label: "Kingpin offset (at the wheel centre)", unit: "mm", get: (C, x) => kpOf(C, x).offset, set: (C, v, x) => shiftN(C, UPRIGHT, [0, kpOf(C, x).offset - v, 0]), moves: "the whole upright, sideways (the wheel stays)" },
+    { sub: "Upright and kingpin", id: "kpoff", label: "Kingpin offset (at the wheel center)", unit: "mm", get: (C, x) => kpOf(C, x).offset, set: (C, v, x) => shiftN(C, UPRIGHT, [0, kpOf(C, x).offset - v, 0]), moves: "the whole upright, sideways (the wheel stays)" },
     { sub: "Upright and kingpin", id: "trail", label: "Mechanical trail", unit: "mm", get: (C, x) => kpOf(C, x).trail, set: (C, v, x) => shiftN(C, UPRIGHT, [v - kpOf(C, x).trail, 0, 0]), moves: "the whole upright, fore–aft" },
     { sub: "Upright and kingpin", id: "uprz", label: "Lower ball joint height (the whole upright)", unit: "mm", get: (C) => C.UPRI_LowPnt[2], set: (C, v) => shiftN(C, UPRIGHT, [0, 0, v - C.UPRI_LowPnt[2]]), moves: "the whole upright, up or down" },
     { sub: "Upright and kingpin", id: "sarm", label: `${arm} length (to the kingpin axis)`, unit: "mm", get: (C) => lineDist(C.UPRI_TiePnt, C.UPRI_LowPnt, kAx(C)), set: (C, v) => radial(C, "UPRI_TiePnt", C.UPRI_LowPnt, kAx(C), v), moves: `the ${link.toLowerCase()}'s outer point, out from the kingpin axis` },
@@ -177,7 +177,7 @@ export function cornerParams(ax, C) {
     coord("Upright and kingpin", "tiez", `${link} point on the upright, height`, "UPRI_TiePnt", 2, "that point only"),
     coord("Upright and kingpin", "rodz", `${rod} point on the upright, height`, "NSMA_PPAttPnt", 2, "that point only"));
   push({ sub: link, id: "tlen", label: `${link} length`, unit: "mm", get: (C) => len(sub(C.UPRI_TiePnt, C.CHAS_TiePnt)), set: (C, v) => along(C, "UPRI_TiePnt", "CHAS_TiePnt", v), moves: "the inboard end, along the link" },
-    coord(link, "tinx", "Inboard end, fore–aft", "CHAS_TiePnt", 0, "the inboard end"), coord(link, "tiny", ax === "front" ? "Inboard end, from the centreline (rack)" : "Inboard end, from the centreline", "CHAS_TiePnt", 1, "the inboard end"),
+    coord(link, "tinx", "Inboard end, fore–aft", "CHAS_TiePnt", 0, "the inboard end"), coord(link, "tiny", ax === "front" ? "Inboard end, from the centerline (rack)" : "Inboard end, from the centerline", "CHAS_TiePnt", 1, "the inboard end"),
     coord(link, "tinz", "Inboard end, height (bump steer)", "CHAS_TiePnt", 2, "the inboard end"),
     { sub: link, id: "tang", label: "Angle from horizontal (front view)", unit: "°", ro: true, get: (C) => Math.atan2(C.UPRI_TiePnt[2] - C.CHAS_TiePnt[2], C.UPRI_TiePnt[1] - C.CHAS_TiePnt[1]) * DEG });
   const rocked = (D, t) => rotN(D, ARMS, D.CHAS_RocPiv, rockAx(D), t);
@@ -196,13 +196,13 @@ export function cornerParams(ax, C) {
       set: (C, v, x) => solve(C, x, (D) => between(D, "ROCK_RodPnt", "NSMA_UBarAttPnt"), (D, t) => rotN(D, ["NSMA_UBarAttPnt"], D.CHAS_RocPiv, rockAx(D), t), v), moves: "the drop-link point, about the pivot axis" },
     { sub: "Rocker", id: "turn", label: "Rocker angle (rod arm, about the pivot axis)", unit: "°", get: (C) => armAng(C, "ROCK_RodPnt"), set: (C, v) => rocked(C, (v - armAng(C, "ROCK_RodPnt")) / DEG), moves: "the rocker's three arm points, turned as a body" },
     coord("Rocker", "pivx", "Pivot, fore–aft (the whole rocker)", "CHAS_RocPiv", 0, "the whole rocker", ROCKER.slice(1)),
-    coord("Rocker", "pivy", "Pivot, from the centreline (the whole rocker)", "CHAS_RocPiv", 1, "the whole rocker", ROCKER.slice(1)),
+    coord("Rocker", "pivy", "Pivot, from the centerline (the whole rocker)", "CHAS_RocPiv", 1, "the whole rocker", ROCKER.slice(1)),
     coord("Rocker", "pivz", "Pivot, height (the whole rocker)", "CHAS_RocPiv", 2, "the whole rocker", ROCKER.slice(1)),
     { sub: "Rocker", id: "axtilt", label: "Pivot axis, angle from vertical", unit: "°", get: (C) => Math.acos(Math.min(1, Math.abs(rockAx(C)[2]))) * DEG,
       set: (C, v, x) => { const k = rockAx(C), h = unit(perpTo(k, [0, 0, 1])), turnAx = len(cross([0, 0, 1], h)) > 1e-6 ? unit(cross([0, 0, 1], h)) : [0, 1, 0];
         return solve(C, x, (D) => Math.acos(Math.min(1, Math.abs(rockAx(D)[2]))) * DEG, (D, t) => rotN(D, ROCKER.slice(1), D.CHAS_RocPiv, turnAx, t), v); }, moves: "the whole rocker, turned about its pivot" });
   push({ sub: "Damper", id: "dlen", label: "Eye-to-eye length, static", unit: "mm", get: (C) => len(sub(C.ROCK_CoiPnt, C.CHAS_AttPnt)), set: (C, v) => along(C, "ROCK_CoiPnt", "CHAS_AttPnt", v), moves: "the chassis end, along the damper" },
-    coord("Damper", "dx", "Chassis end, fore–aft", "CHAS_AttPnt", 0, "the chassis end"), coord("Damper", "dy", "Chassis end, from the centreline", "CHAS_AttPnt", 1, "the chassis end"), coord("Damper", "dz", "Chassis end, height", "CHAS_AttPnt", 2, "the chassis end"),
+    coord("Damper", "dx", "Chassis end, fore–aft", "CHAS_AttPnt", 0, "the chassis end"), coord("Damper", "dy", "Chassis end, from the centerline", "CHAS_AttPnt", 1, "the chassis end"), coord("Damper", "dz", "Chassis end, height", "CHAS_AttPnt", 2, "the chassis end"),
     { sub: "Damper", id: "dtorock", label: "Angle to the rocker plane", unit: "°", ro: true, warn: 2, get: (C) => Math.asin(Math.min(1, Math.abs(dot(unit(sub(C.CHAS_AttPnt, C.ROCK_CoiPnt)), rockAx(C))))) * DEG });
   if (C.CHAS_PivPnt && C.UBAR_AttPnt) {
     const bang = (D) => Math.atan2(D.UBAR_AttPnt[2] - D.CHAS_PivPnt[2], D.UBAR_AttPnt[0] - D.CHAS_PivPnt[0]) * DEG;
@@ -211,7 +211,7 @@ export function cornerParams(ax, C) {
       { sub: "Anti-roll bar", id: "dllen", label: "Drop link length", unit: "mm", get: (C) => len(sub(C.NSMA_UBarAttPnt, C.UBAR_AttPnt)), set: (C, v) => along(C, "NSMA_UBarAttPnt", "UBAR_AttPnt", v), moves: "the blade tip, along the drop link" },
       coord("Anti-roll bar", "barx", "Bar, fore–aft (pivot and blade)", "CHAS_PivPnt", 0, "the bar's pivot and blade tip", ["UBAR_AttPnt"]),
       coord("Anti-roll bar", "barz", "Bar, height (pivot and blade)", "CHAS_PivPnt", 2, "the bar's pivot and blade tip", ["UBAR_AttPnt"]),
-      coord("Anti-roll bar", "bary", "Blade, from the centreline", "CHAS_PivPnt", 1, "the bar's pivot and blade tip", ["UBAR_AttPnt"]),
+      coord("Anti-roll bar", "bary", "Blade, from the centerline", "CHAS_PivPnt", 1, "the bar's pivot and blade tip", ["UBAR_AttPnt"]),
       { sub: "Anti-roll bar", id: "dlblade", label: "Drop link to the blade", unit: "°", ro: true, get: (C) => Math.acos(Math.max(-1, Math.min(1, dot(unit(sub(C.UBAR_AttPnt, C.CHAS_PivPnt)), unit(sub(C.NSMA_UBarAttPnt, C.UBAR_AttPnt)))))) * DEG });
   }
   return P.filter((p) => { try { return isFinite(p.get(C, { cp: [0, 0.6, 0], wc: [0, 0.6, 0.2], R: 0.2 })); } catch { return false; } });

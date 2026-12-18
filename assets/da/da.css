@@ -1,4 +1,4 @@
-/* Data Analysis (data.html): on top of assets/ws/workspace.css (colours, buttons, title and status bars). */
+/* Data Analysis (data.html): on top of assets/ws/workspace.css (colors, buttons, title and status bars). */
 html, body { height: 100%; margin: 0; }
 .da { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100vh; min-height: 0; }
 .da > * { min-width: 0; }   /* the window's width: bars wrap instead of running off */

@@ -21,7 +21,7 @@ import { el, $, fmt } from "./ui/dom.js";
 import { getJSON } from "./core/data.js";
 import { readMeshes } from "./build.js";
 import { openDrawing, fromTopology, fromMeshes, topologyMeta } from "./topo/drawing.js";
-import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, runOpt, verifyProblem, fitVerify, summariseVerify, verifyOpt, extrasOf, placePoint, GOALS, GOAL_NOTE, PULLS, pullKey, pullOf, AXN, regionsOf, newRegion, regionMesh, mfgNote, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centreOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarise, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
+import { PARTS, RES, ROLES, MAKE, MAKE_NOTE, runOpt, verifyProblem, fitVerify, summarizeVerify, verifyOpt, extrasOf, placePoint, GOALS, GOAL_NOTE, PULLS, pullKey, pullOf, AXN, regionsOf, newRegion, regionMesh, mfgNote, isComposite, matsOf, optFor, setOpt, withSaved, partMesh, defaultCustom, partOf, caseList as casesOn, cadTris as cadOf, centerOffset, autoPlace, placeNote, pickupsFromHoles, viewFrame, makeProblem, goalOf, summarize, trianglesOf, TopoRun, isoSurface, smooth, stl, local } from "./topo/core.js";
 
 const ROLE_COL = { support: 0xc0392b, load: 0xeb6834, boss: 0x8a9099, off: 0xcccccc };
 
@@ -64,7 +64,7 @@ async function optimize(app) {
   const goal = goalOf(T.opt, P.mat);
   const run = (T.run = new TopoRun(P.spec, Object.assign(runOpt(T.opt, P.mat), { goal }), (r) => {
     T.live = { it: r.it, xPhys: Float32Array.from(r.xPhys), compliance: r.compliance, volume: r.volume, change: r.change, seconds: r.seconds, history: [...T.live.history, { it: r.it, c: r.compliance, ch: r.change, v: r.volume }] };
-    T.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.grey != null ? `, grey ${(100 * r.grey).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
+    T.msg = r.note ? `Iteration ${r.it}: ${r.note}` : `Iteration ${r.it}: compliance ${fmt(r.compliance, 4)} J, volume fraction ${(r.volfrac ?? r.volume).toFixed(3)}, density change ${r.change.toFixed(3)}${r.gray != null ? `, gray ${(100 * r.gray).toFixed(0)} %` : ""}, ${r.seconds.toFixed(1)} s`;
     changed("live");
   }));
   app.status(`Topology: optimizing the ${P.part.name} on ${run.nw} worker(s)…`, "busy");
@@ -72,7 +72,7 @@ async function optimize(app) {
   changed("status");
   try {
     const out = await run.start();
-    T.res = summarise(P, out);
+    T.res = summarize(P, out);
     const r = T.res;
     T.msg = `${out.stopped ? "Stopped" : out.converged ? "Converged" : "Iteration limit"} after ${out.history.length} iterations, ${out.seconds.toFixed(1)} s` + (out.note ? `: ${out.note}` : "");
     app.log(`Topology: ${P.part.name} ${fmt(r.mass_g, 4)} g (design space ${fmt(r.space_g, 4)} g), safety factor ${fmt(r.sf, 3)}, ${T.msg}`, "ok");
@@ -126,7 +126,7 @@ function mountSetup(host, app) {
           el("div", { class: "prop-ctl" }, part?.key ? el("button", { class: "btn small", title: "Find the body's round holes and turn and move it so they sit on the part's pickups", onclick: () => { T.opt.place = null; T.opt.off = [0, 0, 0]; T.opt.mirror = false; currentPart(app); save(); changed("setup"); } }, "Fit to the pickups by its holes") : null,
             o.part === "custom" ? el("button", { class: "btn small", title: "A pickup on each round hole of the body, as it sits: the largest held, the others loaded (type their forces)", onclick: () => { const P = pickupsFromHoles(T.cad, T.opt); if (!P.length) { app.status("No round holes found in the body", "err"); return; } T.custom.pickups = P; save(); changed("setup"); } }, "Pickups from its holes") : null),
           el("div", { class: "prop" }, el("label", {}, "Move it [mm]"), el("div", { class: "prop-ctl" }, ...[0, 1, 2].map((k) => num(o.off[k], (v) => { o.off[k] = v; save(); changed("setup"); }, { step: 1, title: "xyz"[k], "aria-label": "offset " + "xyz"[k] }))),
-            el("div", { class: "prop-ctl" }, el("button", { class: "btn small", title: "Move the model so its centre is at the pickups' centre", onclick: () => centreCad(app) }, "Centre on the pickups"),
+            el("div", { class: "prop-ctl" }, el("button", { class: "btn small", title: "Move the model so its center is at the pickups' center", onclick: () => centerCad(app) }, "Center on the pickups"),
               el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.mirror || null, onchange: (e) => set("mirror", e.target.checked) }), " mirror (a right-side part)")))) : null) : null,
       o.space === "box" ? row("Room around the pickups", num(o.pad, (v) => set("pad", v), { min: 0, max: 80, step: 1 }), "mm", "The box is laid along the part's own axes.") : null,
       o.space === "box" ? row("Plate thickness", num(oe.thick, (v) => set("thick", Math.max(0, v)), { min: 0, max: 60, step: 0.1 }), "mm", "When the pickups lie in one plane (a rocker) the box is a plate this thick, with the pins' bores through it. 0: a box as thick as the largest boss.") : null);
@@ -240,14 +240,14 @@ function mfgRows(o, part, oe, set, row, num, sel, Pm) {
       el("select", { onchange: (e) => { z.shape = e.target.value; put(); } }, el("option", { value: "ball", selected: z.shape !== "box" || null }, "ball"), el("option", { value: "box", selected: z.shape === "box" || null }, "box")),
       el("button", { class: "mini", title: "Remove", onclick: () => { o.frozen.splice(o.frozen.indexOf(z), 1); put(); } }, "✕")),
     el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "at [mm]"), ...[0, 1, 2].map((k) => num(z.c_mm[k], (v) => { z.c_mm[k] = v; put(); }, { step: 1, "aria-label": "xyz"[k] })),
-      hp.length ? el("select", { title: "Centre it on a pickup", onchange: (e) => { const q = hp.find((p) => p.name === e.target.value); if (q) { z.c_mm = q.p_mm.map((v) => +(+v).toFixed(2)); put(); } } }, el("option", { value: "" }, "pickup…"), hp.map((q) => el("option", { value: q.name }, q.name))) : null),
+      hp.length ? el("select", { title: "Center it on a pickup", onchange: (e) => { const q = hp.find((p) => p.name === e.target.value); if (q) { z.c_mm = q.p_mm.map((v) => +(+v).toFixed(2)); put(); } } }, el("option", { value: "" }, "pickup…"), hp.map((q) => el("option", { value: q.name }, q.name))) : null),
     z.shape === "box" ? el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "u v w [mm]"), ...[0, 1, 2].map((k) => num(z.size_mm[k], (v) => { z.size_mm[k] = Math.max(0, v); put(); }, { min: 0, step: 1, "aria-label": "size " + AXN[k] })))
       : el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "radius"), num(z.r_mm, (v) => { z.r_mm = Math.max(0, v); put(); }, { min: 0, step: 1 }), el("span", { class: "unit" }, "mm")));
   return el("div", {},
     row("Symmetry planes", symCtl, null, "Mid-planes of the design space across the part's axes (u, v, w: shown in Part axes). The design is mirrored across each; the loads need not be." + (Pm?.meta.symOff?.length ? ` The pickups are not mirror images across ${Pm.meta.symOff.join(", ")}: the mirrored members will have nothing to carry there.` : "")),
-    row("Pull direction", sel(pullOpts, pk, (v) => set("pull", pullOf(v))), null, o.pull ? `A cast or moulded part: no undercuts along ${AXN[o.pull.axis]}. ${o.pull.dir ? `The tool leaves toward ${o.pull.dir > 0 ? "+" : "−"}${AXN[o.pull.axis]}: every point of the part is backed by material all the way to the opposite face.` : "Both ways, a parting plane between: no hollow inside the part along that axis."} Not on an axis with a symmetry plane.` : "None: any shape (machined, printed). A plate profile already pulls straight through the plate."),
+    row("Pull direction", sel(pullOpts, pk, (v) => set("pull", pullOf(v))), null, o.pull ? `A cast or molded part: no undercuts along ${AXN[o.pull.axis]}. ${o.pull.dir ? `The tool leaves toward ${o.pull.dir > 0 ? "+" : "−"}${AXN[o.pull.axis]}: every point of the part is backed by material all the way to the opposite face.` : "Both ways, a parting plane between: no hollow inside the part along that axis."} Not on an axis with a symmetry plane.` : "None: any shape (machined, printed). A plate profile already pulls straight through the plate."),
     el("div", { class: "prop" }, el("label", {}, "Frozen regions"),
-      el("div", { class: "prop-note" }, `${part ? `${part.pickups.length} boss${part.pickups.length === 1 ? "" : "es"} round the pickups, kept solid (radii under Pickups)` : "The bosses round the pickups are kept solid"}; below, regions of your own (car axes, mm): kept solid (a face to bolt to, a weld land) or kept empty (room for a bolt head, a tool, a neighbouring part).`),
+      el("div", { class: "prop-note" }, `${part ? `${part.pickups.length} boss${part.pickups.length === 1 ? "" : "es"} round the pickups, kept solid (radii under Pickups)` : "The bosses round the pickups are kept solid"}; below, regions of your own (car axes, mm): kept solid (a face to bolt to, a weld land) or kept empty (room for a bolt head, a tool, a neighboring part).`),
       ...Z.map(region),
       el("button", { class: "btn small", disabled: !part || null, onclick: () => { o.frozen = [...(o.frozen || []), newRegion(part)]; put(); } }, "Add a region")));
 }
@@ -273,7 +273,7 @@ async function verify(app) {
   app.status(`Topology: verifying ${T.vcad.name}…`, "busy");
   try {
     const out = await new TopoRun(P.spec, { tol: 0.01, rho: P.mat.rho }).verify();
-    T.ver = summariseVerify(P, out, T.vcad, T.vo, T.opt); T.showVer = true;
+    T.ver = summarizeVerify(P, out, T.vcad, T.vo, T.opt); T.showVer = true;
     const r = T.ver;
     T.vmsg = `${r.loose ? "It moves as a mechanism: a force its fixtures cannot hold. " : ""}${out.seconds.toFixed(1)} s on the ${out.solver}.`;
     app.log(`Topology: ${T.vcad.name} verified: ${fmt(r.mass_g, 4)} g, safety factor ${fmt(r.sf, 3)}, largest displacement ${fmt(r.dmax_mm, 3)} mm`, "ok");
@@ -308,7 +308,7 @@ function verifyBlock(app) {
       r.f1_Hz ? kpi("Lowest natural frequency", `${fmt(r.f1_Hz, 3)} Hz`, +o.fmin > 0 ? (r.f1_Hz >= +o.fmin ? `over the ${o.fmin} Hz limit` : `under the ${o.fmin} Hz limit`) : "first mode, held at its fixtures") : null),
       el("table", { class: "gx-t" }, el("thead", {}, el("tr", {}, el("th", {}, "load case"), el("th", {}, "von Mises p99 [MPa]"), el("th", {}, "largest disp. [mm]"))),
         el("tbody", {}, r.cases.map((c, i) => el("tr", { class: i === r.worst ? "ch" : "" }, el("td", {}, c.name), el("td", {}, fmt(c.p99, 3)), el("td", {}, Number.isFinite(c.disp) ? fmt(c.disp, 3) : "–"))))),
-      el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: T.showVer || null, onchange: (e) => { T.showVer = e.target.checked; changed("view"); } }), " show it in the view, coloured by stress"),
+      el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: T.showVer || null, onchange: (e) => { T.showVer = e.target.checked; changed("view"); } }), " show it in the view, colored by stress"),
         el("button", { class: "btn small primary", onclick: () => verifyDrawing(app), title: "The verified CAD part on the Drawings page" }, "Drawing")),
       el("div", { class: "prop-note" }, `Linear static, ${r.meta.elements.toLocaleString()} elements of ${fmt(r.meta.grid.h_mm, 3)} mm (the study's mesh; a finer mesh reads the peaks closer). No fatigue or buckling.`));
   }
@@ -318,19 +318,23 @@ function verifyBlock(app) {
 async function importCad(app, f) {
   try {
     app.status(`Reading ${f.name}…`, "busy");
-    const meshes = await readMeshes(f.name, await f.arrayBuffer());
-    const { tris, n, units } = trianglesOf(meshes);
-    T.cad = { name: f.name, tris, n, units };
-    T.opt.space = "cad"; T.opt.place = null; T.opt.off = [0, 0, 0]; T.opt.mirror = false; save();
-    const part = currentPart(app), how = placeNote(part, T.cad, T.opt);
-    app.log(`Topology: design space from ${f.name} (${n.toLocaleString()} triangles, read as ${T.cad.units}). ${how}`, "ok"); app.status(`${f.name} is the design space. ${how}`, "ok");
-    changed("setup");
+    useDesignSpace(app, f.name, await readMeshes(f.name, await f.arrayBuffer()));
   } catch (e) { app.log(`${f.name}: ${e.message}`, "err"); app.status(`${f.name}: ${e.message}`, "err"); }
 }
-function centreCad(app) {
+/* Meshes ([{positions, index}], their units read from their size) as the design space: an imported CAD file, or a
+   part sent from Part Design (partdesign.js "Send to Topology"). */
+export function useDesignSpace(app, name, meshes, knownUnits = null) {
+  const { tris, n, units: guess } = trianglesOf(meshes), units = knownUnits || guess;
+  T.cad = { name, tris, n, units };
+  T.opt.space = "cad"; T.opt.place = null; T.opt.off = [0, 0, 0]; T.opt.mirror = false; save();
+  const part = currentPart(app), how = placeNote(part, T.cad, T.opt);
+  app.log(`Topology: design space from ${name} (${n.toLocaleString()} triangles, read as ${T.cad.units}). ${how}`, "ok"); app.status(`${name} is the design space. ${how}`, "ok");
+  changed("setup");
+}
+function centerCad(app) {
   const part = currentPart(app); if (!part || !T.cad) return;
   T.opt.place = { for: part.key || "custom", none: true }; T.opt.off = [0, 0, 0];
-  T.opt.off = centreOffset(part, T.cad, T.opt);
+  T.opt.off = centerOffset(part, T.cad, T.opt);
   save(); changed("setup");
 }
 
@@ -440,7 +444,7 @@ class TopoView {
       grid = T.prob.meta.grid; frame = T.prob.meta.frame; val = new Float32Array(grid.nx * grid.ny * grid.nz);
       const m = T.prob.spec.mask; let a = 0; for (let e = 0; e < val.length; e++) if (m[e]) val[e] = T.live.xPhys[a++];
     } else if (T.showVer && T.ver) { grid = T.ver.meta.grid; frame = T.ver.meta.frame; val = T.ver.val; scal = T.ver.vm; }
-    else if (T.res) { grid = T.res.meta.grid; frame = T.res.meta.frame; val = T.res.val; scal = o.colour === "stress" ? T.res.vm : null; }
+    else if (T.res) { grid = T.res.meta.grid; frame = T.res.meta.frame; val = T.res.val; scal = o.color === "stress" ? T.res.vm : null; }
     if (!val) return;
     const ver = !T.run && T.showVer && T.ver, res = ver ? T.ver : T.res;
     const mesh = T.run || ver ? isoSurface(grid, frame, val, 0.5, scal) : partMesh(T.res, o, scal);
@@ -465,7 +469,7 @@ function mountView(host, app) {
     ...[["space", "Design space"], ["result", "Result"], ["picks", "Pickups"], ["arrows", "Forces"]].map(([k, l]) =>
       el("label", {}, el("input", { type: "checkbox", checked: T.opt.view[k] !== false || null, onchange: (e) => { T.opt.view[k] = e.target.checked; save(); v.setup(); v.result(); } }), " ", l)),
     el("span", { class: "tp-frame", role: "group", "aria-label": "Axes of the view" },
-      ...[[false, "Part axes", "The part square and centred in its own axes (u, v, w; w along the pin / through the plate), (0, 0, 0) at the middle of its pickups"], [true, "Car axes (0, 0, 0)", "Where the part sits on the car: car axes, the axes drawn at the car's origin (0, 0, 0)"]].map(([car, l, tip]) =>
+      ...[[false, "Part axes", "The part square and centered in its own axes (u, v, w; w along the pin / through the plate), (0, 0, 0) at the middle of its pickups"], [true, "Car axes (0, 0, 0)", "Where the part sits on the car: car axes, the axes drawn at the car's origin (0, 0, 0)"]].map(([car, l, tip]) =>
         el("button", { class: "mini" + (!!T.opt.view.car === car ? " on" : ""), title: tip, onclick: (e) => { T.opt.view.car = car; save(); e.target.parentNode.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.target)); v.setup(); } }, l))),
     el("button", { class: "mini", onclick: () => { v.fitted = null; v.setup(); } }, "Fit"),
     el("span", { class: "tp-frame tp-place", role: "group", "aria-label": "Click the view to add" }, el("span", { class: "unit" }, "Click to add:"),
@@ -519,7 +523,7 @@ function mountResults(host, app) {
         el("div", { class: "prop" }, el("label", {}, "Surface"),
           el("div", { class: "prop-ctl" }, el("span", { class: "unit" }, "density ≥"), el("input", { type: "range", min: 0.2, max: 0.8, step: 0.05, value: o.iso, oninput: (e) => { o.iso = +e.target.value; save(); changed("view"); } }), el("span", { class: "unit" }, String(o.iso))),
           el("div", { class: "prop-ctl" }, el("label", { class: "small" }, el("input", { type: "checkbox", checked: o.smooth || null, onchange: (e) => { o.smooth = e.target.checked; save(); changed("view"); } }), " smooth"),
-            el("select", { onchange: (e) => { o.colour = e.target.value; save(); changed("view"); } }, el("option", { value: "density", selected: o.colour !== "stress" || null }, "Plain"), el("option", { value: "stress", selected: o.colour === "stress" || null }, "Coloured by stress (worst case)")))),
+            el("select", { onchange: (e) => { o.color = e.target.value; save(); changed("view"); } }, el("option", { value: "density", selected: o.color !== "stress" || null }, "Plain"), el("option", { value: "stress", selected: o.color === "stress" || null }, "Colored by stress (worst case)")))),
         el("div", { class: "prop", "data-sec": "export" }, el("label", {}, "6 · Export & verify → 7 · Drawing"),
           el("button", { class: "btn small primary", onclick: () => drawing(app) }, "Drawing"),
           el("button", { class: "btn small", onclick: () => exportStl(app) }, "Export STL"),

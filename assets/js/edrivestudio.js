@@ -80,7 +80,7 @@
           X.txt(`${fmtN(hi, 1)} %`, lx + 46, 140, { font: STU_MONO(600, 12), col: "#fff" }); X.txt(`${fmtN(lo, 1)} %`, lx + 46, 506, { font: STU_MONO(600, 12), col: "#fff" });
           X.txt("DOTS: THE LAP", lx, 560, { font: STU_MONO(600, 12), col: "#fff" });
         } },
-      { name: "Gearing", foot: "FORCE AT THE TIRES FOR EACH REDUCTION RATIO AT FULL CHARGE (MOTOR TORQUE × RATIO × EFFICIENCY / TIRE RADIUS, CAPPED BY THE POWER LIMIT) · GREY: DRAG + ROLLING",
+      { name: "Gearing", foot: "FORCE AT THE TIRES FOR EACH REDUCTION RATIO AT FULL CHARGE (MOTOR TORQUE × RATIO × EFFICIENCY / TIRE RADIUS, CAPPED BY THE POWER LIMIT) · GRAY: DRAG + ROLLING",
         head(X) { const r = X.r, t = r.traction, cur = t.find((q) => Math.abs(q.ratio - r.ratio) < 1e-6) || t[0];
           return [`At ${fmtN(r.ratio, 2)} : 1 the motor reaches its ${fmtN(r.motor.max_rpm)} rpm limit at ${fmtN(cur.v_top_kph)} km/h; launch pull ${fmtN(cur.force[0])} N.`, "Below about 2000 N the rear tires spin anyway on most surfaces, so past a point a taller ratio only buys a lower top speed. Autocross rarely sees more than 100 km/h."]; },
         draw(X) {
@@ -89,12 +89,12 @@
           s.push({ pts: X.pts(kph, r.resistance), col: "rgba(255,255,255,.6)", w: 2, dash: [6, 5], label: "DRAG + ROLLING" });
           X.chart(90, 70, 1130, 540, s, { xl: "ROAD SPEED [KM/H]", yl: "TRACTIVE FORCE AT THE TIRES [N]" });
         } },
-      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S MOTOR SPEED, TORQUE (NEGATIVE = REGEN) AND TEMPERATURE · DOT: WHERE THE CAR IS · MAP COLOUR: MOTOR TORQUE",
+      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S MOTOR SPEED, TORQUE (NEGATIVE = REGEN) AND TEMPERATURE · DOT: WHERE THE CAR IS · MAP COLOR: MOTOR TORQUE",
         head(X) { const L = X.lap(X.st.event); if (!L) return [`Driving the ${X.st.event}…`, ""]; const sm = L.summary || {};
           return [`${X.st.event[0].toUpperCase() + X.st.event.slice(1)}: ${fmtN(sm.lap_time_s, 3)} s, ${fmtN(sm.energy_kWh, 3)} kWh out of the pack, ${fmtN(sm.regen_kWh, 3)} kWh back from regen.`, `Peak ${nm(sm.peak_motor_torque_Nm)}, ${fmtN(sm.max_motor_rpm)} rpm, ${fmtN(sm.peak_power_kW)} kW; the motor ends the lap at ${fmtN(sm.motor_temp_end_C)} °C. Limited by traction ${fmtN(sm["time_traction_%"])} %, torque ${fmtN(sm["time_torque_%"])} %, power ${fmtN(sm["time_power_%"])} % of the lap.`]; },
         draw(X, dt) {
           const L = X.lap(X.st.event), c = L.channels, P = X.playS(L, dt), S_ = c.s[c.s.length - 1], tq = c.motor_torque.map((t, k) => t - (c.F_regen ? (c.F_regen[k] || 0) * X.r.tire_radius / X.r.ratio : 0));
-          X.trackMap(L, 50, 70, 380, 330, tq, P.s, { lo: -X.r.regen.max_torque, hi: X.r.motor.peak_torque, legend: "COLOUR: MOTOR TORQUE (BLUE REGEN → RED FULL)" });
+          X.trackMap(L, 50, 70, 380, 330, tq, P.s, { lo: -X.r.regen.max_torque, hi: X.r.motor.peak_torque, legend: "COLOR: MOTOR TORQUE (BLUE REGEN → RED FULL)" });
           X.chart(500, 70, 720, 170, [{ pts: X.pts(c.s, c.motor_rpm), col: STU_COL.a, w: 1.8 }], { xr: [0, S_], yl: "MOTOR [RPM]", mark: P.s });
           X.chart(500, 290, 720, 170, [{ pts: X.pts(c.s, tq), col: WS_C.orange, w: 1.8 }], { xr: [0, S_], yl: "TORQUE [N·M]", mark: P.s, zero: true });
           X.chart(500, 510, 720, 110, [{ pts: X.pts(c.s, c.motor_temp_C), col: "#ff8a8a", w: 2 }], { xr: [0, S_], yl: "MOTOR [°C]", xl: "DISTANCE [M]", mark: P.s, zero: false });

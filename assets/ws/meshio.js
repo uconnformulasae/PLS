@@ -32,7 +32,7 @@ export async function readMeshes(name, buf) {
   if (ext === "stl") { const { STLLoader } = await import("three/addons/loaders/STLLoader.js"); const g = new STLLoader().parse(buf); return [{ positions: g.attributes.position.array, index: null }]; }
   if (ext === "obj") { const { OBJLoader } = await import("three/addons/loaders/OBJLoader.js"); return meshesOf(new OBJLoader().parse(new TextDecoder().decode(buf))); }
   if (ext === "glb" || ext === "gltf") { const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"); const g = await new Promise((res, rej) => new GLTFLoader().parse(buf, "", res, rej)); return meshesOf(g.scene); }
-  if (ext === "sldprt" || ext === "sldasm") {   // the display mesh SolidWorks saves in the file (sldprt.js), metres
+  if (ext === "sldprt" || ext === "sldasm") {   // the display mesh SolidWorks saves in the file (sldprt.js), meters
     const r = await readSolidWorks(buf, name), out = r.meshes.map((m) => ({ ...m, color: null }));
     out.material = r.material; out.dimensions = r.dimensions; return out;
   }

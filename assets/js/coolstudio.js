@@ -87,7 +87,7 @@
       { name: "Fuel", needs: "endurance", foot: "FUEL FROM THE ENGINE MODEL'S BSFC AT EVERY POINT OF EVERY LAP · TANK AND FILL FROM THE CONFIG (PT41) · BINDER ESTIMATE PT64",
         head(X) { const R_ = X.lapRun("endurance"), fu = endCol(R_, "fuel_L"), fl = endCol(R_, "fuel_left_L"); if (!fu) return ["Running the endurance…", ""];
           const tot = fu.reduce((a, b) => a + b, 0);
-          return [`${fmtN(tot, 2)} L over the endurance, ${fmtN(tot / fu.length, 3)} L a lap; ${fmtN(fl[fl.length - 1], 2)} L left in the tank.`, `The binder estimate is ${fmtN(X.r.fuel.binder_endurance_L, 2)} L on the normal tune and ${fmtN(X.r.fuel.binder_endurance_tune_L, 2)} L on the endurance tune. Every litre carried weighs about 0.74 kg, so a lighter fill is a little faster if it still finishes.`]; },
+          return [`${fmtN(tot, 2)} L over the endurance, ${fmtN(tot / fu.length, 3)} L a lap; ${fmtN(fl[fl.length - 1], 2)} L left in the tank.`, `The binder estimate is ${fmtN(X.r.fuel.binder_endurance_L, 2)} L on the normal tune and ${fmtN(X.r.fuel.binder_endurance_tune_L, 2)} L on the endurance tune. Every liter carried weighs about 0.74 kg, so a lighter fill is a little faster if it still finishes.`]; },
         draw(X) {
           const R_ = X.lapRun("endurance"), lap = endCol(R_, "lap"), fu = endCol(R_, "fuel_L"), fl = endCol(R_, "fuel_left_L"), tank = X.r.fuel.tank_L;
           X.chart(90, 70, 540, 540, [{ pts: X.pts(lap, fl), col: WS_C.orange, w: 3, label: "FUEL LEFT" }], { xl: "LAP", yl: "FUEL IN THE TANK AT THE END OF THE LAP [L]", yr: [0, tank * 1.05], hlines: [{ y: tank, col: "#fff", label: `TANK ${fmtN(tank, 1)} L` }], xfmt: (v) => fmtN(v) });

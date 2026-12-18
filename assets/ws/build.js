@@ -44,7 +44,7 @@ const val = (v, car) => (typeof v === "function" ? v(car) : v);
 const STATUS_ICON = { edit: "●", skip: "⤼", done: "✓" };
 const BASE_NAME = { ic: "CT-17 IC", ev: "CT-17 EV" };
 /* Part densities [kg/m³]; the carbon laminates and sandwiches follow the resin chosen on the site (./core/composite.js). */
-const DENSITY_FIXED = { "Steel (7850)": 7850, "Aluminium (2700)": 2700, "Titanium (4430)": 4430, "CFRP (1550)": 1550, "Nylon / PA12 (1010)": 1010, "ABS (1050)": 1050, "Custom": null };
+const DENSITY_FIXED = { "Steel (7850)": 7850, "Aluminum (2700)": 2700, "Titanium (4430)": 4430, "CFRP (1550)": 1550, "Nylon / PA12 (1010)": 1010, "ABS (1050)": 1050, "Custom": null };
 function densities() {
   const lam = laminate(), pm = plateMats(lam), out = {};
   for (const [k, v] of Object.entries(DENSITY_FIXED)) { if (k === "Nylon / PA12 (1010)") { out[`Carbon laminate, ${lam.label} (${lam.rho})`] = lam.rho; out[`Carbon / Nomex 1/4" sandwich (${pm['Carbon on Nomex 1/4" honeycomb']})`] = pm['Carbon on Nomex 1/4" honeycomb']; out[`Carbon / Soric XF sandwich (${pm["Carbon on Soric XF 3 mm"]})`] = pm["Carbon on Soric XF 3 mm"]; } out[k] = v; }
@@ -73,7 +73,7 @@ const dropPart = (id) => idb("readwrite", (s) => s.delete(id)).catch(() => {});
 
 export { readMeshes };   // the CAD readers live in meshio.js (the Drawings page uses them too)
 
-/* Volume and centroid of closed triangle meshes (divergence theorem), in metres. */
+/* Volume and centroid of closed triangle meshes (divergence theorem), in meters. */
 function massProps(meshes, scale) {
   let V = 0; const c = [0, 0, 0];
   for (const m of meshes) {
@@ -111,6 +111,19 @@ async function importPart(app, file, step) {
   app.log(`Imported ${file.name}: ${meshes.length} bod${meshes.length === 1 ? "y" : "ies"}, units read as ${units}, volume ${(mp.volume * 1e6).toFixed(1)} cm³${p.material ? `, material ${p.material}` : ""}${/\.sld(prt|asm)$/i.test(file.name) ? " (SolidWorks display mesh)" : ""}`, "ok");
   app.status(`${file.name} imported into ${STEP[step].label}`, "ok");
   app.store.set({ parts: Date.now(), selection: { kind: "part", id: p.id } });
+}
+
+/* A part designed in Part Design (partdesign.js "Send to car"), put in the car: added to this workspace's parts, or
+   updated in place when it was sent before (rec.id). meshes: its triangles in rec.units. Returns the part's id. */
+export async function addDesignedPart(app, rec, meshes) {
+  if (!parts.list.length) await loadParts();
+  const old = parts.list.find((p) => p.id === rec.id);
+  const p = Object.assign(old || { pos: [0, 0, 0], rot: [0, 0, 0], mirror: false, useMass: false, replaces: 0, color: "#c8ced8", cadAxes: false }, rec);
+  if (!old) parts.list.push(p);
+  parts.cache.set(p.id, meshes); await savePart(p);
+  if (p.useMass || old?.useMass) applyPartMass(app);
+  app.store.set({ parts: Date.now() });
+  return p.id;
 }
 
 /* The car's mass with every "use its mass" part: mass_no_driver = base + Σ (part mass − what it replaces). */
@@ -512,7 +525,7 @@ export function registerBuild(app) {
     { id: "build.import", label: "Import a part or data file into this step (STEP, IGES, SolidWorks .SLDPRT / .SLDASM, STL, OBJ, GLB, hard-point or frame CSV)", short: "Insert part", group: "Build", icon: I.part, key: "Mod+I",
       run: () => openImport?.(), enabled: inB },
     { id: "build.explode", label: "Exploded view", short: "Explode", group: "Build", icon: I.explode, key: "E", run: () => { vp().explodeTarget = vp().explodeTarget ? 0 : 1; app.commandsChanged(); setTimeout(() => vp()?.view("fit"), 700); }, active: () => !!vp()?.explodeTarget, enabled: inB },
-    { id: "build.section", label: "Section view (cut at the centreline)", short: "Section", group: "Build", icon: I.section, key: "S", run: () => { vp().setSection(!vp().section); app.commandsChanged(); }, active: () => !!vp()?.section, enabled: inB },
+    { id: "build.section", label: "Section view (cut at the centerline)", short: "Section", group: "Build", icon: I.section, key: "S", run: () => { vp().setSection(!vp().section); app.commandsChanged(); }, active: () => !!vp()?.section, enabled: inB },
     { id: "build.mass", label: "Apply imported parts' mass to the car", short: "Apply mass", group: "Build", icon: I.mass, run: () => applyPartMass(app), enabled: inB },
     ...STEPS.map((S, i) => ({ id: "build.step." + S.id, label: `Build step ${i + 1}: ${S.label}`, short: S.label, group: "Build steps", icon: I.step, key: "Alt+Shift+" + (i + 1),
       run: () => { app.workspace("build"); goStep(app, S.id); }, active: () => app.store.s.workspace === "build" && activeStep(app) === S.id })),

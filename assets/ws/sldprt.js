@@ -2,7 +2,7 @@
 
    A SolidWorks 2015+ file is a list of named, deflate-compressed streams. This reads
      - the display tessellation SolidWorks saves with the file (Contents/DisplayLists in a part, FaceTessellations
-       in an assembly): one triangle mesh per part, metres, in the part's axes; an assembly's parts are placed with
+       in an assembly): one triangle mesh per part, meters, in the part's axes; an assembly's parts are placed with
        each instance's transform (swXmlContents/COMPINSTANCETREE),
      - the material and the driving dimensions (swXmlContents/KeyWords).
    The tessellation is the mesh SolidWorks draws on screen (chord error about 0.01-0.1 mm): fine for mass, packaging,

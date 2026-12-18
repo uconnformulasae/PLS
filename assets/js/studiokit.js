@@ -13,7 +13,7 @@
    spec = { page, id, title, sub, car, fn, tag(X), keys: {k: "vehicle:…"}, steps: [{ name, head(X), draw(X, dt), foot,
             needs: "lap" | "endurance" | "sweep" }], controls(X), outputs(X), events, sweep: { by: [[k, label]],
             values(X, k), fmt(X, k, v), events, metric(row) }, labels: {k: label}, fmt(X, k, v) }
-   Uses the colours and helpers of wingstory.js (WS_C, fmtN), loaded before this file. */
+   Uses the colors and helpers of wingstory.js (WS_C, fmtN), loaded before this file. */
 "use strict";
 
 const STUDIOS = {};                               // per-studio state, kept while the visitor moves between pages
@@ -286,7 +286,7 @@ function s3Floor(x0 = -1.35, x1 = 2.4, y0 = -1.0, y1 = 1.0, step = 0.25) {
     { type: "scatter3d", mode: "lines", x: gx, y: gy, z: gz, line: { color: "rgba(147,164,198,0.22)", width: 1 }, hoverinfo: "skip", showlegend: false, name: "grid" }];
 }
 /* Arrows as solid 3-D geometry (a round shaft and a cone head), all in one mesh3d.
-   list: [{ p: [x,y,z] tail, v: [u,v,w] (the arrow itself, in metres), col }]; o.r shaft radius [m] for the longest */
+   list: [{ p: [x,y,z] tail, v: [u,v,w] (the arrow itself, in meters), col }]; o.r shaft radius [m] for the longest */
 function s3Arrows(list, o = {}) {
   const N = o.seg || 10, X = [], Y = [], Z = [], I = [], J = [], K = [], FC = [], Lmax = Math.max(1e-9, ...list.map((a) => Math.hypot(...a.v)));
   for (const a of list) {

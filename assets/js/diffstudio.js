@@ -14,7 +14,7 @@
    The model is fsae_pt.drivetrain.Differential (lock = preload + L·|T|, L = 0.51 / tan(ramp)), the same one the
    lap simulation and the multibody car (fsae_vd.multibody, fsae_mbd) use, through the bridge's diff_curves,
    diff_lap and diff_sweep. The settings go into the car as pt:differential.* inputs.
-   Uses the colours and helpers of wingstory.js (loaded before this file). */
+   Uses the colors and helpers of wingstory.js (loaded before this file). */
 "use strict";
 
 const DIF = { step: 0, set: {}, pick: 0.6, play: true, slow: 1 / 25, res: null, key: null, busy: null, err: null,
@@ -377,7 +377,7 @@ V("powertrain", "diffstudio", "Differential studio", "The Drexler FSAE limited-s
     // where the car is: invert t(s) of the quasi-steady lap
     const tq_s = [0]; for (let k = 1; k < q.s.length; k++) tq_s.push(tq_s[k - 1] + (q.s[k] - q.s[k - 1]) / Math.max(1, (q.v[k] + q.v[k - 1]) / 2));
     const sNow = difLerp(Math.min(tq, tq_s[tq_s.length - 1]), tq_s, q.s);
-    // track map coloured by the quasi-steady yaw moment
+    // track map colored by the quasi-steady yaw moment
     if (L.xy && L.xy.x.length > 1) {
       const xs = L.xy.x, ys = L.xy.y, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min(420 / ((x1 - x0) || 1), 520 / ((y1 - y0) || 1));
       const X = (x) => 70 + 210 - (k * (x1 - x0)) / 2 + k * (x - x0) + 0, Y = (y) => 90 + 260 + (k * (y1 - y0)) / 2 - k * (y - y0);

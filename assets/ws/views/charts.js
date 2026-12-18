@@ -1,5 +1,5 @@
 /* Data-analysis views (RaceStudio-style): stacked channel graphs on one distance / time axis with a
-   cursor shared by every graph and the track map, every visible run overlaid in its own colour.
+   cursor shared by every graph and the track map, every visible run overlaid in its own color.
    Plotly is loaded by workspace.html. */
 import { el, fmt, cssVar, SERIES } from "../ui/dom.js";
 
@@ -88,13 +88,13 @@ export class ChannelGraphs {
   }
 }
 
-/* Track map coloured by a channel, with the cursor position. */
+/* Track map colored by a channel, with the cursor position. */
 export class TrackMap {
   constructor(host, app) {
     this.app = app;
-    this.sel = el("select", { class: "tm-sel", "aria-label": "Colour by", onchange: () => this.draw() });
+    this.sel = el("select", { class: "tm-sel", "aria-label": "Color by", onchange: () => this.draw() });
     this.div = el("div", { class: "tm" });
-    host.append(el("div", { class: "panel-tools" }, el("label", {}, "Colour ", this.sel)), this.div);
+    host.append(el("div", { class: "panel-tools" }, el("label", {}, "Color ", this.sel)), this.div);
     this.draw();
   }
   run() { const s = this.app.store.s; return s.runs.find((r) => r.visible !== false && r.car === s.car && r.events[s.event]?.x); }

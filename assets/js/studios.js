@@ -198,7 +198,7 @@ function threeD(cur, root, partsPane, ctlPane) {
     if (!viewer) { partsPane.replaceChildren(el("p", { class: "stu-note" }, failed ? `The 3-D model could not be built (${failed.message || failed}), so there is no parts list. The diagram still works.` : "Building the 3-D model and its parts list…")); return; }
     const hid = new Set(st.hidden), unl = new Set(st.unlabeled);
     partsPane.replaceChildren(
-      el("p", { class: "sx-lede small" }, "Every labelled part of the 3-D model. Click a name to pick it out, the eye to hide the part, the tag to remove its label."),
+      el("p", { class: "sx-lede small" }, "Every labeled part of the 3-D model. Click a name to pick it out, the eye to hide the part, the tag to remove its label."),
       el("div", { class: "sx-partbtns" },
         el("button", { class: "btn small ghost-light" + (st.labels ? " on" : ""), onclick: () => viewer.setLabels(!st.labels) }, st.labels ? "Hide all labels" : "Show labels"),
         el("button", { class: "btn small ghost-light" + (st.context ? " on" : ""), onclick: () => viewer.setContext(!st.context) }, st.context ? "Hide the rest of the car" : "Show the rest of the car"),
@@ -216,7 +216,7 @@ function threeD(cur, root, partsPane, ctlPane) {
 function overviewPane(cur, graphs) {
   const how = [
     ["3-D model", "the part on the car, moving as it does through the simulated lap. Drag to turn it, scroll to zoom; the labels can be removed (×) or switched off."],
-    ["Parts", "every labelled part: pick one out, hide it, or remove its label."],
+    ["Parts", "every labeled part: pick one out, hide it, or remove its label."],
     ["Steps", "walk through the diagram a stage at a time (switch to Diagram above the visual)."],
     ["Controls", "change the setup. It is solved again in your browser and the visual, the headline and the numbers follow."],
     ["Put into the car", "(in Controls, where a studio has it) makes your settings the car's inputs for the full car simulation."],

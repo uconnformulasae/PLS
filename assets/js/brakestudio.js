@@ -105,7 +105,7 @@
           return [`${X.st.event[0].toUpperCase() + X.st.event.slice(1)}: front rotors peak at ${fmtN(d.peak_front_C)} °C, rears at ${fmtN(d.peak_rear_C)} °C.`, `${fmtN(d.energy_front_kJ_per_lap)} kJ per lap into each front brake and ${fmtN(d.energy_rear_kJ_per_lap)} kJ into each rear, at up to ${fmtN(d.peak_power_front_kW)} kW per front corner.`]; },
         draw(X, dt) {
           const R_ = X.lapRun(X.st.event), d = R_.subsystems && R_.subsystems["brake_temps_" + X.st.event], L = X.lap(X.st.event);
-          if (L && X.st.event !== "endurance") { const c = L.channels, P = X.playS(L, dt); X.trackMap(L, 50, 70, 380, 330, c.ax.map((a) => -a), P.s, { lo: 0, legend: "COLOUR: DECELERATION (RED: HARD BRAKING)" });
+          if (L && X.st.event !== "endurance") { const c = L.channels, P = X.playS(L, dt); X.trackMap(L, 50, 70, 380, 330, c.ax.map((a) => -a), P.s, { lo: 0, legend: "COLOR: DECELERATION (RED: HARD BRAKING)" });
             X.chart(500, 70, 720, 200, [{ pts: X.pts(c.s, c.ax.map((a) => a / 9.81)), col: WS_C.orange, w: 1.8 }], { xr: [0, c.s[c.s.length - 1]], xl: "DISTANCE [M]", yl: "LONGITUDINAL ACCELERATION [G]", mark: P.s, zero: false }); }
           if (!d || d.error) { X.msg("No rotor temperatures for this run.", true); return; }
           X.chart(X.st.event === "endurance" ? 90 : 500, X.st.event === "endurance" ? 70 : 350, X.st.event === "endurance" ? 1130 : 720, X.st.event === "endurance" ? 540 : 270,

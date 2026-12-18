@@ -202,9 +202,9 @@ panels.register({
   id: "toolbox", title: "Toolbox",
   mount(host, app) {
     // [name, page it runs on (index.html, in the Subsystems workspace) | command id | null = not available yet]
-    const items = [["Analysis systems", [["Quasi-steady lap", "overview"], ["Multibody lap (OCP)", "multibody"], ["Transient manoeuvre", "multibody"], ["Setup optimization", "optimise"], ["Sensitivity", "optimise"], ["Sweep one input", "studies"]]],
+    const items = [["Analysis systems", [["Quasi-steady lap", "overview"], ["Multibody lap (OCP)", "multibody"], ["Transient maneuver", "multibody"], ["Setup optimization", "optimize"], ["Sensitivity", "optimize"], ["Sweep one input", "studies"]]],
       ["Component systems", [["Tire model (MF 6.1)", "tires"], ["Suspension kinematics", "suspension"], ["Frame stiffness (beam)", "chassis"], ["Topology (suspension parts)", "topology"], ["Wing and engine studios / CFD replay", "aero"], ["Brake thermal", "brakes"]]],
-      ["Data", [["Logged run vs prediction (.csv)", "optimise"], ["AiM log into Data graphs (.csv)", "cmd:data.import"], ["Damper dyno", null], ["Engine dyno", null]]]];
+      ["Data", [["Logged run vs prediction (.csv)", "optimize"], ["AiM log into Data graphs (.csv)", "cmd:data.import"], ["Damper dyno", null], ["Engine dyno", null]]]];
     const open = (to) => (to.startsWith("cmd:") ? app.run(to.slice(4)) : app.openPage(to));
     host.append(...items.map(([h, xs]) => el("details", { open: true, class: "tb" }, el("summary", {}, h),
       ...xs.map(([x, to]) => (to ? el("button", { class: "tb-item tb-go", title: "Open where it runs", onclick: () => open(to) }, x) : el("div", { class: "tb-item tb-off", title: "Not available yet" }, x))))));

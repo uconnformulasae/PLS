@@ -128,11 +128,11 @@ function lapStack(node, groups, { ev = S.event, xKey = "s", scale = {} } = {}) {
   if (!groups.length) return node.replaceWith(el("div", { class: "muted" }, "These channels are not produced for this car."));
   const n = groups.length, traces = [], layout = { grid: { rows: n, columns: 1, pattern: "independent" }, showlegend: groups.some((g) => g.length > 1) };
   const gap = 0.06, h = (1 - gap * (n - 1)) / n;
-  let colour = 0;                                          // a series keeps its own colour in the shared legend
+  let color = 0;                                          // a series keeps its own color in the shared legend
   groups.forEach((g, i) => {
     const ax = i === 0 ? "" : String(i + 1);
     g.forEach((k) => traces.push(line(c[xKey], scale[k] ? c[k].map((v) => v * scale[k]) : c[k], pretty(k), {
-      xaxis: "x" + ax, yaxis: "y" + ax, line: { width: 1.8, color: g.length > 1 ? PAL[colour++ % PAL.length] : PAL[0] }, showlegend: g.length > 1 })));
+      xaxis: "x" + ax, yaxis: "y" + ax, line: { width: 1.8, color: g.length > 1 ? PAL[color++ % PAL.length] : PAL[0] }, showlegend: g.length > 1 })));
     const top = 1 - i * (h + gap);
     layout["yaxis" + ax] = { domain: [Math.max(0, top - h), top], title: g.length === 1 ? pretty(g[0]) : "" };
     layout["xaxis" + ax] = { anchor: "y" + ax, matches: i ? "x" : undefined, showticklabels: i === n - 1, title: i === n - 1 ? (xKey === "s" ? "distance [m]" : "time [s]") : "" };
@@ -211,8 +211,8 @@ V("overview", "kpi", "Event results", "Times and points for the inputs on screen
   b.append(el("div", { class: "kpis" }, tiles));
 }, { wide: true });
 V("overview", "map", "Track map", "", (b) => {
-  const sel = el("select", { onchange: () => trackMap(p, S.event, sel.value) }, el("option", { value: "v" }, "Colour: speed"), el("option", { value: "limit" }, "Colour: what limits the car"),
-    el("option", { value: "ax" }, "Colour: longitudinal accel"), el("option", { value: "ay" }, "Colour: lateral accel"));
+  const sel = el("select", { onchange: () => trackMap(p, S.event, sel.value) }, el("option", { value: "v" }, "Color: speed"), el("option", { value: "limit" }, "Color: what limits the car"),
+    el("option", { value: "ax" }, "Color: longitudinal accel"), el("option", { value: "ay" }, "Color: lateral accel"));
   const p = plotDiv("tall"); b.append(el("div", { class: "ctl" }, sel), p); trackMap(p, S.event, "v");
 });
 V("overview", "speed", "Speed", "Along the selected event.", (b) => {
@@ -245,11 +245,11 @@ V("lap", "explorer", "Channels", "Tap channels to add or remove them. Channels a
     e.currentTarget.classList.toggle("on"); if (X.channels.length) draw(); } }, k)));
   b.append(el("div", { class: "ctl" }, xs, filt), box, p); draw();
 }, { wide: true });
-V("lap", "lapmap", "Track map by channel", "Colour the track by any channel.", (b) => {
+V("lap", "lapmap", "Track map by channel", "Color the track by any channel.", (b) => {
   const L = need(lap()), names = ["limit", ...Object.keys(L.channels).filter((k) => !["s", "t", "limit"].includes(k) && typeof L.channels[k][0] !== "string")];
   const p = plotDiv("tall"), sel = el("select", { onchange: () => { S.explorer.color = sel.value; trackMap(p, S.event, sel.value); } }, names.map((k) => el("option", { value: k }, k)));
   sel.value = names.includes(S.explorer.color) ? S.explorer.color : "v";
-  b.append(el("div", { class: "ctl" }, "Colour by", sel), p); trackMap(p, S.event, sel.value);
+  b.append(el("div", { class: "ctl" }, "Color by", sel), p); trackMap(p, S.event, sel.value);
 });
 V("lap", "lapsummary", "Lap summary", "Totals for the selected event.", (b) => b.append(kvTable(need(lap()).summary)));
 
@@ -359,7 +359,7 @@ const kin = (b, key, ytitle) => {
 V("suspension", "sus_axles", "Front and rear axle", "Kinematics, rates and roll stiffness.", (b) => b.append(table(need(SUB().suspension).axles)));
 V("suspension", "sus_car", "Whole car", "Roll gradient, load-transfer split, anti geometry and limit balance.", (b) => b.append(kvTable(need(SUB().suspension).car)));
 V("suspension", "camber", "Camber gain", "From the hardpoints.", (b) => kin(b, "camber_deg", "camber [deg]"));
-V("suspension", "rc", "Roll-centre height", "From the hardpoints.", (b) => kin(b, "rc_height_mm", "roll-centre height [mm]"));
+V("suspension", "rc", "Roll-center height", "From the hardpoints.", (b) => kin(b, "rc_height_mm", "roll-center height [mm]"));
 V("suspension", "toe", "Bump steer", "Toe against travel.", (b) => kin(b, "toe_deg", "toe [deg]"), { off: true });
 V("suspension", "damperlen", "Damper length", "The slope is the motion ratio.", (b) => kin(b, "damper_len_mm", "damper length [mm]"), { off: true });
 V("suspension", "attitude", "Body attitude and dampers", "", (b) => { const p = plotDiv(); b.append(p);
@@ -554,7 +554,7 @@ function about() {
       ["race", "Your build against the baseline on each event, lap by lap: where it gains and where it loses."]]],
     ["Design the car", [
       ["studios", "Each part in its own 3-D studio: engine, gearbox, differential, tires on the BRAID rims, suspension, brakes, chassis, wings, cooling and fuel, e-drive and accumulator. Watch it work, change it and put it in the car."],
-      ["suspension", "Drag the hard points or type them in; camber, roll centre, bump steer and motion ratios are re-solved."],
+      ["suspension", "Drag the hard points or type them in; camber, roll center, bump steer and motion ratios are re-solved."],
       ["chassis", "Move, add or remove frame joints, change tube sizes and materials, and see mass, CG and torsional stiffness."],
       ["aero", "Downforce, drag and balance, each wing element on its own, where the loads act, and the endplate editor."],
       ["powertrain", "Engine or motor, gearbox, chain and differential, with a draggable breathing curve and the gear ratios."],
@@ -567,7 +567,7 @@ function about() {
       ["brakes", "Balance against the ideal split, rotor temperatures, pad friction and the corner hardware."],
       ["energy", "Endurance lap by lap: coolant, oil and fuel for the IC car, state of charge and pack temperature for the EV."],
       ["studies", "Sweep any input and see what it does to each event's time and points."],
-      ["optimise", "Set the prediction against logged runs, find which inputs matter, and let the optimizer search for a better set-up."]]],
+      ["optimize", "Set the prediction against logged runs, find which inputs matter, and let the optimizer search for a better set-up."]]],
     ["Data, drawings & team", [
       ["data.html", "Data", "Logged runs from the car: laps, channels, math and filters, and the real car set against the lap simulation."],
       ["workspace.html", "Workspace", "The engineering workspace: the car's model tree, the 3-D model and the simulation project in one place."],
@@ -595,7 +595,7 @@ The first run downloads the Python runtime (about 40 MB, cached afterwards) and 
 <li>IC powertrain: restricted engine, gearbox, chain, differential, cooling, fuel. EV powertrain: motor, inverter, accumulator, regen.</li>
 <li>All four dynamic events, endurance lap by lap, input sweeps, and the EV power-limit and gearing studies.</li>
 <li>The spaceframe beam model: move, add or remove joints, change tube sizes and materials, and see mass, CG and torsional stiffness.</li>
-<li>Suspension kinematics from the hard points: drag a point and the camber, roll-centre and bump-steer curves follow.</li>
+<li>Suspension kinematics from the hard points: drag a point and the camber, roll-center and bump-steer curves follow.</li>
 <li>Driver profiles, rotor temperatures, and single wing sections from a panel method.</li></ul>
 <h3>READING THE NUMBERS</h3>
 <p>Inputs are stored in SI. Type a unit to enter anything else: <code>350 lbf/in</code>, <code>11 in</code>, <code>80 kW</code>, <code>245 kg</code>. NOTE: Every EV input is currently a placeholder; see Accumulator → EV input status.</p>

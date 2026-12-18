@@ -1,8 +1,8 @@
 /* 3-D graphics area (the SolidWorks-style viewport): frame tubes, both sides of both suspension
    corners from the hard points, wheels, ground grid; standard views, zoom to fit, pick, measure.
 
-   Coordinates: the lap sim's (x forward, y left, z up, metres, origin on the ground under the front
-   axle centre). Front hard points are stored for the left front corner relative to the front axle,
+   Coordinates: the lap sim's (x forward, y left, z up, meters, origin on the ground under the front
+   axle center). Front hard points are stored for the left front corner relative to the front axle,
    rear ones in car coordinates; both are mirrored to the right side. */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";

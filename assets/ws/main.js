@@ -18,6 +18,7 @@ import { el, $, fmt } from "./ui/dom.js";
 import { registerCommands } from "./workspaces.js";
 import { registerBuild } from "./build.js";
 import { registerTopology } from "./topology3d.js";
+import { registerPartDesign } from "./partdesign.js";
 import "./panels.js";
 
 const CARS = { ic: "CT-17 IC", ev: "CT-17 EV" };
@@ -178,6 +179,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   registerCommands(app);
   registerBuild(app);
   registerTopology(app);
+  registerPartDesign(app);
   commands.setContext(app);
   bindKeys();
   app.shell = new Shell($("#ws"), app);
@@ -193,7 +195,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   app.store.on("history", (label) => app.log(label));
 
   // title bar: workspaces, car, palette
-  $(".ws-switch").append(...workspaces.all().filter((w) => w.id !== "data").map((w) => el("button", { "data-ws": w.id, onclick: () => app.workspace(w.id) }, w.label)),
+  const ORDER = ["design", "part", "build", "topology", "subsystems", "simulate"], rank = (w) => (ORDER.indexOf(w.id) + 1 || 99);
+  $(".ws-switch").append(...workspaces.all().filter((w) => w.id !== "data").sort((a, b) => rank(a) - rank(b)).map((w) => el("button", { "data-ws": w.id, onclick: () => app.workspace(w.id) }, w.label)),
     el("a", { class: "ws-area", href: "data.html", title: "Data analysis: logged runs, laps, math channels, and the real car against the lap sim (its own page)" }, "Data ↗"),
     el("a", { class: "ws-area", href: "drawings.html", title: "Machining drawings of the parts you design here or import: every dimension and tolerance editable; PDF, DXF, SVG, PNG (its own page)" }, "Drawings ↗"));
   $("#ws-car").addEventListener("change", (e) => app.setCar(e.target.value));

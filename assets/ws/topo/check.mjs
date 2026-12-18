@@ -1,6 +1,6 @@
 /* Accuracy check of the topology solver's finite elements against answers known exactly. Not loaded by the site.
      node --experimental-default-type=module assets/ws/topo/check.mjs
-   1. A cantilever (100 x 10 x 10 mm, aluminium, 1 kN at the tip) 1, 2, 4 and 8 elements deep: tip deflection against
+   1. A cantilever (100 x 10 x 10 mm, aluminum, 1 kN at the tip) 1, 2, 4 and 8 elements deep: tip deflection against
       Timoshenko beam theory, peak stress against M c / I at the root (the clamp is a stress singularity, so a fine mesh
       reads above it there).
    2. A plate with a central hole (width 4 x the hole) in tension: peak stress against the stress concentration factor

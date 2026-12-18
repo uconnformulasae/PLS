@@ -1,7 +1,7 @@
 /* Whole-car optimization (Phase 6). Pick cars (the inputs on screen and any Garage car: older cars once they are in the
    catalog), the goal and track, and the design choices to vary (every one by default). Each car is then:
-     1. screened: every chosen input at the bottom and top of its range, alone (lapsim_web.optimise_screen);
-     2. searched: differential evolution over the inputs that moved the goal most (lapsim_web.optimise_search);
+     1. screened: every chosen input at the bottom and top of its range, alone (lapsim_web.optimize_screen);
+     2. searched: differential evolution over the inputs that moved the goal most (lapsim_web.optimize_search);
      3. checked: the best set run on all four events and scored at Michigan 2026 (lapsim_web.run).
    Design choices and their ranges come from lapsim_web.DESIGN_SPACE: set-up, layout, aero placement and powertrain.
    Measured properties (tire grip, engine VE, drag coefficients, mass) are not in it on purpose. */
@@ -46,7 +46,7 @@
     return { sims: sims * n, min: Math.max(1, Math.round(sims * n * SEC_PER_SIM * g.cost / 60)) };
   }
 
-  V("optimise", "opt_car", "Optimize the whole car for its track", "Every design choice at once: set-up, layout, aero placement and powertrain. Each car is screened input by input, the inputs that matter are searched together (differential evolution), and the result is checked on all four events and scored at Michigan 2026. Pick older cars from the Garage to see what the same search finds for them.", (b) => {
+  V("optimize", "opt_car", "Optimize the whole car for its track", "Every design choice at once: set-up, layout, aero placement and powertrain. Each car is screened input by input, the inputs that matter are searched together (differential evolution), and the result is checked on all four events and scored at Michigan 2026. Pick older cars from the Garage to see what the same search finds for them.", (b) => {
     const box = el("div", { class: "optc" }); b.append(box);
     const draw = async () => {
       if (!O.cars) { box.replaceChildren(el("div", { class: "muted" }, "Loading the Garage…")); O.cars = await cars(); }
@@ -117,14 +117,14 @@
         const want = sp.filter((i) => O.sel.base === c.base ? O.sel.keys.has(i.key) : true);   // the other class: all its choices
         const ov = c.overrides(); if (Object.keys(O.tracks).length) ov["geom:tracks"] = Object.assign({}, ov["geom:tracks"] || {}, O.tracks);
         setStatus(`Optimizing ${c.name}: screening ${want.length} inputs…`, "busy");
-        run.screen = await call("optimise_screen", [c.base, want, ov, g.events, g.objective]); O.redraw();
+        run.screen = await call("optimize_screen", [c.base, want, ov, g.events, g.objective]); O.redraw();
         if (O.stop) { run.status = "stopped"; break; }
         const ranked = run.screen.rows.filter((r) => r.best_gain != null && r.best_gain > 1e-6).sort((a, b) => b.best_gain - a.best_gain).slice(0, ef.top);
         const items = ranked.map((r) => want.find((i) => i.key === r.key));
         if (!items.length) { run.status = "done"; run.note = "No single input improved the goal inside its range: this car is at a local best for these choices."; O.redraw(); continue; }
         run.status = "searching"; O.redraw();
         setStatus(`Optimizing ${c.name}: searching ${items.length} inputs together…`, "busy");
-        run.search = await call("optimise_search", [c.base, items, ov, g.events, g.objective, ef.maxiter, ef.popsize, 1]); O.redraw();
+        run.search = await call("optimize_search", [c.base, items, ov, g.events, g.objective, ef.maxiter, ef.popsize, 1]); O.redraw();
         run.status = "checking"; O.redraw();
         setStatus(`Optimizing ${c.name}: checking at Michigan…`, "busy");
         run.before = await call("run", [c.base, ov, null, false]);

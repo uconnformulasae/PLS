@@ -43,8 +43,8 @@ export function systems(app) {
       { id: "G1", name: "Rocker / upright for the lap's loads", status: "page", info: "SIMP topology optimization in the browser; the new part's mass goes back into the lap (Topology page)", open: () => app.openPage("topology") },
     ] },
     { id: "D", title: "Setup Optimization", from: ["B"], cells: [
-      { id: "D1", name: "Design space", status: "page", info: "Pick the inputs and ranges on the Optimization page", open: () => app.openPage("optimise") },
-      { id: "D2", name: "Optimization", status: "page", info: "Sensitivity, differential-evolution search and trackside adjustment, in the browser (Optimization page)", open: () => app.openPage("optimise") },
+      { id: "D1", name: "Design space", status: "page", info: "Pick the inputs and ranges on the Optimization page", open: () => app.openPage("optimize") },
+      { id: "D2", name: "Optimization", status: "page", info: "Sensitivity, differential-evolution search and trackside adjustment, in the browser (Optimization page)", open: () => app.openPage("optimize") },
     ] },
     { id: "E", title: "CFD Aero Map", cells: [
       { id: "E1", name: "Geometry (wings from CAD)", status: "off", info: "fsae_cfd.geometry from the SolidWorks parts" },

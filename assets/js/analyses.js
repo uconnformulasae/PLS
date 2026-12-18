@@ -75,7 +75,7 @@
 
   // ------------------------------------------------------------------ suspension: link loads and tube checks
   const LS = { wheel: "fo", lf: 1.5 };
-  V("suspension", "link_loads", "Link loads and tube safety factors", "Force in each of the six links of a corner (four A-arm legs, tie rod, pull/push rod) from statics along the events, and each tube's yield and Euler-buckling safety factor under the peak times a load factor (fsae_susp). Quasi-steady lap loads only: no kerbs or bumps. A-arm and tie-rod tube sizes are ASSUMED until the real ones are entered.", (b) => {
+  V("suspension", "link_loads", "Link loads and tube safety factors", "Force in each of the six links of a corner (four A-arm legs, tie rod, pull/push rod) from statics along the events, and each tube's yield and Euler-buckling safety factor under the peak times a load factor (fsae_susp). Quasi-steady lap loads only: no curbs or bumps. A-arm and tie-rod tube sizes are ASSUMED until the real ones are entered.", (b) => {
     const [ll, lf] = num("load factor", LS.lf, { min: 1, max: 4, step: 0.1 });
     lf.onchange = () => (LS.lf = +lf.value);
     const r = runner(b, "suspension_loads", () => [S.car, OV(), ["acceleration", "skidpad", "autocross"], +lf.value], "Run link loads", (out, d) => {

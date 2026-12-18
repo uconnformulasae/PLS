@@ -3,7 +3,7 @@
 
    const run = new TopoRun(spec, {maxit, tol}, onIter);  await run.start();  run.stop();
    opt.gpu: false keeps the solves on the CPU; otherwise they run on the GPU (WebGPU, gpu.js) when the browser has one.
-   onIter({it, compliance, cases, volume, change, beta, grey, xPhys, seconds, note, solver}) after every iteration; start()
+   onIter({it, compliance, cases, volume, change, beta, gray, xPhys, seconds, note, solver}) after every iteration; start()
    resolves with the final {xPhys, stress (per case, Pa), cases (compliance per case, J), history, converged, stopped}.
    The final stresses and compliances are those of the 0/1 part (x > 0.5, every boss joined to it: solid01 in
    simp3d.js), the shape that gets machined.
@@ -26,7 +26,7 @@ export class TopoRun {
     this.nw = Math.max(1, Math.min(nc, cores, 8));
     this.share = Array.from({ length: this.nw }, (_, w) => this.spec.loads.map((_, k) => k).filter((k) => k % this.nw === w));
   }
-  /* The workers, initialised: one on the GPU with every load case if it can, else the CPU pool. */
+  /* The workers, initialized: one on the GPU with every load case if it can, else the CPU pool. */
   async startWorkers(spec) {
     const make = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
     if (this.wantGpu) {
@@ -54,7 +54,7 @@ export class TopoRun {
         if (this.stopped) break;
         const r = design(this.m, ces, disp);
         r.seconds = (performance.now() - t0) / 1000;
-        history.push({ it: r.it, compliance: r.compliance, volume: r.volume, change: r.change, cases: r.cases, beta: r.beta, grey: r.grey });
+        history.push({ it: r.it, compliance: r.compliance, volume: r.volume, change: r.change, cases: r.cases, beta: r.beta, gray: r.gray });
         this.onIter(Object.assign({ xPhys: this.m.xPhys, volfrac: this.m.volfrac, solver: this.gpu ? "GPU" : "CPU" }, r));
         if (!settled(this.m, history)) continue;
         if (!goal) {

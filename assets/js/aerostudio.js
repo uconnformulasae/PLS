@@ -1,7 +1,7 @@
 /* Aero studio: the aero map and the load on every part. The lap's component model (fsae_vd.aero: front wing, rear
    wing and body, calibrated to the coast-down, with ride height, pitch, roll and yaw sensitivity) on a grid of front
    and rear ride height, compared with the four saved 3-D CFD runs; each of the CFD's 65 parts with the solver's own
-   force and centre of pressure; the wing sections from the panel method at the angles set here; the map around a
+   force and center of pressure; the wing sections from the panel method at the angles set here; the map around a
    lap; and the ride height, wing angle, balance, downforce, front wing clearance and DRS settings. Model data:
    bridge aero_studio; CFD data: assets/data/cfd (export_cfd.py, export_cfd_loads.py). Built on studiokit.js. */
 "use strict";
@@ -72,7 +72,7 @@ function aeroIso(xs, ys, Z, level) {
     front_share: ["front_share", "FRONT AXLE SHARE OF THE AERO LOAD [%]", (v) => fmtN(100 * v, 1)], LD: ["LD", "LIFT / DRAG", (v) => fmtN(v, 2)] };
   const ang = (st) => (st.ui.ang = st.ui.ang || { front_wing: { main: 0, flap: 0 }, rear_wing: { main: 0, flap: 0 } });
   const wingKey = { front_wing: ["fwk", "fwd"], rear_wing: ["rwk", "rwd"] };
-  /* the map: cells coloured by the chosen quantity, iso-lines, axes in mm of drop from the aero reference ride height */
+  /* the map: cells colored by the chosen quantity, iso-lines, axes in mm of drop from the aero reference ride height */
   function drawMap(X, x0, y0, w, h, metric, o = {}) {
     const g = X.r.grid, xs = g.front_mm, ys = g.rear_mm, Z = g[metric], all = Z.flat().filter((v) => v != null && isFinite(v)), lo = Math.min(...all), hi = Math.max(...all);
     const PX = (v) => x0 + (w * (v - xs[0])) / (xs[xs.length - 1] - xs[0]), PY = (v) => y0 + h - (h * (v - ys[0])) / (ys[ys.length - 1] - ys[0]);
@@ -90,17 +90,17 @@ function aeroIso(xs, ys, Z, level) {
     X.txt("FRONT DROP FROM THE AERO REFERENCE RIDE HEIGHT [MM] (+ = LOWER)", x0 + w, y0 + h + 34, { align: "right", font: F_, col: WS_C.dim });
     X.txt("REAR DROP [MM]", x0, y0 - 10, { font: F_, col: WS_C.dim });
     X.line([PX(0), y0], [PX(0), y0 + h], "rgba(255,255,255,.25)", 1, [4, 4]); X.line([x0, PY(0)], [x0 + w, PY(0)], "rgba(255,255,255,.25)", 1, [4, 4]);
-    // colour bar
+    // color bar
     if (!o.noBar) { const bx = x0 + w + 18; for (let k = 0; k < 40; k++) { c2.fillStyle = aeroRamp(AERO_SEQ, k / 39); c2.fillRect(bx, y0 + h - ((k + 1) * h) / 40, 14, h / 40 + 1); }
       X.txt(f(hi), bx + 20, y0 + 10, { font: F_, col: "#fff" }); X.txt(f(lo), bx + 20, y0 + h, { font: F_, col: "#fff" }); }
     return { PX, PY, lo, hi };
   }
-  /* the car's surface, side or top, coloured by surface pressure: drawn once into its own canvas */
+  /* the car's surface, side or top, colored by surface pressure: drawn once into its own canvas */
   function meshView(M, view, W_, H_) {
     const key = `${view}:${W_}x${H_}`; if (M.views[key]) return M.views[key];
     const cv = document.createElement("canvas"); cv.width = W_ * 2; cv.height = H_ * 2; const c = cv.getContext("2d"); c.scale(2, 2);
     const V = M.V, f = M.f, xr = [-1.05, 2.05], k = Math.min(W_ / (xr[1] - xr[0]), view === "side" ? (H_ - 30) / 1.22 : (H_ - 10) / 1.45);
-    const ox = (W_ - k * (xr[1] - xr[0])) / 2;                // centred across the panel, one scale for x and z / y
+    const ox = (W_ - k * (xr[1] - xr[0])) / 2;                // centered across the panel, one scale for x and z / y
     const toP = view === "side" ? (x, y, z) => [ox + (x - xr[0]) * k, H_ - z * k - 8] : (x, y, z) => [ox + (x - xr[0]) * k, H_ / 2 + y * k];
     const P = (i) => toP(V[i], V[i + 1], V[i + 2]);
     const order = Array.from({ length: M.nF }, (_, q) => q).sort((a, b) => (view === "side" ? M.cy[b] - M.cy[a] : M.cz[a] - M.cz[b]));
@@ -163,7 +163,7 @@ function aeroIso(xs, ys, Z, level) {
       const r = X.r, s = r.static, base = aeroRunTotals(AERO.parts.base);
       return [el("h4", {}, "At 20.1 m/s, static ride height"), stuKv("Downforce", `${fmtN(s.downforce_N)} N`), stuKv("Drag", `${fmtN(s.drag_N)} N`),
         stuKv("ClA / CdA", `${fmtN(s.ClA, 3)} / ${fmtN(s.CdA, 3)} m²`), stuKv("Lift / drag", fmtN(s.ClA / s.CdA, 2)), stuKv("Front axle share", pct(s.front_share)),
-        stuKv("Downforce centre of pressure", `${pct(s.balance_cop)} front`),
+        stuKv("Downforce center of pressure", `${pct(s.balance_cop)} front`),
         el("h4", {}, "Model parts"), ...r.parts.map((p) => stuKv(p.name.replace("_", " "), `${fmtN(p.down_N)} N down · ${fmtN(p.drag_N)} N drag`)),
         base ? el("h4", {}, "CFD, straight line") : null, base ? stuKv("ClA / CdA", `${fmtN(base.ClA, 3)} / ${fmtN(base.CdA, 3)} m²`) : null,
         base ? stuKv("Front axle share", pct(base.front_share)) : null].filter(Boolean);
@@ -211,7 +211,7 @@ function aeroIso(xs, ys, Z, level) {
               X.txt(`${fmtN(dmv)} / ${fmtN(dc)}`, cx, y0 + h + 14, { align: "center", font: STU_MONO(600, 10.5), col: "#fff" }); X.txt(pn.replace("_", " ").toUpperCase(), cx, y0 - 4, { align: "center", font: STU_MONO(500, 10), col: WS_C.dim }); });
             X.txt(AERO_STATES.find((s) => s[0] === k)[1].toUpperCase(), x0, y0 + h + 34, { font: STU_MONO(600, 11), col: WS_C.dim }); });
         } },
-      { name: "Forces on every part", foot: "THE CAR COLOURED BY SURFACE PRESSURE (BLUE SUCTION → ORANGE PRESSURE) · ARROWS: EACH OF THE 65 PARTS' FORCE FROM THE SOLVER AT ITS CENTRE OF PRESSURE · SIDE: DOWNFORCE + DRAG · TOP: SIDE FORCE + DRAG",
+      { name: "Forces on every part", foot: "THE CAR COLORED BY SURFACE PRESSURE (BLUE SUCTION → ORANGE PRESSURE) · ARROWS: EACH OF THE 65 PARTS' FORCE FROM THE SOLVER AT ITS CENTER OF PRESSURE · SIDE: DOWNFORCE + DRAG · TOP: SIDE FORCE + DRAG",
         head(X) { const P = parts(X.st); if (!P) return ["Loading the CFD runs…", ""]; const big = [...P.parts].sort((a, b) => b.F[2] * -1 - a.F[2] * -1);
           const t = aeroRunTotals(P);
           return [`${AERO_STATES.find((s) => s[0] === (X.st.ui.state || "base"))[1]}: ${fmtN(t.down)} N of downforce and ${fmtN(t.drag)} N of drag at ${fmtN(P.speed, 1)} m/s; the biggest single load is ${big[0].name.replace(/_/g, " ")} at ${fmtN(-big[0].F[2])} N.`,
@@ -239,7 +239,7 @@ function aeroIso(xs, ys, Z, level) {
         head(X) { const P = parts(X.st); if (!P) return ["Loading the CFD runs…", ""]; const t = aeroRunTotals(P), M = AERO.mesh;
           const wing = P.parts.filter((p) => p.group.endsWith("wing")).reduce((a, p) => a - p.F[2], 0);
           return [`The two wings carry ${fmtN(wing)} N of the ${fmtN(t.down)} N; ${fmtN(100 * P.parts.filter((p) => p.group === "wheels" || p.group === "suspension").reduce((a, p) => a + p.F[0], 0) / t.drag)} % of the drag is the wheels and the suspension links.`,
-            M ? "Load per square metre: a part's force over its wetted surface. The surface-pressure field the arrows draw adds up to less on the thin wing elements (it is sampled one 32 mm cell off the surface); the solver's forces here are exact." : "Open step 3 to load the surface for the load per square metre."]; },
+            M ? "Load per square meter: a part's force over its wetted surface. The surface-pressure field the arrows draw adds up to less on the thin wing elements (it is sampled one 32 mm cell off the surface); the solver's forces here are exact." : "Open step 3 to load the surface for the load per square meter."]; },
         draw(X) {
           const P = parts(X.st); if (!P) { X.msg("Loading the CFD runs…"); return; } const M = AERO.mesh;
           const G = {}; for (const p of P.parts) { const g = (G[p.group] = G[p.group] || { down: 0, drag: 0, side: 0, fa: 0, ra: 0, n: 0 }); g.down -= p.F[2]; g.drag += p.F[0]; g.side += p.F[1]; g.fa += p.front_axle_N; g.ra += p.rear_axle_N; g.n++; }
@@ -273,7 +273,7 @@ function aeroIso(xs, ys, Z, level) {
           z.design.elements.forEach((e, j) => { X.c2.fillStyle = cols[j % 4] + "55"; X.c2.strokeStyle = cols[j % 4]; X.c2.lineWidth = 2; X.c2.beginPath(); e.x.forEach((x, i) => (i ? X.c2.lineTo(PX(x), PY(e.z[i])) : X.c2.moveTo(PX(x), PY(e.z[i])))); X.c2.closePath(); X.c2.fill(); X.c2.stroke();
             X.txt(`${e.name} ${fmtN(e.angle_deg, 1)}°`, PX(e.x[0]) + 4, PY(Math.max(...e.z)) - 8, { font: STU_MONO(600, 11), col: cols[j % 4] }); });
           if (w === "front_wing") X.line([60, PY(0)], [660, PY(0)], "rgba(255,255,255,.5)", 2);
-          X.txt(`SECTION ${fmtN(1000 * z.y[0])}–${fmtN(1000 * z.y[1])} MM FROM THE CENTRELINE`, 90, 56, { font: STU_MONO(600, 12), col: "#fff" });
+          X.txt(`SECTION ${fmtN(1000 * z.y[0])}–${fmtN(1000 * z.y[1])} MM FROM THE CENTERLINE`, 90, 56, { font: STU_MONO(600, 12), col: "#fff" });
           // Cp along the chord
           const ser = []; z.design.elements.forEach((e, j) => { ser.push({ pts: X.pts(e.cp_x.map((x) => (x - Math.min(...e.cp_x)) / ((Math.max(...e.cp_x) - Math.min(...e.cp_x)) || 1)), e.cp.map((c) => -c)), col: cols[j % 4], w: 2.2, label: e.name, lab: [0.02, -Math.min(...e.cp)] }); });
           z.base.elements.forEach((e, j) => { ser.push({ pts: X.pts(e.cp_x.map((x) => (x - Math.min(...e.cp_x)) / ((Math.max(...e.cp_x) - Math.min(...e.cp_x)) || 1)), e.cp.map((c) => -c)), col: cols[j % 4], w: 1.2, dash: [5, 4], alpha: 0.6 }); });
@@ -281,7 +281,7 @@ function aeroIso(xs, ys, Z, level) {
           // across the span: N/m in each zone, design and CAD, and the CFD's own element loads
           const sp = zs.map((q) => ({ y0: q.y[0], y1: q.y[1], d: q.design.downforce_N_per_m, b: q.base.downforce_N_per_m })), mxl = Math.max(...sp.map((s) => Math.max(s.d, s.b))), ymax = Math.max(...sp.map((s) => s.y1));
           const SX = (y) => 760 + (y / ymax) * 460, SY = (v) => 330 - (v / mxl) * 240;
-          X.txt("ACROSS THE SPAN: DOWNFORCE PER METRE (2-D) [N/M]", 760, 56, { font: STU_MONO(600, 12), col: "#fff" });
+          X.txt("ACROSS THE SPAN: DOWNFORCE PER METER (2-D) [N/M]", 760, 56, { font: STU_MONO(600, 12), col: "#fff" });
           sp.forEach((s) => { X.c2.fillStyle = "rgba(238,105,33,.75)"; X.c2.fillRect(SX(s.y0), SY(s.d), SX(s.y1) - SX(s.y0) - 2, 330 - SY(s.d)); X.c2.strokeStyle = "#fff"; X.c2.setLineDash([5, 4]); X.c2.strokeRect(SX(s.y0), SY(s.b), SX(s.y1) - SX(s.y0) - 2, 330 - SY(s.b)); X.c2.setLineDash([]);
             X.txt(fmtN(s.d), (SX(s.y0) + SX(s.y1)) / 2, SY(s.d) - 6, { align: "center", font: STU_MONO(600, 11), col: "#fff" }); });
           X.line([760, 330], [1220, 330], "rgba(255,255,255,.4)", 1); X.txt("0", 760, 346, { font: STU_MONO(500, 11), col: WS_C.dim }); X.txt(`${fmtN(1000 * ymax)} MM (ENDPLATE)`, 1220, 346, { align: "right", font: STU_MONO(500, 11), col: WS_C.dim });
@@ -300,7 +300,7 @@ function aeroIso(xs, ys, Z, level) {
           X.chart(90, 410, 520, 220, [{ pts: X.pts(y.beta_deg, y.yaw_moment_Nm), col: STU_COL.d, w: 2.6 }], { xl: "SIDESLIP [°]", yl: "AERO YAW MOMENT AT 20 M/S [N·M]" });
           X.chart(720, 410, 500, 220, [{ pts: X.pts(ro.roll_deg, ro.ClA), col: STU_COL.c, w: 2.6, label: "CLA" }], { xl: "ROLL [°]", yl: "CLA [M²] (FRONT WING GROUND EFFECT)", zero: false });
         } },
-      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S RIDE HEIGHTS ON THE MAP (COLOUR: SPEED) · RIGHT: AERO AXLE LOADS, BALANCE SHIFT AND STABILITY MARGIN, RIDE HEIGHT ALONG THE LAP · DOT: WHERE THE CAR IS",
+      { name: "Around a lap", needs: "lap", foot: "THE LAP SIMULATION'S RIDE HEIGHTS ON THE MAP (COLOR: SPEED) · RIGHT: AERO AXLE LOADS, BALANCE SHIFT AND STABILITY MARGIN, RIDE HEIGHT ALONG THE LAP · DOT: WHERE THE CAR IS",
         head(X) { const L = X.lap(X.st.event); if (!L) return [`Driving the ${X.st.event}…`, ""]; const c = L.channels; if (!c.heave_front_mm) return ["This lap has no ride-height channels.", ""];
           const mx = Math.max(...c.aero_front_N.map((v, k) => v + c.aero_rear_N[k]));
           const sh = c.aero_balance_shift_pts ? Math.max(...c.aero_balance_shift_pts) : null, sm = c.stability_margin_pct ? Math.min(...c.stability_margin_pct) : null;
@@ -330,11 +330,11 @@ function aeroIso(xs, ys, Z, level) {
 
 /* ---------------------------------------------------------------- 3-D: the force on every part, as arrows
    A studio3d (studiokit.js): the CFD surface, and on it an arrow per part from the solver's own time-averaged force,
-   drawn at the part's centre of pressure (export_cfd_loads.py). Chapters: the whole force, its downforce and its
+   drawn at the part's center of pressure (export_cfd_loads.py). Chapters: the whole force, its downforce and its
    drag, the surface pressure field as arrows, and the change from the straight-line run. */
 const AV_GROUPS = ["front_wing", "rear_wing", "body", "wheels", "suspension", "driver", "sidepods", "frame"];
 const avMeshGroup = (g) => (g === "roll_hoop" ? "frame" : g === "cooling" ? "sidepods" : g);
-/* the surface, translucent, coloured by pressure; shared vertex arrays across the groups */
+/* the surface, translucent, colored by pressure; shared vertex arrays across the groups */
 function avSurface(M, shown, opacity) {
   if (!M.px) { M.px = Array.from({ length: M.nV }, (_, v) => M.V[3 * v]); M.py = Array.from({ length: M.nV }, (_, v) => M.V[3 * v + 1]); M.pz = Array.from({ length: M.nV }, (_, v) => M.V[3 * v + 2]); M.tri = {};
     for (const [g, [f0, n]] of Object.entries(M.groups)) { const i = new Int32Array(n), j = new Int32Array(n), k = new Int32Array(n), c = new Float32Array(n);
@@ -359,11 +359,11 @@ function avList(X) {
 }
 studio3d({
   page: "aero", id: "aero_vectors", title: "Force vectors on every part (3-D)", short: "force vectors",
-  sub: "The saved CFD runs in 3-D: an arrow on every part of the car for the force the solver puts on it, at its centre of pressure, and the pressure on the surface as arrows. Drag to rotate, scroll to zoom.",
+  sub: "The saved CFD runs in 3-D: an arrow on every part of the car for the force the solver puts on it, at its center of pressure, and the pressure on the surface as arrows. Drag to rotate, scroll to zoom.",
   tag: (X) => `CT-17 · CFD · ${(X.ui.state || "base").toUpperCase()} · ${(avRun(X) || { parts: [] }).parts.length} PARTS`,
   view: "front34",
   load: async () => { await Promise.all([aeroMesh(), aeroParts()]); if (!AERO.parts.base) throw new Error("No part loads in this build: run  python web/export_cfd_loads.py"); return AERO; },
-  note: "Arrows: each part's time-averaged force from the CFD solver (pressure and friction), at its centre of pressure on its line of action. The surface pressure field is sampled one 32 mm cell off the surface: it under-reads the thin wing elements, so the part arrows are the loads to trust.",
+  note: "Arrows: each part's time-averaged force from the CFD solver (pressure and friction), at its center of pressure on its line of action. The surface pressure field is sampled one 32 mm cell off the surface: it under-reads the thin wing elements, so the part arrows are the loads to trust.",
   traces: async (X) => {
     const M = AERO.mesh, s = X.st.step, shown = avShown(X), tr = [];
     tr.push(...avSurface(M, shown, s === 3 ? 0.95 : 0.32));
@@ -381,11 +381,11 @@ studio3d({
     tr.push(s3Arrows(arrows, { r: 0.017, seg: 14, name: "part forces" }));
     tr.push({ type: "scatter3d", mode: "markers", x: list.map((a) => a.p.cop[0]), y: list.map((a) => a.p.cop[1]), z: list.map((a) => a.p.cop[2]), marker: { size: 2.6, color: "#ffffff", opacity: 0.9 },
       text: list.map(({ p, v }) => `<b>${p.name}</b> · ${pretty(p.group)}<br>${s === 4 ? "change: " : ""}down ${fmtN(-v[2], 1)} N · drag ${fmtN(v[0], 1)} N · side ${fmtN(v[1], 1)} N` + (s === 0 ? `<br>front axle ${fmtN(p.front_axle_N, 1)} N · rear axle ${fmtN(p.rear_axle_N, 1)} N` : "")),
-      hoverinfo: "text", name: "centres of pressure" });
+      hoverinfo: "text", name: "centers of pressure" });
     return tr;
   },
   steps: [
-    { name: "Every part", foot: "ARROW: THE PART'S WHOLE AERO FORCE (PRESSURE + FRICTION) AT ITS CENTRE OF PRESSURE · LENGTH TO SCALE · COLOUR: GROUP · HOVER A DOT FOR THE NUMBERS",
+    { name: "Every part", foot: "ARROW: THE PART'S WHOLE AERO FORCE (PRESSURE + FRICTION) AT ITS CENTER OF PRESSURE · LENGTH TO SCALE · COLOR: GROUP · HOVER A DOT FOR THE NUMBERS",
       head(X) { const t = aeroRunTotals(avRun(X)), l = avList(X); return [`${fmtN(t.down)} N of downforce and ${fmtN(t.drag)} N of drag on ${avRun(X).parts.length} parts at ${fmtN(avRun(X).speed, 1)} m/s.`,
         `The biggest single load is ${l[0] ? `${l[0].p.name} (${fmtN(l[0].n)} N)` : "–"}. Every arrow is drawn where its part's force acts, so the long arrows far forward or aft are what set the balance (${(100 * t.front_share).toFixed(1)} % front).`]; } },
     { name: "Downforce", foot: "VERTICAL PART OF EACH FORCE · ORANGE: DOWNFORCE · BLUE: LIFT · LENGTH TO SCALE",

@@ -43,6 +43,7 @@ export function bindKeys() {
     for (const c of CMDS.values()) {
       if (!c.key || c.key !== k) continue;
       if (typing && !k.startsWith("Mod")) continue;        // plain letters go to the field being edited
+      if (!commands.enabled(c.id)) continue;               // the same key may belong to another workspace's command
       e.preventDefault();
       commands.run(c.id);
       return;

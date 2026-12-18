@@ -12,7 +12,7 @@
             hatched with what lies beyond the cut, and a stepped bore's diameters and shoulder widths.
    Sheet 3  a line isometric with "CONCENTRIC HOLES" notes on holes that line up through separate walls (a clevis),
             the hole / pickup table and the notes.
-   A CAD part whose bores are modelled a little off its axes (the CT-17 upright: 1.5°) is squared to them first
+   A CAD part whose bores are modeled a little off its axes (the CT-17 upright: 1.5°) is squared to them first
    (orient.square), so the views look straight down the bores; bore sizes come from the mesh vertices, which lie on
    the true surfaces.
 
@@ -46,7 +46,7 @@ export const TOLS = { none: "None (general tolerance)", sym: "Symmetric ±", dev
 // ------------------------------------------------------------------ sources
 const loc = (fr, p) => { const d = [p[0] - fr.origin_mm[0], p[1] - fr.origin_mm[1], p[2] - fr.origin_mm[2]]; return fr.axes.map((a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2]); };
 
-/* A topology result (core.summarise) and the mesh partMesh() made of it. */
+/* A topology result (core.summarize) and the mesh partMesh() made of it. */
 export function fromTopology(r, mesh, extra = {}) {
   const m = r.meta, plate = m.slab && m.extrude ? m.slab : null;
   const pk = (m.pickups || []).filter((p) => p.role !== "off");
@@ -121,7 +121,7 @@ export function prepare(src, orient = {}) {
     for (let i = 0; i < nv; i++) { const q = mv(RF, [L[3 * i], L[3 * i + 1], L[3 * i + 2]]); L[3 * i] = q[0]; L[3 * i + 1] = q[1]; L[3 * i + 2] = q[2]; }
     holes = holes.map((h) => ({ ...h, p: mv(RF, h.p), a: mv(RF, h.a), parts: h.parts && h.parts.map((q) => mv(RF, q)) })); bosses = bosses.map((b) => ({ ...b, p: mv(RF, b.p) })); pickups = pickups.map((p) => ({ ...p, p: mv(RF, p.p) }));
   }
-  // square the views to the bores: a part modelled a little off the model axes (an upright's 1.5 degree bearing axis,
+  // square the views to the bores: a part modeled a little off the model axes (an upright's 1.5 degree bearing axis,
   // all its bores with it) is turned so its bores look straight at the front view, as a machinist sets it up
   let squared = 0;
   if (isCad && orient.square !== false && holes.length) {
@@ -139,7 +139,7 @@ export function prepare(src, orient = {}) {
   const side = holes.filter((h) => Math.abs(h.a[2]) <= 0.9);   // bores that do not face the front view
   holes = holes.filter((h) => Math.abs(h.a[2]) > 0.9);
   if (!plate) bosses = [];
-  // the turn in the front plane, then the user's spin: a CAD part keeps its model axes (it was modelled square to
+  // the turn in the front plane, then the user's spin: a CAD part keeps its model axes (it was modeled square to
   // them); a topology plate turns the line through its two holes (or pickups) farthest apart horizontal
   const ref = holes.length >= 2 ? holes.map((h) => h.p) : pickups.length >= 2 ? pickups.map((p) => p.p) : null;
   let th = 0, a = 0, b = 1;
@@ -298,7 +298,7 @@ function viewLines(M, name, res = 1400, R = VIEWS[name]) {
    a triangle mesh's own silhouette edges zig-zag and break up. */
 function outline(zb) {
   const { W, H, ps, x0, y0, depth } = zb, on = (i, j) => i >= 0 && j >= 0 && i < W && j < H && depth[i + W * j] > -Infinity, segs = [];
-  const P = (i, j) => [x0 + (i - 0.5) * ps, y0 + (j - 0.5) * ps];   // pixel centre
+  const P = (i, j) => [x0 + (i - 0.5) * ps, y0 + (j - 0.5) * ps];   // pixel center
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   for (let j = -1; j < H; j++) for (let i = -1; i < W; i++) {
     const c = [on(i, j), on(i + 1, j), on(i + 1, j + 1), on(i, j + 1)], k = c[0] | (c[1] << 1) | (c[2] << 2) | (c[3] << 3);
@@ -473,7 +473,7 @@ function boreDims(loops, ri, rc, zOf, M, Xc, Yc, known) {
 }
 
 // ------------------------------------------------------------------ one sheet, drawn three ways
-/* A sheet draws into SVG (screen, print), DXF (R12, sheet millimetres, y up) and PDF (page operators, points) at
+/* A sheet draws into SVG (screen, print), DXF (R12, sheet millimeters, y up) and PDF (page operators, points) at
    once. Elements are bracketed by begin(id …) / end(): the id goes on an SVG group, the element's edits are merged
    with its defaults (returned), a hidden one draws nothing, and a moved one is drawn offset. */
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -486,7 +486,7 @@ const DIMC = "#555";
 const PT = 72 / 25.4;
 const pf = (v) => (+v.toFixed(3)).toString();
 const rgb = (c) => { let h = String(c || "#000").replace("#", ""); if (h.length === 3) h = h.split("").map((x) => x + x).join(""); return [0, 2, 4].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3)).join(" "); };
-/* Helvetica advance widths (1/1000 em), 32..126: PDF text is set in Helvetica, so a centred text is centred there too. */
+/* Helvetica advance widths (1/1000 em), 32..126: PDF text is set in Helvetica, so a centered text is centered there too. */
 const HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
 const WIN = { "⌀": 216, "Ø": 216, "ø": 248, "±": 177, "°": 176, "×": 215, "µ": 181, "²": 178, "³": 179, "—": 151, "–": 150, "−": 45, "’": 146, "‘": 145, "“": 147, "”": 148, "•": 149, "·": 183, "¼": 188, "½": 189, "¾": 190 };
 const helvW = (s) => { let w = 0; for (const ch of String(s)) { const c = ch.charCodeAt(0); w += c >= 32 && c <= 126 ? HELV[c - 32] : ch === "⌀" || ch === "Ø" ? 778 : 556; } return w / 1000; };
@@ -689,7 +689,7 @@ function leader(S, x, y, tx, ty, draw) {
   const right = tx >= x, sx = tx + (right ? 3 : -3); S.line(tx, ty, sx, ty, 0.13, DIMC);
   draw(right ? sx + 0.8 : sx - 0.8, ty + 1, right ? "start" : "end");
 }
-/* The geometric characteristic symbols, drawn (no font has all of them), in a w x h cell centred at (cx, cy). */
+/* The geometric characteristic symbols, drawn (no font has all of them), in a w x h cell centered at (cx, cy). */
 function gsym(S, sym, cx, cy) {
   const c = "#333", w = 0.2, P = (pts, close) => S.poly(pts.map(([u, v]) => [cx + u, cy + v]), w, c, close), C = (r, u = 0, v = 0) => S.circle(cx + u, cy + v, r, w, c);
   switch (sym) {
@@ -779,7 +779,7 @@ function tolBlock(S, x, y, units) {
 // ------------------------------------------------------------------ the drawing
 const SC = [[10, "10 : 1"], [5, "5 : 1"], [4, "4 : 1"], [3, "3 : 1"], [2, "2 : 1"], [1.5, "3 : 2"], [1, "1 : 1"], [0.75, "3 : 4"], [2 / 3, "2 : 3"], [0.5, "1 : 2"], [0.4, "1 : 2.5"], [1 / 3, "1 : 3"], [0.25, "1 : 4"], [0.2, "1 : 5"], [0.1, "1 : 10"], [0.05, "1 : 20"]];
 export const SCALES = SC.map(([s, t]) => [String(+s.toFixed(4)), t]);
-export const ANNOS = { note: "Note (text)", leader: "Leader note", dim: "Linear dimension", angle: "Angle dimension", gdt: "Feature control frame (GD&T)", datum: "Datum", balloon: "Balloon", finish: "Surface finish", centerline: "Centre line" };
+export const ANNOS = { note: "Note (text)", leader: "Leader note", dim: "Linear dimension", angle: "Angle dimension", gdt: "Feature control frame (GD&T)", datum: "Datum", balloon: "Balloon", finish: "Surface finish", centerline: "Center line" };
 
 /* The holes as drawn: the part's holes with their edits, plus added ones. */
 export function editedHoles(M, ed = {}, info = DRAWING_DEFAULTS) {
@@ -804,7 +804,7 @@ export function viewSet(M, info) {
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const hname = (h) => (/^hole/i.test(h.name) ? h.name : "Hole " + h.name);
 /* Place a group of rectangles (sheet mm, [x0, y0, x1, y1] at origin 0, 0) inside the frame, clear of the reserved
-   areas: centred in the free part of the sheet if it fits there. -> [dx, dy] or null. */
+   areas: centered in the free part of the sheet if it fits there. -> [dx, dy] or null. */
 function placeRects(rects, reserved, wide = [14, 283], tall = [14, 196]) {
   const b = [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])), Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
   const bw = b[2] - b[0], bh = b[3] - b[1];
@@ -1206,7 +1206,7 @@ function annos(S, ed, sheet, geo, f, info) {
   }
 }
 
-/* The isometric view, shaded grey on white: {url (PNG), w, h, rgba} (null without a canvas). */
+/* The isometric view, shaded gray on white: {url (PNG), w, h, rgba} (null without a canvas). */
 function shaded(M, v) {
   if (typeof document === "undefined") return null;
   const zb = raster(M, v.pr, 900, VIEWS.iso, true), c = document.createElement("canvas"); c.width = zb.W; c.height = zb.H;
@@ -1231,7 +1231,7 @@ async function deflate(bytes) {
   const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"));
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
-/* pages: [{ops, imgs}] from sheets(); paper: a PAPERS key. The A4-landscape sheet is scaled to fit and centred. */
+/* pages: [{ops, imgs}] from sheets(); paper: a PAPERS key. The A4-landscape sheet is scaled to fit and centered. */
 export async function toPDF(pages, paper = "A4", title = "drawing") {
   const [PW, PH] = PAPERS[paper] || PAPERS.A4, k = Math.min(PW / 297, PH / 210), tx = ((PW - 297 * k) / 2) * PT, ty = ((PH - 210 * k) / 2) * PT;
   const enc = new TextEncoder(), objs = [];   // [bytes parts]

@@ -3,8 +3,8 @@
    findHoles(tris)        the round bores of a triangle mesh (9 numbers per triangle, any units): every patch of
                           triangles that bends smoothly round one axis, faces it from outside (a hole, not a boss)
                           and goes most of the way round; coaxial bores of one size (a clevis's two ears) are one
-                          hole, its centre between them. -> [{c, a, d, len, n, parts}] (centre, unit axis, diameter,
-                          length, triangles, the centres of the bores it is made of), largest first.
+                          hole, its center between them. -> [{c, a, d, len, n, parts}] (center, unit axis, diameter,
+                          length, triangles, the centers of the bores it is made of), largest first.
    fitHoles(pickups, holes, w)
                           the rotation R (3x3 rows, may be a mirror) and offset t that put the holes on the pickups:
                           every way three (or two) pickups' spacing matches three (two) holes' is tried, the one that
@@ -60,7 +60,7 @@ export function findHoles(tris) {
     vol += dot(a, cross(b, c)); A[t] = len(n) / 2; N.push(A[t] > 0 ? mul(n, 0.5 / A[t]) : [0, 0, 0]); C.push(mul(add(add(a, b), c), 1 / 3));
   }
   if (vol < 0) for (const n of N) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
-  // neighbours across shared edges
+  // neighbors across shared edges
   const edges = new Map();
   for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
     const i = T[3 * t + e], j = T[3 * t + (e + 1) % 3], k = i < j ? `${i}_${j}` : `${j}_${i}`;

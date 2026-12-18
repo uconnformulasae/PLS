@@ -2,7 +2,7 @@
    Loaded after app.js and uses its helpers (S, V, el, plot, table, pending, need, SUB ...).
    Every figure writes its change into S.overrides[car] like any other input, so Run simulation and the live
    preview see it:   geom:frame        the whole editable frame (nodes, tubes, sizes, materials)
-                     geom:hardpoints   {front: {point: [x, y, z]}, rear: {...}}  (metres, changed points only)
+                     geom:hardpoints   {front: {point: [x, y, z]}, rear: {...}}  (meters, changed points only)
                      geom:tracks       {autocross: file, endurance: file} */
 "use strict";
 
@@ -43,7 +43,7 @@ const numIn = (value, onchange, attrs = {}) => { const i = el("input", Object.as
 
 // ------------------------------------------------------------------ multi-view drag editor
 /* Orthographic views of 3-D points; drag a point in a view to move it in that view's two axes.
-   o.views     [{title, ax: [i, j], sign: [sx, sy]}]  screen X = sx * p[i], screen Y (up) = sy * p[j]   (metres in, mm drawn)
+   o.views     [{title, ax: [i, j], sign: [sx, sy]}]  screen X = sx * p[i], screen Y (up) = sy * p[j]   (meters in, mm drawn)
    o.points()  [{id, p: [x, y, z], label, color, fixed}]
    o.segs()    [{a, b, color, w, dash, pick}]          pick = value passed to o.onPick when the line is clicked
    o.decor(view, proj)  extra SVG markup behind everything (proj(p) -> "X Y" numbers in mm)
@@ -88,7 +88,7 @@ function viewEditor(o) {
         if (maj) lines.push(`<text x="${x + 2 * px}" y="${b[1] + b[3] - 3 * px}" font-size="${fs}" class="tick">${Math.round(x / vw.v.sign[0])}</text>`); }
       for (let y = Math.ceil(b[1] / minor) * minor; y <= b[1] + b[3]; y += minor) { const maj = Math.abs(y / step - Math.round(y / step)) < 1e-6;
         lines.push(`<line x1="${b[0]}" y1="${y}" x2="${b[0] + b[2]}" y2="${y}" class="grid${Math.abs(y) < 1e-6 ? " zero" : maj ? " major" : ""}"/>`);
-        if (maj) lines.push(`<text x="${b[0] + 3 * px}" y="${y - 2 * px}" font-size="${fs}" class="tick">${Math.round(-y / vw.v.sign[1])}</text>`); }
+        if (maj && y - b[1] > 24 * px && b[1] + b[3] - y > 18 * px) lines.push(`<text x="${b[0] + 3 * px}" y="${y - 2 * px}" font-size="${fs}" class="tick">${Math.round(-y / vw.v.sign[1])}</text>`); }
       lines.push(`<text x="${b[0] + b[2] - 4 * px}" y="${b[1] + b[3] - 14 * px}" font-size="${fs}" text-anchor="end" class="tick name">${names[0]} [mm]</text><text x="${b[0] + 3 * px}" y="${b[1] + 11 * px}" font-size="${fs}" class="tick name">${names[1]} [mm]</text>`);
       vw.gDecor.innerHTML = lines.join("") + (o.decor ? o.decor(vw.v, (p) => proj(vw.v, p), px) : "");
       vw.gSeg.innerHTML = segs.filter((g) => !g.only || g.only === vw.v.title).map((g) => {
@@ -217,7 +217,7 @@ function quickPanel(pageId) {
 
 // ------------------------------------------------------------------ frame editor
 const FR = {
-  colour: "size", selTube: null, addFrom: null, mode: "move", mirror: true,
+  color: "size", selTube: null, addFrom: null, mode: "move", mirror: true,
   _w: {},                 // per car: the working copy while it still equals the baseline
   get state() { return OV()["geom:frame"] || this._w[S.car] || (this._w[S.car] = clone(GEO().frame)); },
   base() { return GEO().frame; },
@@ -259,11 +259,11 @@ function frameMirrorMap(st) {
 }
 const SIZE_COLORS = ["#000E2F", "#2a78d6", "#eb6834", "#1baf7a", "#6250d6", "#eda100", "#e87ba4", "#008300", "#8a9099", "#5b93dc", "#b26a00", "#47526a"];
 function tubeColor(st, i, energy) {
-  if (FR.colour === "energy" && energy && energy.length === st.tubes.length) {
+  if (FR.color === "energy" && energy && energy.length === st.tubes.length) {
     const mx = Math.max(...energy, 1e-12), f = Math.sqrt(energy[i] / mx);
     return ["#c9d3e3", "#a9c8f0", "#7fadea", "#5b93dc", "#2259a8", "#0B2152"][Math.min(5, Math.floor(f * 6))];
   }
-  return FR.colour === "size" ? SIZE_COLORS[st.tubes[i].size % SIZE_COLORS.length] : "#000E2F";
+  return FR.color === "size" ? SIZE_COLORS[st.tubes[i].size % SIZE_COLORS.length] : "#000E2F";
 }
 V("chassis", "frame_edit", "Frame editor", "Drag a node in any view. Tubes joined to it follow. The beam model recomputes mass, CG and torsional stiffness.", (b, ctx) => {
   need(GEO().frame); if (GEO().frame.error) throw new Error(GEO().frame.error);
@@ -280,7 +280,7 @@ V("chassis", "frame_edit", "Frame editor", "Drag a node in any view. Tubes joine
       s.nodes[id] = p;
       const m = FR.mirror ? mir[id] : -1;
       if (m >= 0 && m !== id) s.nodes[m] = [s.nodes[m][0] + d[0], s.nodes[m][1] - d[1], s.nodes[m][2] + d[2]];
-      if (m === id) s.nodes[id][1] = old[1];                    // a centre-line node stays on the centre line
+      if (m === id) s.nodes[id][1] = old[1];                    // a center-line node stays on the center line
       stats = frameStats(s); bar.update(); frameCommit(false);
     },
     onSelect: (id) => {
@@ -306,10 +306,10 @@ V("chassis", "frame_edit", "Frame editor", "Drag a node in any view. Tubes joine
   }
   const toolbar = el("div", { class: "ctl" });
   function tools() {
-    const colour = el("select", { "aria-label": "Tube colour", onchange: () => { FR.colour = colour.value; ed.draw(); const c = CARDS.get("frame3d"); if (c) c.ctx.local(); } },
-      el("option", { value: "size" }, "Colour: tube size"), el("option", { value: "energy" }, "Colour: share of twist energy"), el("option", { value: "none" }, "Colour: none"));
-    colour.value = FR.colour;
-    toolbar.replaceChildren(colour,
+    const color = el("select", { "aria-label": "Tube color", onchange: () => { FR.color = color.value; ed.draw(); const c = CARDS.get("frame3d"); if (c) c.ctx.local(); } },
+      el("option", { value: "size" }, "Color: tube size"), el("option", { value: "energy" }, "Color: share of twist energy"), el("option", { value: "none" }, "Color: none"));
+    color.value = FR.color;
+    toolbar.replaceChildren(color,
       el("label", { class: "check" }, el("input", { type: "checkbox", checked: FR.mirror, onchange: (e) => { FR.mirror = e.target.checked; } }), "Mirror left / right"),
       el("button", { class: "btn small" + (FR.mode === "add" ? " navy" : ""), onclick: () => { FR.mode = FR.mode === "add" ? "move" : "add"; FR.addFrom = null; tools(); ed.draw(); } }, FR.mode === "add" ? "Click two nodes… (cancel)" : "Add tube"),
       el("button", { class: "btn small", title: "A new free joint next to the selected one: drag it where it is wanted, then Add tube to connect it", onclick: () => { const s = st(), from = s.nodes[ed.selected ?? 0]; s.nodes.push([from[0], from[1], from[2] + 0.08]); mir = frameMirrorMap(s); ed.draw(); ed.select(s.nodes.length - 1); frameCommit(true); } }, "Add joint"),
@@ -336,7 +336,7 @@ V("chassis", "frame_edit", "Frame editor", "Drag a node in any view. Tubes joine
     if (!S.live && !fresh) msgs.push("Turn on Live preview (top bar) to recompute stiffness and CG as you edit.");
     warn.replaceChildren(...msgs.map((m) => el("div", { class: "note warn" }, m)));
   }
-  ctx.refresh = () => { showTiles(); if (FR.colour === "energy") ed.draw(); };
+  ctx.refresh = () => { showTiles(); if (FR.color === "energy") ed.draw(); };
   ctx.local = (structural) => { stats = frameStats(st()); if (structural) mir = frameMirrorMap(st()); showTiles(); ed.draw(); bar.update(); tubeBar(); };
   tools(); showTiles(); tubeBar();
   b.append(tiles, warn, toolbar, ed.node, bar.node, tb);
@@ -400,7 +400,7 @@ V("chassis", "frame_sizes", "Tube sizes", "Each stock size used in the frame. Ch
         el("td", {}, stt.sizes[k].mass.toFixed(2)), el("td", {}, (1e3 * tubeArea(z) * (st.materials[z.material] || {}).density).toFixed(0)));
     });
     wrap.replaceChildren(el("div", { class: "tablewrap" }, el("table", { class: "edit" },
-      el("thead", {}, el("tr", {}, ["#", "section", "outer size [mm]", "radius [mm]", "wall [mm]", "material", "tubes", "total length [m]", "mass [kg]", "mass per metre [g/m]"].map((h) => el("th", {}, h)))), el("tbody", {}, rows))),
+      el("thead", {}, el("tr", {}, ["#", "section", "outer size [mm]", "radius [mm]", "wall [mm]", "material", "tubes", "total length [m]", "mass [kg]", "mass per meter [g/m]"].map((h) => el("th", {}, h)))), el("tbody", {}, rows))),
       el("div", { class: "ctl" }, el("button", { class: "btn small", onclick: () => { st.sizes.push({ shape: "round", od: 0.0254, wall: 0.0009, material: "4130 steel" }); frameCommit(true); } }, "Add a size"),
         el("span", { class: "muted" }, "Total length scales every tube of that size about its first node. Single tube lengths are in the Tubes table.")));
   };
@@ -504,7 +504,7 @@ V("suspension", "hp_edit", "Hard-point editor", "Drag a suspension point in any 
         if (HP.showFrame && GEO().frame && !GEO().frame.error) for (const [a, c] of frameInHpAxes(FR.state)) out.push({ a, b: c, color: "rgba(0,14,47,.16)", w: 3.2, nofit: true });
         for (const [a, c, kind] of G.links) if (P[a] && P[c]) out.push({ a: P[a], b: P[c], color: HP_COLORS[kind], w: kind === "arm" ? 3 : 2.4 });
         const st = (((SUB().suspension || {}).kinematics || {})[axle] || {}).static;
-        if (st && st.fv_ic_y != null && P.UPRI_LowPnt) {                   // front-view instant centre and roll-centre line (from the solver)
+        if (st && st.fv_ic_y != null && P.UPRI_LowPnt) {                   // front-view instant center and roll-center line (from the solver)
           const x = P.UPRI_LowPnt[0], ic = [x, st.fv_ic_y, st.fv_ic_z], cp = [x, w.half_track, 0];
           if (Math.abs(st.fv_ic_y) < 6) out.push({ a: cp, b: ic, color: "#8a9099", w: 1.2, dash: true, nofit: true, only: "Front view (left corner, outboard on the right)" }, { a: P.UPRI_LowPnt, b: ic, color: "#b9c0cc", w: 1, dash: true, nofit: true, only: "Front view (left corner, outboard on the right)" }, { a: P.UPRI_UppPnt, b: ic, color: "#b9c0cc", w: 1, dash: true, nofit: true, only: "Front view (left corner, outboard on the right)" });
         }
@@ -514,11 +514,11 @@ V("suspension", "hp_edit", "Hard-point editor", "Drag a suspension point in any 
         const sw = 1.4 * px, st = (((SUB().suspension || {}).kinematics || {})[axle] || {}).static || {};
         const rect = (p, q) => { const a = proj(p), c = proj(q); return `<rect x="${Math.min(a[0], c[0])}" y="${Math.min(a[1], c[1])}" width="${Math.abs(c[0] - a[0])}" height="${Math.abs(c[1] - a[1])}" rx="30" class="tire"/>`; };
         const ground = `<line x1="-99999" x2="99999" y1="0" y2="0" stroke="#7a859c" stroke-width="${sw}"/>`;
-        if (v.ax[0] === 1 && v.ax[1] === 2) {             // front view: tire section, ground, centre line, roll centre
+        if (v.ax[0] === 1 && v.ax[1] === 2) {             // front view: tire section, ground, center line, roll center
           const rc = st.rc_height != null ? proj([0, 0, st.rc_height]) : null;
           return rect([0, w.half_track - w.tire_width / 2, 0], [0, w.half_track + w.tire_width / 2, 2 * R]) + ground
             + `<line x1="0" x2="0" y1="-99999" y2="99999" stroke="#7a859c" stroke-width="${sw}" stroke-dasharray="${6 * px} ${4 * px}"/>`
-            + (rc ? `<circle cx="${rc[0]}" cy="${rc[1]}" r="${5 * px}" class="rc"/><text x="${rc[0] + 9 * px}" y="${rc[1] - 7 * px}" font-size="${11.5 * px}" class="lbl">roll centre ${(st.rc_height * 1e3).toFixed(0)} mm</text>` : "");
+            + (rc ? `<circle cx="${rc[0]}" cy="${rc[1]}" r="${5 * px}" class="rc"/><text x="${rc[0] + 9 * px}" y="${rc[1] - 7 * px}" font-size="${11.5 * px}" class="lbl">roll center ${(st.rc_height * 1e3).toFixed(0)} mm</text>` : "");
         }
         if (v.ax[0] === 0 && v.ax[1] === 2) { const [cx, cy] = proj([w.x_offset, 0, R]); return `<circle cx="${cx}" cy="${cy}" r="${R * 1e3}" class="tire"/>` + ground; }
         return rect([w.x_offset - R, w.half_track - w.tire_width / 2, 0], [w.x_offset + R, w.half_track + w.tire_width / 2, 0]);
@@ -545,7 +545,7 @@ V("suspension", "hp_edit", "Hard-point editor", "Drag a suspension point in any 
     if (k.error || !s) { tiles.replaceChildren(); warn.replaceChildren(el("div", { class: "note warn" }, k.error ? "This geometry could not be solved: " + k.error : "Kinematics are not available.")); return; }
     warn.replaceChildren(...(!S.live && OV()["geom:hardpoints"] ? [el("div", { class: "note warn" }, "Turn on Live preview (top bar) to re-solve the kinematics as you drag.")] : []));
     const T = (name, key, k2, unit, dg) => tile(name, (s[key] * k2).toFixed(dg), unit, delta(s[key] * k2, b0[key] != null ? b0[key] * k2 : null, dg, ""));
-    tiles.replaceChildren(T("Roll-centre height", "rc_height", 1e3, "mm", 1), T("Camber gain", "camber_gain_deg_per_mm", 25.4, "deg/in", 3), T("Swing-arm length", "fvsa", 1e3, "mm", 0),
+    tiles.replaceChildren(T("Roll-center height", "rc_height", 1e3, "mm", 1), T("Camber gain", "camber_gain_deg_per_mm", 25.4, "deg/in", 3), T("Swing-arm length", "fvsa", 1e3, "mm", 0),
       T("KPI", "kpi_deg", 1, "deg", 2), T("Caster", "caster_deg", 1, "deg", 2), T("Scrub radius", "scrub_radius", 1e3, "mm", 1), T("Mechanical trail", "mech_trail", 1e3, "mm", 1),
       T("Motion ratio, wheel / damper", "motion_ratio_wheel_per_damper", 1, "", 3), T("Bump steer", "bump_steer_deg_per_mm", 25.4, "deg/in", 3), T("Pull-rod angle from vertical", "pull_rod_angle_from_vertical_deg", 1, "deg", 1));
   }
@@ -555,7 +555,7 @@ V("suspension", "hp_edit", "Hard-point editor", "Drag a suspension point in any 
   b.append(tiles, warn, tabs, holder);
 }, { wide: true, blocks: ["suspension"], first: true });
 
-// ------------------------------------------------------------------ car layout (side view): CG, wheelbase, aero centres
+// ------------------------------------------------------------------ car layout (side view): CG, wheelbase, aero centers
 function layoutCard(aero) {
   return (b, ctx) => {
     const K = { m: "vehicle:mass.", g: "vehicle:geometry.", a: "vehicle:aero.components." };
@@ -563,15 +563,15 @@ function layoutCard(aero) {
     const info = el("div", { class: "coordbar" });
     const wings = aero ? ["front_wing", "rear_wing"].filter((w) => typeof cur(`${K.a}${w}.x_from_front_axle`) === "number") : [];
     const pts = () => {
-      const out = [{ id: "cg", p: [(1 - cur(K.m + "front_weight_fraction")) * L(), 0, cur(K.m + "cg_height")], label: "centre of gravity", color: "#eb6834", fixed: aero },
+      const out = [{ id: "cg", p: [(1 - cur(K.m + "front_weight_fraction")) * L(), 0, cur(K.m + "cg_height")], label: "center of gravity", color: "#eb6834", fixed: aero },
         { id: "rear", p: [L(), 0, R()], label: aero ? "rear axle" : "rear axle (drag to change the wheelbase)", color: "#2a78d6", fixed: aero }, { id: "front", p: [0, 0, R()], label: "front axle", fixed: true }];
-      for (const w of wings) out.push({ id: w, p: [-cur(`${K.a}${w}.x_from_front_axle`), 0, cur(`${K.a}${w}.z`)], label: w.replace("_", " ") + " centre of pressure", color: "#1baf7a" });
+      for (const w of wings) out.push({ id: w, p: [-cur(`${K.a}${w}.x_from_front_axle`), 0, cur(`${K.a}${w}.z`)], label: w.replace("_", " ") + " center of pressure", color: "#1baf7a" });
       return out;
     };
     const say = () => info.replaceChildren(el("span", {}, `Wheelbase ${(L() * 1e3).toFixed(0)} mm`), el("span", {}, `CG height ${(cur(K.m + "cg_height") * 1e3).toFixed(0)} mm`),
       el("span", {}, `${(100 * cur(K.m + "front_weight_fraction")).toFixed(1)} % front`), ...wings.map((w) => el("span", {}, `${w.replace("_", " ")}: ${(-cur(`${K.a}${w}.x_from_front_axle`) * 1e3).toFixed(0)} mm behind the front axle, ${(cur(`${K.a}${w}.z`) * 1e3).toFixed(0)} mm high`)));
     const ed = viewEditor({
-      views: [{ title: aero ? "Side view (front of the car on the left). Green: wing centres of pressure, drag them." : "Side view (front of the car on the left). Orange: centre of gravity. Blue: rear axle.", ax: [0, 2], sign: [1, 1] }],
+      views: [{ title: aero ? "Side view (front of the car on the left). Green: wing centers of pressure, drag them." : "Side view (front of the car on the left). Orange: center of gravity. Blue: rear axle.", ax: [0, 2], sign: [1, 1] }],
       points: pts,
       segs: () => { const p = Object.fromEntries(pts().map((q) => [q.id, q.p])), out = [{ a: [0, 0, R()], b: [L(), 0, R()], color: "#000E2F", w: 3 }, { a: [p.cg[0], 0, 0], b: p.cg, color: "#eb6834", w: 1.2, dash: true }];
         for (const w of wings) out.push({ a: [p[w][0] - 0.22, 0, p[w][2]], b: [p[w][0] + 0.22, 0, p[w][2]], color: "#1baf7a", w: 4 });
@@ -590,8 +590,8 @@ function layoutCard(aero) {
     say(); b.append(ed.node, info);
   };
 }
-V("chassis", "layout", "Car layout", "Drag the centre of gravity or the rear axle. The rules minimum wheelbase is 1525 mm.", layoutCard(false), { wide: true, cls: "low", first: true });
-V("aero", "aero_layout", "Where the aero loads act", "Drag a wing's centre of pressure fore-aft or up and down: it changes the aero balance and the pitching moment from drag.", layoutCard(true), { wide: true, cls: "low", blocks: ["aero"], first: true });
+V("chassis", "layout", "Car layout", "Drag the center of gravity or the rear axle. The rules minimum wheelbase is 1525 mm.", layoutCard(false), { wide: true, cls: "low", first: true });
+V("aero", "aero_layout", "Where the aero loads act", "Drag a wing's center of pressure fore-aft or up and down: it changes the aero balance and the pitching moment from drag.", layoutCard(true), { wide: true, cls: "low", blocks: ["aero"], first: true });
 
 // ------------------------------------------------------------------ draggable curve (IC volumetric efficiency) and gear ratios
 function curveEditor({ xs, ys, yMin, yMax, xLabel, yLabel, onChange, base }) {
@@ -638,7 +638,7 @@ V("powertrain", "gear_edit", "Gear ratios", "One slider per gear. Tractive force
 }, { car: "ic", first: true });
 
 // ------------------------------------------------------------------ event tracks
-V("overview", "trackpick", "Event tracks", "Which centre line each event is driven on. Press Run simulation after changing one.", (b) => {
+V("overview", "trackpick", "Event tracks", "Which center line each event is driven on. Press Run simulation after changing one.", (b) => {
   const files = need(GEO().tracks), choice = Object.assign({}, GEO().track_choice, OV()["geom:tracks"] || {});
   const row = (e) => {
     const opts = files.filter((f) => f.startsWith(e));
@@ -657,7 +657,7 @@ V("overview", "trackpick", "Event tracks", "Which centre line each event is driv
 // ------------------------------------------------------------------ numbers for every joint
 const hpTables = () => { for (const id of ["hp_table", "hp_links"]) { const c = CARDS.get(id); if (c && c.ctx.local) c.ctx.local(); } };
 const hpRefresh = () => { const c = CARDS.get("hp_edit"); if (c && c.ctx.local) c.ctx.local(); hpTables(); pending(); };
-V("suspension", "hp_table", "Hard points by number", "Every suspension point of the axle chosen in the editor, in millimetres (x forward from the front axle, y outboard, z up). Type a value to move the point.", (b, ctx) => {
+V("suspension", "hp_table", "Hard points by number", "Every suspension point of the axle chosen in the editor, in millimeters (x forward from the front axle, y outboard, z up). Type a value to move the point.", (b, ctx) => {
   const G = need(GEO().hardpoints), wrap = el("div"); b.append(wrap);
   ctx.local = () => {
     const axle = HP.axle, P = hpPoints(axle), ed = ((OV()["geom:hardpoints"] || {})[axle]) || {};
@@ -683,7 +683,7 @@ V("suspension", "hp_links", "Link lengths", "Each member's length between its tw
   };
   ctx.local();
 }, { wide: true });
-V("chassis", "frame_nodes", "Frame joints by number", "Every joint of the frame in millimetres (x rearward from the front axle, y to the right, z up). Type a value to move it.", (b, ctx) => {
+V("chassis", "frame_nodes", "Frame joints by number", "Every joint of the frame in millimeters (x rearward from the front axle, y to the right, z up). Type a value to move it.", (b, ctx) => {
   need(GEO().frame); const wrap = el("div"); b.append(wrap);
   const after = () => { const c = CARDS.get("frame_edit"); frameCommit(true); if (c) c.ctx.local(true); };
   ctx.local = () => {
@@ -716,7 +716,7 @@ V("aero", "airfoil", "Wing elements, one at a time", "F1 to F3 and R1 to R4, eac
   const what = (k) => (state[k].coords ? "pasted coordinates" : state[k].section ? state[k].section : els[k].source === "cad" ? "cut from the CAD" : els[k].section);
   const show = () => {
     const c = state[AF.i], r = c.result, shape = plotDiv("short"), cp = plotDiv("short"), curve = plotDiv("short");
-    out.replaceChildren(el("div", { class: "kpis" }, tile("Lift coefficient", fmt(r.cl, 3), ""), tile("Lift per metre of span", fmt(r.lift_N_per_m, 3), "N/m", `${fmt(r.lift_N_per_m / 9.81, 3)} kgf/m at ${c.speed} m/s`),
+    out.replaceChildren(el("div", { class: "kpis" }, tile("Lift coefficient", fmt(r.cl, 3), ""), tile("Lift per meter of span", fmt(r.lift_N_per_m, 3), "N/m", `${fmt(r.lift_N_per_m / 9.81, 3)} kgf/m at ${c.speed} m/s`),
       tile("Lift-curve slope", fmt(r.cl_per_deg, 3), "per deg"), tile("Zero-lift angle", fmt(r.alpha_zero_lift_deg, 3), "deg"), tile("Moment about ¼ chord", fmt(r.cm_quarter_chord, 3), ""),
       tile("Lowest pressure coefficient", fmt(r.min_cp, 3), ""), tile("Thickness", fmt(r["thickness_%"], 3), "% chord"), tile("Reynolds number", (r.reynolds / 1e3).toFixed(0) + "k", "")),
       el("div", { class: "grid inner" }, el("div", {}, el("div", { class: "sub" }, "Section shape (chord = 1)"), shape), el("div", {}, el("div", { class: "sub" }, "Pressure along the chord (suction up)"), cp), el("div", {}, el("div", { class: "sub" }, "Lift coefficient against angle"), curve)));
@@ -867,7 +867,7 @@ V("aero", "wingstack", "Wing stacks: the elements working together", "The elemen
   const W = need(GEO().wing_stacks); if (W.error) throw new Error(W.error);
   const rho = GEO().air_density || 1.12, out = el("div"), ctl = el("div", { class: "ctl" }), ctl2 = el("div", { class: "ctl" }), est = el("div");
   const zones = () => W.zones;
-  const zname = (z) => `${z.wing === "front_wing" ? "Front wing" : "Rear wing"}, ${(z.y[0] * 1e3).toFixed(0)} to ${(z.y[1] * 1e3).toFixed(0)} mm from the centre line: ${z.elements.join(" + ")}`;
+  const zname = (z) => `${z.wing === "front_wing" ? "Front wing" : "Rear wing"}, ${(z.y[0] * 1e3).toFixed(0)} to ${(z.y[1] * 1e3).toFixed(0)} mm from the center line: ${z.elements.join(" + ")}`;
   const edited = () => WS.speed !== 15 || WS.dz !== 0 || !WS.ground || Object.values(WS.dAngle).some((v) => v);
   const key = (k) => JSON.stringify([k, WS.speed, WS.dz, WS.ground, WS.dAngle]);
   const result = (k) => (edited() ? WS.cache[key(k)] : zones()[k].result);
@@ -892,14 +892,14 @@ V("aero", "wingstack", "Wing stacks: the elements working together", "The elemen
       estimate();
     } catch (e) { out.replaceChildren(el("div", { class: "err" }, String(e.message || e))); setStatus("The wing stack could not be solved: " + (e.message || e), "err"); }
   };
-  /* Whole-wing figure: each zone's load per metre times its width (a strip estimate), next to the 3-D CFD run. */
+  /* Whole-wing figure: each zone's load per meter times its width (a strip estimate), next to the 3-D CFD run. */
   const estimate = async () => {
     const zs = zones(), rs = []; for (let k = 0; k < zs.length; k++) rs.push(await solve(k));
     const sum = (w) => zs.reduce((a, z, k) => a + (z.wing === w ? rs[k].downforce_N_per_m * z.width : 0), 0);
     let cfd = null; try { const base = await getJSON("assets/data/cfd/base.json"), t = base.group_table, gi = t.columns.indexOf("group"), di = t.columns.findIndex((c) => c.startsWith("downforce"));
       cfd = { speed: base.speed, f: t.rows.find((r) => r[gi] === "front_wing")[di], r: t.rows.find((r) => r[gi] === "rear_wing")[di] }; } catch (e) { cfd = null; }
     const sc = cfd ? (cfd.speed / WS.speed) ** 2 : 1, rows = [["Front wing", sum("front_wing")], ["Rear wing", sum("rear_wing")]].map(([n, v], i) => [n, +v.toFixed(0), cfd ? +(v * sc).toFixed(0) : null, cfd ? +(i ? cfd.r : cfd.f).toFixed(0) : null, cfd ? +((v * sc) / (i ? cfd.r : cfd.f)).toFixed(1) : null]);
-    est.replaceChildren(el("div", { class: "sub", style: "margin-top:10px" }, "Whole wing: every zone's load per metre times its width"),
+    est.replaceChildren(el("div", { class: "sub", style: "margin-top:10px" }, "Whole wing: every zone's load per meter times its width"),
       table({ columns: [`wing`, `this model at ${WS.speed} m/s [N]`, cfd ? `this model at ${cfd.speed} m/s [N]` : "", cfd ? `3-D CFD run at ${cfd.speed} m/s [N]` : "", cfd ? "this model ÷ CFD" : ""], rows }));
   };
   const controls = () => {

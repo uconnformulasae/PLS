@@ -22,7 +22,7 @@ const rot = (fr, v) => fr.axes.map((a) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2
 const unit3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 
 /* Which elements of the grid lie inside a closed triangle mesh (local mm): parity of crossings along +w through each
-   column centre. Open or overlapping meshes give stripes; the caller reports how much of the grid came out solid. */
+   column center. Open or overlapping meshes give stripes; the caller reports how much of the grid came out solid. */
 function voxelize(tris, g) {
   const { nx, ny, nz, h, lo } = g, cols = Array.from({ length: nx * ny }, () => []);
   for (let t = 0; t < tris.length; t += 9) {
@@ -218,7 +218,7 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     return f;
   });
   /* ---- regions placed by hand (manufacturing controls): keep = solid, empty = void (room for a bolt head, a tool, a
-     neighbouring part), within the design space. A ball {shape: "ball", c_mm (car axes), r_mm} or a box along the part's
+     neighboring part), within the design space. A ball {shape: "ball", c_mm (car axes), r_mm} or a box along the part's
      axes {shape: "box", c_mm, size_mm: [u, v, w]}. The bosses round the pickups stay solid whatever an empty region says. */
   let frozenEls = 0;
   for (const z of frozen || []) {
@@ -231,7 +231,7 @@ export function buildProblem({ part, space, caseIdx, targetElements = 8000, mate
     }
   }
   let nact = 0, npas = 0; for (let e = 0; e < ne; e++) if (mask[e]) { nact++; if (passive[e] === 1) npas++; }
-  // the bosses are kept whatever the volume fraction: too little left for the members leaves them grey and cut off
+  // the bosses are kept whatever the volume fraction: too little left for the members leaves them gray and cut off
   const bossFrac = npas / Math.max(1, nact), least = Math.ceil((bossFrac + 0.06) * 100) / 100;
   if (volfrac < least) throw new Error(`the pickups' bosses alone are ${(100 * bossFrac).toFixed(0)} % of this design space: keep at least ${(100 * least).toFixed(0)} % (or make the room around the pickups smaller)`);
   const spec = { nx, ny, nz, h: h / 1e3, mask, passive, fixed, loads, E: material.E_GPa * 1e9, nu: material.nu, volfrac, minVolfrac: least, rmin: member_mm > 0 ? Math.max(1.1, member_mm / (2 * h)) : rmin, penal: 3, move: 0.1,

@@ -1,5 +1,5 @@
 /* Race (Phase 7): ghost race of up to four cars on one event, each driven along its own simulated lap
-   (time t and distance s along the centre line, from the lap simulation; the same line for every car, so the
+   (time t and distance s along the center line, from the lap simulation; the same line for every car, so the
    race shows where one car gains on the other, not a racing line). Entrants: your last run, the baseline, and any
    car in the Garage (simulated on demand). shell.js shows RACE.page() for the Race section. */
 const RACE = (() => {
@@ -75,7 +75,7 @@ const RACE = (() => {
       el("div", { class: "rc-stage" }, el("div", { class: "rc-track" }, cv, hud), board),
       el("div", { class: "rc-controls" }, play, restart, el("span", { class: "lbl" }, "Speed"), spd, el("span", { class: "lbl" }, "Camera"), cam, scrub, clock),
       chartWrap,
-      el("p", { class: "rc-note" }, "Each car is its own lap simulation along the event's centre line: the race shows where one car gains on another (braking, cornering, traction, top speed), not a racing line. Gaps under 0.1 % of the lap are inside the model's resolution and are called too close to call."));
+      el("p", { class: "rc-note" }, "Each car is its own lap simulation along the event's center line: the race shows where one car gains on another (braking, cornering, traction, top speed), not a racing line. Gaps under 0.1 % of the lap are inside the model's resolution and are called too close to call."));
 
     // load the entrants, then start the view
     const ents = st.picks.map((k) => entrant(k));
@@ -125,7 +125,7 @@ const RACE = (() => {
       ctx.strokeStyle = "rgba(255,255,255,.045)"; ctx.lineWidth = 1;
       const g = 10 * camNow.sc, [ox, oy] = P(0, 0);
       if (g > 6) { for (let x = ((ox % g) + g) % g; x < W; x += g) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = ((oy % g) + g) % g; y < H; y += g) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
-      // track ribbon (3 m wide), edges and centre line
+      // track ribbon (3 m wide), edges and center line
       const path = () => { ctx.beginPath(); xs.forEach((x, i) => { const [a, b] = P(x, ys[i]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); };
       ctx.lineJoin = ctx.lineCap = "round";
       path(); ctx.strokeStyle = "rgba(255,255,255,.16)"; ctx.lineWidth = Math.max(6, 4.2 * camNow.sc); ctx.stroke();
@@ -134,7 +134,7 @@ const RACE = (() => {
       // start / finish
       { const [a, b] = P(xs[0], ys[0]), hd = Math.atan2(ys[3] - ys[0], xs[3] - xs[0]), w = Math.max(8, 2.4 * camNow.sc);
         ctx.save(); ctx.translate(a, b); ctx.rotate(-hd + Math.PI / 2); for (let i = -3; i < 3; i++) { ctx.fillStyle = i % 2 ? "#fff" : "#000e2f"; ctx.fillRect(i * w / 3, -3, w / 3, 6); } ctx.restore(); }
-      // trails (speed coloured) and cars
+      // trails (speed colored) and cars
       states.forEach((s, i) => {
         const tr = trail[i]; if (!tr.length || tr[tr.length - 1].t < st.t - 1e-6) tr.push({ x: s.x, y: s.y, v: s.v, t: st.t }); while (tr.length && tr[0].t < st.t - 2.5) tr.shift(); if (tr.length && tr[tr.length - 1].t > st.t) tr.length = 0;
         for (let j = 1; j < tr.length; j++) { const [a, b] = P(tr[j - 1].x, tr[j - 1].y), [c, d] = P(tr[j].x, tr[j].y); ctx.strokeStyle = speedCol((tr[j].v - vmin) / ((vmax - vmin) || 1)); ctx.globalAlpha = j / tr.length; ctx.lineWidth = Math.max(2, 0.9 * camNow.sc); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }

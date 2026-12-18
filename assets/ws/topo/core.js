@@ -24,7 +24,7 @@ export const MAKE = { free: "Any 3-D shape (cast, printed)", plate: "Machined fr
 export const MAKE_NOTE = "Machined from plate: every column of elements along the part's third axis (the rocker's pivot axis) is solid or empty together, so the result is a 2.5-D profile you can mill or water-jet. It is less stiff than a free 3-D shape of the same mass, and needs a few elements through each plate (a finer mesh).";
 export const ROLES = { support: "held", load: "loaded", boss: "kept solid", off: "ignored" };
 export const UNITS = { mm: 1, m: 1000, in: 25.4 };
-export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminium 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 },
+export const DEFAULT_MATS = { "al7075-t6": { name: "Aluminum 7075-T6", E_GPa: 71.7, nu: 0.33, rho: 2810, yield_MPa: 503 },
   "cf-twill-qi": { name: "Carbon 2x2 twill 3K 193 g/m², 50 in (Soller Composites), wet layup, quasi-isotropic", E_GPa: 39, nu: 0.3, rho: 1430, yield_MPa: 280 } };
 /* Carbon laminates (keys cf-*): in-plane properties of a quasi-isotropic layup, so a plate part (Machined from plate)
    cut from carbon sheet; the "yield" is a design allowable. Through the thickness a laminate is much weaker. */
@@ -33,7 +33,7 @@ export const isComposite = (key) => /^cf-/.test(key || "");
 export const matsOf = (loads) => resinMats(loads?.materials || DEFAULT_MATS);
 export const OPT_VERSION = 2;
 export const defaultOpt = () => ({ v: OPT_VERSION, part: "rocker", axle: "front", space: "box", pad: 8, thick: 12.7, material: "al7075-t6", volfrac: 0.25, res: 8000, rmin: 3, maxit: 200, goal: "stiff", sf: 2, umax: 0, fmin: 0, member_mm: 0, frozen: [], extra: [], sym: [false, false, false], pull: null, extrude: true,
-  off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, colour: "density", caseOn: null, byPart: {}, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
+  off: [0, 0, 0], mirror: false, iso: 0.5, smooth: true, color: "density", caseOn: null, byPart: {}, roles: {}, boss: {}, view: { space: true, result: true, picks: true, arrows: true }, showCase: 0 });
 /* The options with the ones saved in the browser. Settings saved before the plate design space (version 1) keep the
    part, loads and view but take the new solver settings (volume fraction, mesh, filter, plate), which they predate. */
 export function withSaved(saved) {
@@ -104,7 +104,7 @@ export function placePoint(o, custom, part, role, p, n = null) {
   const e = { for: part.key, name: `your ${role === "load" ? "force" : "fixture"} ${n0}`, role, p_mm: at, boss_mm: 8, ...(F ? { F, M: [0, 0, 0], own: false } : {}) };
   o.extra = [...(o.extra || []), e]; return e;
 }
-/* A CAD body fitted to the part's pickups by its holes (fitCad): each matched pickup moves onto its hole's centre and
+/* A CAD body fitted to the part's pickups by its holes (fitCad): each matched pickup moves onto its hole's center and
    takes the hole's axis, diameter and length, so its boss, support or load is on the body's own bore. */
 function onHoles(part, cad, o) {
   const fit = o.place; if (!cad || !fit?.pairs || fit.for !== part.key) return part;
@@ -158,26 +158,26 @@ export function fitCad(part, cad, o) {
   return o.place;
 }
 /* Place a CAD body for the part being designed, once per part (a new body or new units clear o.place): fitted by its
-   holes, else centred on the pickups. Returns the fit, {none: true}, or null when nothing was to be done. */
+   holes, else centered on the pickups. Returns the fit, {none: true}, or null when nothing was to be done. */
 export function autoPlace(part, cad, o) {
   if (!cad || o.space !== "cad" || !part || !part.key || o.place?.for === part.key) return null;
   const f = fitCad(part, cad, o); if (f) return f;
-  o.place = { for: part.key, none: true }; o.off = centreOffset(part, cad, o);
+  o.place = { for: part.key, none: true }; o.off = centerOffset(part, cad, o);
   return o.place;
 }
 /* How the 3-D views show the part: in its own axes (u, v, w: the frame's axes, w the pin axis / plate normal) with
-   (0, 0, 0) at the middle of its pickups, so it sits square and centred whatever its place on the car; or, inCar, in car
+   (0, 0, 0) at the middle of its pickups, so it sits square and centered whatever its place on the car; or, inCar, in car
    axes as it sits on the car, (0, 0, 0) the car's origin. p: a point to view coordinates, v: a vector, M: the 4x4
-   (row-major) of p, centre: that middle in car axes. */
+   (row-major) of p, center: that middle in car axes. */
 export function viewFrame(part, inCar) {
-  const I = { p: (q) => q, v: (q) => q, car: true, M: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], centre: [0, 0, 0], labels: ["x", "y", "z"] };
+  const I = { p: (q) => q, v: (q) => q, car: true, M: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], center: [0, 0, 0], labels: ["x", "y", "z"] };
   I.inv = (q) => q;
   if (inCar || !part?.frame) return I;
   const A = part.frame.axes, P = part.pickups.filter((q) => q.role !== "off").map((q) => q.p_mm);
   if (!P.length) return I;
   const c = [0, 1, 2].map((k) => (Math.min(...P.map((p) => p[k])) + Math.max(...P.map((p) => p[k]))) / 2);
   const v = (q) => A.map((a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2]), t = v(c).map((x) => -x);
-  return { p: (q) => v([q[0] - c[0], q[1] - c[1], q[2] - c[2]]), v, car: false, centre: c, labels: ["u", "v", "w"],
+  return { p: (q) => v([q[0] - c[0], q[1] - c[1], q[2] - c[2]]), v, car: false, center: c, labels: ["u", "v", "w"],
     inv: (q) => [0, 1, 2].map((k) => c[k] + A[0][k] * q[0] + A[1][k] * q[1] + A[2][k] * q[2]),
     M: [A[0][0], A[0][1], A[0][2], t[0], A[1][0], A[1][1], A[1][2], t[1], A[2][0], A[2][1], A[2][2], t[2], 0, 0, 0, 1] };
 }
@@ -187,7 +187,7 @@ export function placeNote(part, cad, o) {
   const n = holesOf(cad).length, p = o.place, holes = `${n} round hole${n === 1 ? "" : "s"}`;
   if (!part?.key) return `${holes} found in the body${n ? ": Pickups from its holes puts a pickup on each" : ""}.`;
   if (p?.pairs && p.for === part.key) return `Fitted by its holes: ${p.matched} of ${p.of} pickups on a hole of the body, ${fmtMm(p.rms)} mm apart (rms)${p.mirror ? ", mirrored" : ""}. Their bosses, supports and loads are on those bores.`;
-  return `${holes} found; none spaced like the pickups, so the body is centred on them: line it up by hand.`;
+  return `${holes} found; none spaced like the pickups, so the body is centered on them: line it up by hand.`;
 }
 const fmtMm = (v) => (v < 0.1 ? v.toFixed(2) : v.toFixed(1));
 /* A custom part's pickups from the CAD body's holes as it sits: the largest held, the rest loaded (type the forces). */
@@ -195,8 +195,8 @@ export function pickupsFromHoles(cad, o) {
   return cadHoles(cad, o).slice(0, 12).map((h, i) => ({ name: `hole ${i + 1} (⌀${+h.d.toFixed(1)})`, p_mm: h.c.map((v) => +v.toFixed(2)), boss_mm: +Math.max(4, 0.5 * h.d + Math.max(2, 0.25 * h.d)).toFixed(1),
     role: i === 0 ? "support" : "load", F: i === 0 ? undefined : [0, 0, -500], M: i === 0 ? undefined : [0, 0, 0], axis: h.a.map((v) => +v.toFixed(5)), hole_mm: +h.d.toFixed(3), len_mm: +h.len.toFixed(3) }));
 }
-/* The offset that puts the CAD body's centre on the pickups' centre. */
-export function centreOffset(part, cad, o) {
+/* The offset that puts the CAD body's center on the pickups' center. */
+export function centerOffset(part, cad, o) {
   const t = cadTris(cad, Object.assign({}, o, { off: [0, 0, 0] })), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], t[i + k]); hi[k] = Math.max(hi[k], t[i + k]); }
   const P = part.pickups.filter((q) => q.role !== "off").map((q) => q.p_mm), plo = [0, 1, 2].map((k) => Math.min(...P.map((p) => p[k]))), phi = [0, 1, 2].map((k) => Math.max(...P.map((p) => p[k])));
@@ -263,9 +263,9 @@ export function fitVerify(loads, o, custom, vcad, car, vo) {
   const tmp = verifyOpt(o, vo); const f = fitCad(part, vcad, tmp); if (!f) return null;
   Object.assign(vo, { place: tmp.place, off: tmp.off, mirror: tmp.mirror }); return f;
 }
-/* The verified part's summary: as summarise, with the mass of the body itself (its triangles' volume, not the voxels). */
-export function summariseVerify(P, out, vcad, vo, o) {
-  const r = summarise(P, out), t = cadTris(vcad, verifyOpt(o, vo));
+/* The verified part's summary: as summarize, with the mass of the body itself (its triangles' volume, not the voxels). */
+export function summarizeVerify(P, out, vcad, vo, o) {
+  const r = summarize(P, out), t = cadTris(vcad, verifyOpt(o, vo));
   let v = 0; for (let i = 0; i < t.length; i += 9) v += t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6]);
   const body_g = Math.abs(v / 6) * P.mat.rho * 1e-6;
   return Object.assign(r, { verify: true, voxel_g: r.mass_g, mass_g: body_g > 0 ? body_g : r.mass_g, name: vcad.name });
@@ -286,7 +286,7 @@ export function gridValues(P, xPhys) {
   return val;
 }
 /* The final part as a surface (car axes, mm): a plate design is the machined profile through the plate (flat faces,
-   round bores); anything else the iso-surface of the densities, smoothed. scal: per element value for colour. */
+   round bores); anything else the iso-surface of the densities, smoothed. scal: per element value for color. */
 export function partMesh(r, o = {}, scal = null) {
   const m = r.meta;
   if (m.slab && m.extrude) return machined(m.grid, m.frame, r.val, m.slab, m.pickups, scal);
@@ -294,7 +294,7 @@ export function partMesh(r, o = {}, scal = null) {
   if (o.smooth !== false) smooth(mesh, 6, 0.5, -0.53);
   return mesh;
 }
-export function summarise(P, out) {
+export function summarize(P, out) {
   const { meta, mat } = P, h3 = (meta.grid.h_mm / 1e3) ** 3, ne = meta.grid.nx * meta.grid.ny * meta.grid.nz;
   const val = new Float32Array(ne); out.act.forEach((e, a) => { val[e] = out.xPhys[a]; });
   let solid = 0; for (const v of out.xPhys) if (v > 0.5) solid++;

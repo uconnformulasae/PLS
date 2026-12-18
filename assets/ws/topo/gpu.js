@@ -96,9 +96,9 @@ const K = {
       for (var pp = 0u; pp < 8u; pp++) { let a = ne[pp * p.b + n]; if (a >= 0) { v += s[a] * KE((3u * pp + r) * 25u); } }
       iD[d] = select(1.0, 1.0 / v, fr[d] > 0.0 && v > 0.0); }`,
   // Galerkin from the fine level without its matrix. One workgroup per coarse node c; thread o (< 27) owns the coarse
-  // operator's block toward the neighbour in slot o. For each child i of c, the 27 blocks between i and its fine
-  // neighbours are first summed from the elements they share, once, into workgroup memory (thread oo builds block oo);
-  // then every thread adds the ones whose fine node interpolates from its coarse neighbour. Held rows and columns drop
+  // operator's block toward the neighbor in slot o. For each child i of c, the 27 blocks between i and its fine
+  // neighbors are first summed from the elements they share, once, into workgroup memory (thread oo builds block oo);
+  // then every thread adds the ones whose fine node interpolates from its coarse neighbor. Held rows and columns drop
   // out through the free weights.
   gal0: `@group(0) @binding(1) var<storage, read> ne: array<i32>;
     @group(0) @binding(2) var<storage, read> s: array<f32>;
@@ -109,7 +109,7 @@ const K = {
     @group(0) @binding(7) var<storage, read> nbC: array<i32>;
     @group(0) @binding(8) var<storage, read_write> AC: array<f32>;
     var<workgroup> blk: array<f32, 243>;
-    var<workgroup> wj: array<f32, 81>;      // the fine neighbour's free weights, w * free (per component)
+    var<workgroup> wj: array<f32, 81>;      // the fine neighbor's free weights, w * free (per component)
     var<workgroup> jn: array<i32, 27>;
     var<workgroup> e0: u32; var<workgroup> e1: u32;
     @compute @workgroup_size(32) fn main(@builtin(local_invocation_id) l: vec3<u32>, @builtin(workgroup_id) w: vec3<u32>) {
@@ -120,7 +120,7 @@ const K = {
       var acc = array<f32, 9>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
       for (var e = ea; e < eb; e++) {
         let i = chw[p.c + 2u * e]; let wi = bitcast<f32>(chw[p.c + 2u * e + 1u]);
-        // thread oo builds the block between i and its neighbour oo
+        // thread oo builds the block between i and its neighbor oo
         if (o < 27u) {
           let j = nbF[o * p.d + i]; jn[o] = j;
           var A = array<f32, 9>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);

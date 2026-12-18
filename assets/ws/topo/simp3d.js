@@ -6,7 +6,7 @@
    i + (nx+1) (j + (ny+1) k). Only the nodes of the design space get degrees of freedom (3 per node, compact numbering).
    Optimizer: minimum summed compliance of every load case at a volume fraction of the design space; modified SIMP
    (E = Emin + x^p (E0 - Emin)), density filter of radius rmin elements, Heaviside projection with continuation (beta
-   doubles from 1 to betaMax as the design settles, so the result comes out solid / void instead of grey),
+   doubles from 1 to betaMax as the design settles, so the result comes out solid / void instead of gray),
    optimality-criteria update. Optional extrusion (2.5-D, a part machined from plate): every column of elements along
    one grid axis shares one design variable, so the profile is the same through the thickness.
    Solver: conjugate gradients preconditioned by a geometric multigrid V-cycle (Galerkin coarse operators P^T K P,
@@ -102,7 +102,7 @@ function cornerOps(nu, compatible = false) {
     return E;
   });
 }
-// stencil slot of node q seen from node p of the same element (27 = 3 x 3 x 3 neighbour offsets, 13 = itself)
+// stencil slot of node q seen from node p of the same element (27 = 3 x 3 x 3 neighbor offsets, 13 = itself)
 const PQ = new Int8Array(64);
 for (let p = 0; p < 8; p++) for (let q = 0; q < 8; q++) PQ[8 * p + q] = (OFF[q][0] - OFF[p][0] + 1) + 3 * (OFF[q][1] - OFF[p][1] + 1) + 9 * (OFF[q][2] - OFF[p][2] + 1);
 
@@ -138,7 +138,7 @@ export function setup(spec) {
 
   /* design variables: one per element, or one per column along the extrusion axis. A symmetry plane (spec.sym[d]: the
      grid's mid-plane across axis d) makes an element and its mirror image share a variable: each position is folded
-     onto the half nearer the origin, for the variables and for the filter's neighbours alike. */
+     onto the half nearer the origin, for the variables and for the filter's neighbors alike. */
   const ext = spec.extrude === 0 || spec.extrude === 1 || spec.extrude === 2 ? spec.extrude : null;
   const ijk = (e) => [e % nx, Math.floor(e / nx) % ny, Math.floor(e / (nx * ny))];
   const dims = [nx, ny, nz], vdims = ext === null ? dims : dims.map((n, d) => (d === ext ? 1 : n));
@@ -178,7 +178,7 @@ export function setup(spec) {
   const nfree = passive.reduce((n, p) => n + (p === 0 ? 1 : 0), 0), nsolid = passive.reduce((n, p) => n + (p === 1 ? 1 : 0), 0);
   const vf = Math.min(0.95, Math.max(0.02, (spec.volfrac * nact - nsolid) / Math.max(1, nfree)));
   const x = new Float64Array(nvar).fill(vf), xT = new Float64Array(nvar), xPhys = new Float64Array(nact);
-  /* A pull (demold) direction for a cast or moulded part (spec.pull = {axis, dir: 1, -1 or 0 for both ways}), along a
+  /* A pull (demold) direction for a cast or molded part (spec.pull = {axis, dir: 1, -1 or 0 for both ways}), along a
      grid axis other than the extrusion's: the variables in lines along the axis ("chains", in order), and on each line
      a position is solid when anything beyond it toward the die's side is (one-sided: the tool leaves in +dir, so material
      must be backed all the way to the far face) or, both ways, when there is material on both sides of it (no hollow
@@ -259,8 +259,8 @@ function physical(m, x, xT, xPhys) {
 }
 
 // ---------------------------------------------------------------- stiffness, multigrid
-/* A level: nN nodes with integer grid coordinates, the 27-neighbour table and 3 x 3 blocks (nN x 27 x 9). */
-function neighbours(nN, coords) {
+/* A level: nN nodes with integer grid coordinates, the 27-neighbor table and 3 x 3 blocks (nN x 27 x 9). */
+function neighbors(nN, coords) {
   let mx = [0, 0, 0]; for (let n = 0; n < nN; n++) for (let d = 0; d < 3; d++) mx[d] = Math.max(mx[d], coords[3 * n + d]);
   const sx = mx[0] + 1, sy = mx[1] + 1, sz = mx[2] + 1, at = new Int32Array(sx * sy * sz).fill(-1);
   for (let n = 0; n < nN; n++) at[coords[3 * n] + sx * (coords[3 * n + 1] + sy * coords[3 * n + 2])] = n;
@@ -324,7 +324,7 @@ export function buildHierarchy(m, gpu = false) {
   let coords = m.coords, nN = m.nN, free = new Float64Array(m.ndof);
   for (let d = 0; d < m.ndof; d++) free[d] = m.fixed[d] ? 0 : 1;
   for (;;) {
-    const { nb, size } = neighbours(nN, coords);
+    const { nb, size } = neighbors(nN, coords);
     const L = { nN, ndof: 3 * nN, coords, nb, size, A: gpu ? null : new Float64Array(243 * nN), free, invD: gpu ? null : new Float64Array(3 * nN),
       r: gpu ? null : new Float64Array(3 * nN), x: gpu ? null : new Float64Array(3 * nN), t: gpu ? null : new Float64Array(3 * nN) };
     levels.push(L);
@@ -354,7 +354,7 @@ export function buildHierarchy(m, gpu = false) {
   C.bw = 3 * bw + 2; if (!gpu) C.band = new Float64Array(C.ndof * (C.bw + 1));
   m.mg = levels;
 }
-/* Coarse operators P^T A P down the hierarchy, then the coarsest factorisation. */
+/* Coarse operators P^T A P down the hierarchy, then the coarsest factorization. */
 function galerkin(m) {
   const lv = m.mg;
   for (let l = 0; l + 1 < lv.length; l++) {
@@ -403,7 +403,7 @@ function galerkin(m) {
   factorCoarse(lv[lv.length - 1]);
 }
 /* Largest eigenvalue of D^-1 A (power iteration, a little over-estimated): the Jacobi smoother's damping is set from
-   it, as a fixed damping diverges on the stiff edge nodes of a voxelised CAD body. */
+   it, as a fixed damping diverges on the stiff edge nodes of a voxelized CAD body. */
 function spectral(L, its = 12) {
   const n = L.ndof, v = new Float64Array(n), w = L.t;
   let s = 12345; for (let d = 0; d < n; d++) { s = (s * 16807) % 2147483647; v[d] = s / 2147483647 - 0.5; }
@@ -447,7 +447,7 @@ function solveCoarse(C, b, x) {
   for (let j = 0; j < n; j++) { x[j] /= B[j * W]; const v = x[j], imax = Math.min(n - 1, j + bw); for (let i = j + 1; i <= imax; i++) x[i] -= B[j * W + (i - j)] * v; }
   for (let j = n - 1; j >= 0; j--) { let s = x[j]; const imax = Math.min(n - 1, j + bw); for (let i = j + 1; i <= imax; i++) s -= B[j * W + (i - j)] * x[i]; x[j] = s / B[j * W]; }
 }
-/* Multigrid settings, tuned on voxelised CAD rockers (thin clevis plates): a Chebyshev smoother of degree 3 over
+/* Multigrid settings, tuned on voxelized CAD rockers (thin clevis plates): a Chebyshev smoother of degree 3 over
    [rho / 30, rho] of D^-1 A, and a W-cycle (two coarse corrections per level). Damped Jacobi needs 3-10x more CG
    iterations there; a fixed Jacobi damping diverges on the stiff edge nodes. */
 let NU = 2, OMEGA = 4 / 3, SMOOTH = "cheb", CHEB = 3, CHEB_LO = 30, GAMMA = 2;
@@ -618,8 +618,8 @@ export function design(m, ces, disp = null) {
     physical(m, x, xT, xPhys);
     note = `sharpening the design (projection beta ${m.beta})`;
   }
-  let grey = 0; for (let a = 0; a < nact; a++) grey += 4 * xPhys[a] * (1 - xPhys[a]);
-  return { it: m.it, compliance: c, cases, volume: vol / nact, change, beta: m.beta, grey: grey / nact, note };
+  let gray = 0; for (let a = 0; a < nact; a++) gray += 4 * xPhys[a] * (1 - xPhys[a]);
+  return { it: m.it, compliance: c, cases, volume: vol / nact, change, beta: m.beta, gray: gray / nact, note };
 }
 /* Converged: the projection is at its final sharpness and the design stopped changing (or the compliance is flat). */
 export function settled(m, history) {
@@ -715,7 +715,7 @@ export function modes(m, xs, rho, maxit = 80) {
   return { f1: lam > 0 ? Math.sqrt(lam) / (2 * Math.PI) : 0, its, mode: Float32Array.from(v, (x) => x / (vmax || 1)) };
 }
 
-/* The 0/1 part (x > 0.5) with every boss joined to it. A member thinner than the filter can stay grey to the end and
+/* The 0/1 part (x > 0.5) with every boss joined to it. A member thinner than the filter can stay gray to the end and
    vanish at the threshold, leaving a held or loaded boss as an island (the part then is a mechanism, and its stress
    says nothing). Each boss cut off this way is joined to the part along the densest path through the design (Dijkstra,
    cost 1.02 - x per element), made a solid member a few elements wide; a plate's columns go solid together.
@@ -739,12 +739,12 @@ export function solid01(m, xPhys = m.xPhys) {
     for (let a = 0; a < nact; a++) {
       if (!xs[a]) continue;
       const e = act[a], i = e % nx, j = ((e - i) / nx) % ny, k = (e - i - nx * j) / (nx * ny);
-      for (const [di, dj, dk] of [[1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1]]) {   // edge neighbours (each pair once)
+      for (const [di, dj, dk] of [[1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1]]) {   // edge neighbors (each pair once)
         if (!solid(cell(i + di, j + dj, k + dk))) continue;
         const mids = di && dj ? [cell(i + di, j, k), cell(i, j + dj, k)] : di ? [cell(i + di, j, k), cell(i, j, k + dk)] : [cell(i, j + dj, k), cell(i, j, k + dk)];
         if (!mids.some(solid) && fillOne(mids)) changed = true;
       }
-      for (const [di, dj, dk] of [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]]) {   // corner neighbours: through a face, then an edge
+      for (const [di, dj, dk] of [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]]) {   // corner neighbors: through a face, then an edge
         if (!solid(cell(i + di, j + dj, k + dk))) continue;
         const faces = [cell(i + di, j, k), cell(i, j + dj, k), cell(i, j, k + dk)], edges = [cell(i + di, j + dj, k), cell(i + di, j, k + dk), cell(i, j + dj, k + dk)];
         if (![...faces, ...edges].some(solid) && fillOne(faces)) changed = true;
