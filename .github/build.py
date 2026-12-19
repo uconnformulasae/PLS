@@ -68,7 +68,7 @@ FROM_LAPSIM = [
 ]
 # modules that need packages the browser cannot load (CasADi / IPOPT, ipywidgets): left out of the bundle
 EXCLUDE = {"ocp.py", "chassis_sym.py", "chassis_corner_sym.py", "mf61_sym.py", "powertrain_sym.py", "validate_mb.py",
-           "mb_panel.py", "mb_study.py", "plots_mb.py"}
+           "mb_panel.py", "mb_study.py", "plots_mb.py", "predictive_driver.py"}
 BRIDGE_FILES = ["lapsim_web.py", "studios_web.py", "wing_sections.json"]   # main's web/bridge/ -> assets/py/ and bridge/ in the zip
 
 
@@ -139,7 +139,7 @@ def baseline(zip_path: Path, studies=True):
 def stamp_assets():
     """index.html asks for its scripts and style sheet with ?v=<hash of their contents>, so a browser never runs an
     old cached copy of one file against a new copy of another."""
-    names = ["css/app.css", "css/theme.css", "css/studios.css", "css/mobile.css"] + [f"js/{n}.js" for n in ("app", "editors", "wings", "wingstory", "wingstudio", "enginestudio", "diffstudio", "suspstudio", "studiokit", "cfd3d", "tirestudio", "brakestudio", "chassisstudio", "gearstudio", "coolstudio", "edrivestudio", "packstudio", "aerostudio", "workbench", "multibody", "topology", "worker", "penalties", "catalog", "analyses", "fullcar", "optimizer", "race", "studios", "studio3d", "shell", "pwa")]
+    names = ["css/app.css", "css/theme.css", "css/studios.css", "css/mobile.css"] + [f"js/{n}.js" for n in ("app", "editors", "wings", "wingstory", "wingstudio", "enginestudio", "diffstudio", "suspstudio", "studiokit", "cfd3d", "tirestudio", "brakestudio", "chassisstudio", "gearstudio", "coolstudio", "edrivestudio", "packstudio", "aerostudio", "workbench", "multibody", "topology", "worker", "penalties", "catalog", "analyses", "fullcar", "optimizer", "race", "carstudio", "studios", "studio3d", "shell", "pwa")]
     h = hashlib.sha1(b"".join((ASSETS / n).read_bytes() for n in names)).hexdigest()[:10]
     f = SITE / "index.html"
     f.write_text(re.sub(r'(assets/(?:%s))(\?v=\w+)?"' % "|".join(re.escape(n) for n in names), r'\1?v=%s"' % h, f.read_text()))
@@ -173,7 +173,7 @@ def stamp_modules():
     mods = sorted(p for d in ("ws", "dw", "da") for p in (ASSETS / d).rglob("*.js"))
     stamped = {"./" + p.relative_to(SITE).as_posix(): "./%s?v=%s" % (p.relative_to(SITE).as_posix(), hashlib.sha1(p.read_bytes()).hexdigest()[:10]) for p in mods}
     rx = re.compile(r'(<script type="importmap">)(.*?)(</script>)', re.S)
-    for page in ("workspace.html", "data.html", "drawings.html"):
+    for page in ("workspace.html", "data.html", "drawings.html", "index.html"):   # index.html: studio3d.js and carstudio.js import ws/partlib.js
         f = SITE / page
         if not f.exists():
             continue

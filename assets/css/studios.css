@@ -211,3 +211,58 @@
 .v3-bump-leg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
 .v3-bump-s { margin: 4px 0; } .v3-bump-s b { color: #fff; }
 .v3-bump-n { margin: 4px 0 0; color: #93a4c6; font-size: 11px; line-height: 1.4; }
+
+/* ---------- the Full car studio (carstudio.js, studio3d.js MODELS.carstudio) */
+.v3-subs { position: absolute; left: 12px; top: 74px; z-index: 3; width: 230px; font: 500 12px/1.2 var(--head); }
+.v3-subs-h { display: flex; align-items: center; gap: 8px; width: 100%; background: rgba(0, 14, 47, .86); color: #fff; border: 1px solid rgba(255, 255, 255, .25); border-radius: 9px; padding: 7px 10px; cursor: pointer; text-align: left; }
+.v3-subs-h span { flex: 1; font-weight: 600; } .v3-subs-h b { color: var(--on-navy-2); font-weight: 400; }
+.v3-subs i { width: 10px; height: 10px; border-radius: 3px; background: var(--c, #fff); flex: none; }
+.v3-subs-l { display: none; margin-top: 6px; background: rgba(0, 14, 47, .92); border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px; padding: 4px; max-height: calc(100% - 140px); overflow: auto; }
+.v3-subs.open .v3-subs-l { display: grid; }
+.v3-subs-l button { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; align-items: center; background: none; border: 0; border-radius: 7px; color: #fff; padding: 6px 8px; cursor: pointer; text-align: left; }
+.v3-subs-l button:hover { background: rgba(255, 255, 255, .07); } .v3-subs-l button.on { background: rgba(238, 105, 33, .2); }
+.v3-subs-l small { grid-column: 2; color: var(--on-navy-2); font: 400 10.5px/1.3 var(--mono); }
+.sx-sublist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sx-sublist > li > button { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 9px; align-items: center; width: 100%; text-align: left; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .12); border-radius: 9px; color: #fff; padding: 9px 10px; cursor: pointer; }
+.sx-sublist > li > button i { width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
+.sx-sublist > li > button span { font: 600 13px/1.25 var(--head); } .sx-sublist > li > button small { color: var(--on-navy-2); font: 400 11px var(--mono); }
+.sx-sublist > li.on > button { border-color: var(--c, var(--orange)); background: rgba(255, 255, 255, .08); box-shadow: inset 3px 0 0 var(--c, var(--orange)); }
+.sx-sublist > li > .sx-partlist { margin: 6px 0 4px 14px; }
+.carstu .stu-steps { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)) !important; }
+.carstu .stu-steps button.on i { background: var(--c, var(--orange)); }
+.cs-stage { overflow: auto; padding: 6px 2px; }
+.cs-table { width: 100%; border-collapse: collapse; font-size: 13px; color: #fff; }
+.cs-table th, .cs-table td { padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs-table thead th { font: 500 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--on-navy-2); }
+.cs-table tbody th { text-align: left; font-weight: 600; } .cs-table tbody th i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 8px; }
+.cs-table tbody tr { cursor: pointer; } .cs-table tbody tr:hover { background: rgba(255, 255, 255, .05); } .cs-table tbody tr.on { background: rgba(238, 105, 33, .14); }
+.cs-side .cs-h { margin: 14px 0 6px; font: 500 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--orange); }
+.cs-side .cs-h:first-child { margin-top: 0; }
+.cs-seg { display: flex; } .cs-seg button { flex: 1; }
+.cs-seg button.on { background: var(--orange, #ee6921); color: #fff; }
+.cs-sel { width: 100%; background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 13px; }
+.cs-drop { display: flex; flex-direction: column; gap: 4px; border: 1.5px dashed rgba(255, 255, 255, .35); border-radius: 10px; padding: 12px; cursor: pointer; color: #fff; }
+.cs-drop b { font: 600 14px var(--head); } .cs-drop span { color: var(--on-navy-2); font-size: 12px; line-height: 1.4; }
+.cs-drop.over, .cs-drop:hover { border-color: var(--orange); background: rgba(238, 105, 33, .08); } .cs-drop.busy { cursor: progress; border-style: solid; }
+.cs-drop.busy b { font: 500 12px/1.4 var(--mono); color: var(--on-navy); }
+.cs-msg { white-space: pre-line; font-size: 12.5px; color: var(--on-navy); background: rgba(45, 212, 191, .08); border-left: 3px solid #2dd4bf; padding: 8px 10px; border-radius: 6px; }
+.cs-msg.err { background: rgba(239, 68, 68, .1); border-color: #ef4444; }
+.cs-parts { display: flex; flex-direction: column; gap: 6px; }
+.cs-sub { border: 1px solid rgba(255, 255, 255, .12); border-radius: 9px; }
+.cs-sub summary { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; cursor: pointer; color: #fff; font: 600 13px var(--head); }
+.cs-sub summary i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); } .cs-sub summary small { color: var(--on-navy-2); font: 400 11px var(--mono); }
+.cs-sub ul { list-style: none; margin: 0; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 4px; }
+.cs-part { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px; align-items: center; border-top: 1px solid rgba(255, 255, 255, .07); padding-top: 4px; }
+.cs-part.unplaced .cs-pname span { color: var(--on-navy-2); }
+.cs-pname { display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; border: 0; color: #fff; padding: 4px; cursor: pointer; min-width: 0; }
+.cs-pname span { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; } .cs-pname small { color: var(--on-navy-2); font-size: 11px; line-height: 1.35; }
+.cs-psub { max-width: 120px; background: rgba(255, 255, 255, .06); color: #fff; border: 1px solid rgba(255, 255, 255, .15); border-radius: 6px; font-size: 11.5px; padding: 3px 4px; }
+.cs-icon { background: none; border: 1px solid rgba(255, 255, 255, .18); color: var(--on-navy); border-radius: 6px; width: 26px; height: 26px; cursor: pointer; }
+.cs-icon:hover { color: #fff; border-color: #fff; }
+.cs-place { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding: 6px 4px 8px; }
+.cs-pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.cs-pgrid label { display: flex; flex-direction: column; gap: 3px; font: 500 10.5px var(--mono); color: var(--on-navy-2); text-transform: uppercase; letter-spacing: .08em; }
+.cs-pgrid input, .cs-pgrid select { background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .2); border-radius: 6px; padding: 5px 6px; font: 400 12.5px var(--body, inherit); text-transform: none; letter-spacing: 0; min-width: 0; }
+.cs-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cs-check { font-size: 12px; color: var(--on-navy); }
+@media (max-width: 600px) { .v3-subs { top: auto; bottom: 64px; width: auto; right: 12px; } .v3-subs-l { max-height: 46vh; } .cs-part { grid-template-columns: minmax(0, 1fr) auto auto; } .cs-psub { grid-column: 1 / -1; max-width: none; } }

@@ -17,6 +17,7 @@
    Coordinates: the lap sim's, x forward, y left, z up, meters, origin on the ground under the front axle center. */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { SUBSYSTEMS, meshOf, placements } from "../ws/partlib.js";
 
 const C = { navy: 0x000e2f, orange: 0xee6921, teal: 0x2dd4bf, blue: 0x3b82f6, sky: 0x7fb0ff, yellow: 0xfacc15, steel: 0xaab3c0, dark: 0x262b33,
   white: 0xffffff, red: 0xef4444, green: 0x22c55e, purple: 0x8b7cf6, gray: 0x64748b, ghost: 0x93a4c6 };
@@ -173,6 +174,7 @@ export function mount(host, o) {
   const parts = [], context = new THREE.Group(); scene.add(context);
   const K = {
     THREE, C, scene, context, o, cur: (k, d) => { const v = o.cur(k); return v == null || v === "" ? d : v; }, R: o.R, geo: o.geo,
+    refocus: (objs, zoom) => frame(objs, zoom), reapply: () => applyParts(), highlight: (gid) => api.highlight(gid),     // for parts that arrive after the build (CAD meshes)
     /* add(id, label, desc, object, anchor, color): one named part; anchor is a point or a function giving one */
     add(id, label, desc, obj, anchor, color = C.orange) {
       scene.add(obj); const p = { id, label, desc, obj, anchor, color: "#" + new THREE.Color(color).getHexString() };
@@ -202,7 +204,7 @@ export function mount(host, o) {
   const btn = (txt, title, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.title = title; b.onclick = fn; return b; };
   const bLab = btn("Labels", "Show or hide every part label", () => api.setLabels(!st.labels));
   const bCtx = btn("Car", "Show or hide the rest of the car around this part", () => api.setContext(!st.context));
-  const bView = btn("Reset view", "Back to the starting view", () => frame());
+  const bView = btn("Reset view", "Back to the starting view", () => { const g = hi ? parts.filter((p) => hi.has(p.id)).map((p) => p.obj) : null; frame(g, g ? 1.35 : null); });
   tools.append(bLab, bCtx, bView);
   const tl = model.timeline;
   const bPlay = btn("❚❚", "Pause", () => { playing = !playing; drawBar(); });
@@ -219,35 +221,51 @@ export function mount(host, o) {
   const drawTools = () => { bLab.classList.toggle("on", !!st.labels); bCtx.classList.toggle("on", !!st.context); };
 
   // ---------------------------------------------------------------- visibility, focus
-  let focused = null;
+  /* focused: one part picked out; hi: the parts of a highlighted group (the Full car studio's subsystems). The rest fade. */
+  let focused = null, hi = null, hiGroup = null;
+  const groups = model.groups || null;
   function applyParts() {
     context.visible = !!st.context;
     for (const p of parts) {
       p.obj.visible = !st.hidden.includes(p.id);
-      const dim = focused && focused !== p.id;
-      p.obj.traverse((m) => { const M = m.material; if (!M || !M.userData) return;
-        M.transparent = dim ? true : M.userData.tr; M.opacity = dim ? Math.min(0.08, M.userData.op) : M.userData.op; M.depthWrite = !M.transparent; });
+      const dim = (focused && focused !== p.id) || (!focused && hi && !hi.has(p.id));
+      p.obj.traverse((m) => { const M = m.material; if (!M || !M.userData || M.userData.op == null) return;
+        const tr = dim ? true : M.userData.tr;
+        if (tr !== M.transparent) { M.transparent = tr; M.needsUpdate = true; }   // three.js builds an opaque material's shader with alpha 1: rebuild it
+        M.opacity = dim ? Math.min(hi ? 0.06 : 0.08, M.userData.op) : M.userData.op; M.depthWrite = !M.transparent; });
     }
     drawTools();
   }
   const api = {
     parts: parts.map(({ id, label, desc, color }) => ({ id, label, desc, color })),
     get focused() { return focused; },
+    groups, get group() { return hiGroup; },
+    /* highlight a group of parts (null: the whole car again) and turn the camera to it */
+    highlight(gid, { quiet = false } = {}) {
+      const g = groups && gid ? groups.find((x) => x.id === gid) : null;
+      hiGroup = g ? g.id : null; hi = g ? new Set(g.parts()) : null; focused = null;
+      if (hi) st.hidden = st.hidden.filter((x) => !hi.has(x));
+      applyParts();
+      const objs = hi ? parts.filter((p) => hi.has(p.id)).map((p) => p.obj) : null;
+      frame(objs && objs.length ? objs : null, objs ? 1.35 : null);
+      if (model.onHighlight) model.onHighlight(hiGroup);
+      if (!quiet) o.changed();
+    },
     setLabels(b) { st.labels = b; o.save(); drawTools(); o.changed(); },
     setContext(b) { st.context = b; o.save(); applyParts(); o.changed(); },
     setPart(id, on) { st.hidden = st.hidden.filter((x) => x !== id); if (!on) st.hidden.push(id); if (!on && focused === id) focused = null; o.save(); applyParts(); o.changed(); },
     setLabel(id, on) { st.unlabeled = st.unlabeled.filter((x) => x !== id); if (!on) st.unlabeled.push(id); o.save(); o.changed(); },
     focus(id) { focused = focused === id || !id ? null : id; if (focused && st.hidden.includes(focused)) st.hidden = st.hidden.filter((x) => x !== focused); applyParts(); o.changed(); },
-    resetParts() { st.hidden = []; st.unlabeled = []; focused = null; st.labels = true; o.save(); applyParts(); o.changed(); },
+    resetParts() { st.hidden = []; st.unlabeled = []; focused = null; hi = null; hiGroup = null; st.labels = true; o.save(); applyParts(); if (model.onHighlight) model.onHighlight(null); o.changed(); },
     dispose,
   };
 
   // ---------------------------------------------------------------- camera
-  function frame() {
-    const b = new THREE.Box3(); (model.focus || parts.map((p) => p.obj)).forEach((x) => b.expandByObject(x));
+  function frame(objs = null, zoom = null) {
+    const b = new THREE.Box3(); (objs || model.focus || parts.map((p) => p.obj)).forEach((x) => b.expandByObject(x));
     if (b.isEmpty()) b.set(v3(-2, -0.7, 0), v3(0.6, 0.7, 1));
-    const c = b.getCenter(v3()), size = b.getSize(v3()).length(), dir = v3(...(model.view || [1, 0.9, 0.55])).normalize();
-    const dist = (size / 2) / Math.tan((camera.fov * D2R) / 2) * (model.zoom || 1.05) * Math.max(1, 1.15 / (camera.aspect || 1.6));   // a tall, narrow view (a phone) backs off to fit the width
+    const c = b.getCenter(v3()), size = Math.max(objs ? 0.6 : 0, b.getSize(v3()).length()), dir = v3(...(model.view || [1, 0.9, 0.55])).normalize();
+    const dist = (size / 2) / Math.tan((camera.fov * D2R) / 2) * (zoom || model.zoom || 1.05) * Math.max(1, 1.15 / (camera.aspect || 1.6));   // a tall, narrow view (a phone) backs off to fit the width
     controls.target.copy(c); camera.position.copy(c).addScaledVector(dir, Math.max(0.35, dist));
     camera.near = Math.max(0.005, dist / 200); camera.updateProjectionMatrix(); controls.update();
   }
@@ -273,7 +291,8 @@ export function mount(host, o) {
     // labels: callouts in two columns (left and right edges) with a leader line to each part, spaced so none overlap
     const shown = [];
     for (const p of parts) {
-      const d = pinOf.get(p.id), show = st.labels && p.obj.visible && !st.unlabeled.includes(p.id) && (!focused || focused === p.id);
+      const d = pinOf.get(p.id), show = st.labels && p.obj.visible && !st.unlabeled.includes(p.id) && (!focused || focused === p.id)
+        && (focused || (hi ? hi.has(p.id) : !model.quietLabels));
       if (!show) { d.style.display = "none"; continue; }
       const a = anchorOf(p); if (!a) { d.style.display = "none"; continue; }
       tmp.copy(a).project(camera);
@@ -284,7 +303,7 @@ export function mount(host, o) {
     }
     /* a narrow model (a phone) has no room for two columns of names: numbered dots on the parts instead, a tap names one,
        ... and so has a view too short for either column of names between the readout and the timeline */
-    const top_ = Math.max(74, hudBot + 8), bot = H - 58, gap = 27, segs = [];
+    const top_ = Math.max(74, hudBot + 8) + (groups ? 44 : 0), bot = H - (model.still ? 14 : 58), gap = 27, segs = [];   // under the Full car studio's subsystem menu
     const fits = [true, false].every((left) => shown.filter((q) => (q.x < W / 2) === left).length * gap <= bot - top_ + gap);
     const dots = W < 560 || !fits;
     if (dots !== pins.classList.contains("dots")) { pins.classList.toggle("dots", dots); pinOf.forEach((d) => { d._w = 0; }); }
@@ -314,6 +333,7 @@ export function mount(host, o) {
     renderer.dispose(); rodGeo.clear(); wrap.remove();
   }
   if (model.ui) model.ui({ tools, wrap, btn, play: () => { playing = true; drawBar(); } });
+  if (model.still) { bar.style.display = "none"; wrap.classList.add("still"); }   // nothing moves: no timeline
   drawBar(); applyParts(); requestAnimationFrame(() => { W = wrap.clientWidth; H = wrap.clientHeight; renderer.setSize(W, H, false); camera.aspect = W / H || 1.6; frame(); });
   raf = requestAnimationFrame(tick);
   return api;
@@ -1548,6 +1568,117 @@ MODELS.chassisstudio = (K) => {
       markers.forEach((m, i) => m.position.copy(twist(T0[i], ang)));
       return hudLine("Torsion", `${fmt(tq)} N·m on the front`, kdeg ? `${fmt(deg, 3)}° twist` : "", kdeg ? `stiffness ${fmt(kdeg)} N·m/°` : "", `${fmt(fr.mass, 1)} kg`, `twist shown ×${EX}`);
     },
+  };
+};
+
+/* The whole car: every part the other studios model, in one car, by subsystem, with the team's CAD parts from the
+   parts library (assets/ws/partlib.js) where they are in. Each studio's own builder makes its parts (so the full car
+   follows every input the studios follow); a part two studios both show (the nose, the engine) is kept once. A
+   subsystem picked from the list (Parts tab, the steps, the menu on the model) lights up and the rest of the car fades.
+   o.studios: the studio ids this car has (no engine on the EV); window.CARLIB (carstudio.js): the library car to show
+   and whether to show the model, the CAD or both. Static: nothing moves, the car is there to be looked through. */
+const CAR_BUILDERS = [   // [studio, its subsystem]: later studios add only parts the earlier ones did not
+  ["chassisstudio", "chassis"], ["suspstudio", "suspension"], ["brakestudio", "brakes"], ["enginestudio", "powertrain"], ["gearstudio", "powertrain"],
+  ["diffstudio", "powertrain"], ["edrivestudio", "powertrain"], ["coolstudio", "cooling"], ["packstudio", "electrical"], ["wingstudio", "aero"],
+];
+/* parts whose subsystem is not their studio's (by the part's id in that studio) */
+const CAR_PART_SUB = { nose: "aero", sidepod: "aero", inverter: "electrical", pickups: "chassis", hub: "suspension", upright: "suspension", fueltank: "cooling", tank: "cooling",
+  intake: "powertrain", exhaust: "powertrain", muffler: "powertrain", seat: "driver", driver: "driver", pedals: "driver", pedalbox: "driver", steering: "suspension", wheel: "wheels" };
+/* left out of the whole car: the air (flow, vortices), the hard-point markers, and the suspension studio's own wheels */
+const CAR_SKIP = new Set(["flow", "vortex", "joints", "wheels"]);
+MODELS.carstudio = (K) => {
+  const L = (typeof window !== "undefined" && window.CARLIB) || {}, mode = L.mode || "both", lib = L.view ? L.view() : null;
+  const SUBS = SUBSYSTEMS.map(([id, label, color]) => ({ id, label, color, ids: [], cad: 0 })), byId = Object.fromEntries(SUBS.map((g) => [g.id, g]));
+  const seen = new Set(), errs = [];
+  const has = new Set(K.o.studios || CAR_BUILDERS.map(([b]) => b));
+  const cadSubs = new Set(lib ? lib.parts.filter((p) => placements(p).length).map((p) => p.subsystem) : []);
+  // ---- the model: each studio's parts
+  if (mode !== "cad") for (const [b, def] of CAR_BUILDERS) {
+    if (!has.has(b) || !MODELS[b]) continue;
+    const K2 = Object.create(K);
+    K2.context = new THREE.Group();                                  // each studio's surroundings (the car round its part) are left out
+    K2.add = (id, label, desc, obj, anchor, color) => {
+      const gid = CAR_PART_SUB[id] || CAR_PART_SUB[id.replace(/[_-]?(f|r|fl|fr|rl|rr|l|r|front|rear|left|right)$/i, "")] || def;
+      if (seen.has(id) || CAR_SKIP.has(id)) { obj.visible = false; obj.userData.carSkip = true; if (obj.parent) obj.parent.remove(obj); return obj; }   // hidden too: a studio may add it to a group of its own after
+      seen.add(id); const fid = `${b}:${id}`; byId[gid].ids.push(fid);
+      return K.add(fid, label, desc, obj, anchor, color);
+    };
+    try { const m = MODELS[b](K2); if (m && m.update) m.update(0, 0, 0); } catch (e) { errs.push(`${b}: ${e.message || e}`); }
+  }
+  // ---- the wheels (the tire studio's soft tires are for that studio)
+  const car = carAround(Object.assign(Object.create(K), { context: new THREE.Group() }), { frame: false, susp: false, body: false, solidWheels: true });
+  if (mode !== "cad" || !cadSubs.has("wheels")) for (const [k, wh] of Object.entries(car.wheels)) {
+    const name = { fl: "front left", fr: "front right", rl: "rear left", rr: "rear right" }[k], id = "wheel_" + k;
+    byId.wheels.ids.push(id);
+    K.add(id, `Wheel ${k.toUpperCase()}`, `The ${name} wheel: ${car.rim ? car.rim.name : "rim"} with its tire, at the car's ride height.`, wh, () => wh.getWorldPosition(v3()).add(v3(0, 0, wh.position.z * 0.8)), 0xe5e7eb);
+  }
+  // ---- the team's CAD parts: one labeled group per subsystem, the meshes stream in
+  const cadMats = {}, pick = mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.55, side: THREE.DoubleSide, flatShading: true });
+  pick.userData = { op: 1, tr: false };
+  const cadBox = {}, cadMeshes = new Map();
+  let loaded = 0, total = 0, failed = 0;
+  if (lib && mode !== "model") for (const g of SUBS) {
+    const ps = lib.parts.filter((p) => p.subsystem === g.id && placements(p).length); if (!ps.length) continue;
+    const grp = new THREE.Group(), ph = mesh(new THREE.BufferGeometry(), mat(g.color, { metalness: 0.25, roughness: 0.55, side: THREE.DoubleSide, flatShading: true }));
+    ph.visible = false; grp.add(ph);
+    const id = "cad_" + g.id; g.ids.push(id); g.cad = ps.length; total += ps.length;
+    K.add(id, `${g.label} · CAD`, `${ps.length} part${ps.length === 1 ? "" : "s"} of the ${lib.car.name} from the parts library.`, grp, () => (cadBox[g.id] ? cadBox[g.id].getCenter(v3()) : null), g.color);
+    cadMats[g.id] = ph.material;                                       // the clone K.add made: fading the group fades every mesh in it
+    for (const p of ps) meshOf(p).then((m) => {
+      const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(m.pos, 3)); geo.setIndex(new THREE.BufferAttribute(m.idx, 1));
+      const Ms = placements(p), obj = Ms.length > 1 ? new THREE.InstancedMesh(geo, cadMats[g.id], Ms.length) : mesh(geo, cadMats[g.id]);
+      if (Ms.length > 1) { Ms.forEach((A, i) => obj.setMatrixAt(i, new THREE.Matrix4().fromArray(A))); obj.instanceMatrix.needsUpdate = true; obj.computeBoundingBox(); obj.computeBoundingSphere(); }
+      else { obj.matrixAutoUpdate = false; obj.matrix.fromArray(Ms[0]); }
+      obj.userData.key = p.key; obj.name = p.name; grp.add(obj); grp.updateMatrixWorld(true);
+      (cadBox[g.id] = cadBox[g.id] || new THREE.Box3()).expandByObject(obj);
+      cadMeshes.set(p.key, obj); loaded++;
+      if (loaded + failed === total) { K.reapply(); if (mode === "cad") K.refocus(); }
+    }, () => { failed++; });
+  }
+  const groups = SUBS.filter((g) => g.ids.length).map((g) => ({ id: g.id, label: g.label, color: g.color, parts: () => g.ids, model: g.ids.filter((x) => !x.startsWith("cad_")).length, cad: g.cad }));
+  // ---- a part picked in the library list: lit up in its subsystem
+  let picked = null;
+  const pickPart = (key) => {
+    if (picked) { picked.material = picked.userData.mat; picked = null; }
+    const obj = key && cadMeshes.get(key); if (!obj) return null;
+    obj.userData.mat = obj.material; obj.material = pick; picked = obj;
+    return obj;
+  };
+  let cur = null;
+  const carName = lib ? lib.car.name : K.o.car === "ev" ? "CT-17 EV" : "CT-17 IC";
+  return {
+    view: [0.95, 0.85, 0.5], zoom: 0.78, quietLabels: true, still: true, groups,
+    onHighlight(gid) { cur = gid; if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("lapsim:subsystem", { detail: { id: gid } })); },
+    ui({ wrap }) {
+      // the subsystem menu on the model itself: a compact list, open on a wide screen
+      const box = document.createElement("div"); box.className = "v3-subs";
+      const head = document.createElement("button"); head.type = "button"; head.className = "v3-subs-h";
+      const list = document.createElement("div"); list.className = "v3-subs-l";
+      const draw = () => {
+        const g = groups.find((x) => x.id === cur);
+        head.innerHTML = `<i style="--c:${g ? g.color : "#fff"}"></i><span>${g ? g.label : "Whole car"}</span><b>▾</b>`;
+        list.replaceChildren(...[{ id: null, label: "Whole car", color: "#ffffff", model: groups.reduce((a, x) => a + x.model, 0), cad: groups.reduce((a, x) => a + x.cad, 0) }, ...groups].map((x) => {
+          const b = document.createElement("button"); b.type = "button"; b.className = x.id === cur ? "on" : ""; b.style.setProperty("--c", x.color);
+          b.innerHTML = `<i></i><span>${x.label}</span><small>${[x.model ? `${x.model} model` : "", x.cad ? `${x.cad} CAD` : ""].filter(Boolean).join(" · ")}</small>`;
+          b.onclick = () => { box.classList.remove("open"); K.highlight(x.id); };
+          return b; }));
+      };
+      head.onclick = () => box.classList.toggle("open");
+      box.append(head, list); wrap.append(box); draw();
+      const onSub = () => draw(), onPickSub = (e) => K.highlight(e.detail ? e.detail.id : null);
+      window.addEventListener("lapsim:subsystem", onSub); window.addEventListener("lapsim:pick-subsystem", onPickSub);
+      const onPart = (e) => { const obj = pickPart(e.detail && e.detail.key); if (obj) K.refocus([obj], 3); };
+      window.addEventListener("lapsim:part", onPart);
+      const gone = new MutationObserver(() => { if (!wrap.isConnected) { window.removeEventListener("lapsim:subsystem", onSub); window.removeEventListener("lapsim:pick-subsystem", onPickSub); window.removeEventListener("lapsim:part", onPart); gone.disconnect(); } });
+      gone.observe(document.body, { childList: true, subtree: true });
+    },
+    update() {
+      const g = groups.find((x) => x.id === cur);
+      const cad = total ? (loaded + failed < total ? `CAD ${loaded} of ${total} loading` : `${loaded} CAD parts` + (failed ? `, ${failed} missing` : "")) : "";
+      if (!g) return hudLine(`Full car · ${carName}`, `${groups.length} subsystems`, `${groups.reduce((a, x) => a + x.model, 0)} model parts`, cad, errs.length ? `${errs.length} studio${errs.length > 1 ? "s" : ""} not built` : "", "pick a subsystem");
+      return hudLine(g.label, g.model ? `${g.model} model part${g.model === 1 ? "" : "s"}` : "", g.cad ? `${g.cad} CAD part${g.cad === 1 ? "" : "s"}` : "", "the rest of the car faded");
+    },
+    errors: errs,
   };
 };
 

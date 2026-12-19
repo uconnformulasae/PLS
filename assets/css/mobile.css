@@ -23,23 +23,33 @@
 .navtoggle .caret { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .2s; }
 .top.navopen .navtoggle .caret { transform: translateY(1px) rotate(225deg); }
 .top.compact.navopen .navtoggle, .top.navopen .navtoggle { background: rgba(255, 255, 255, .14); }
+/* justify-content: flex-start: centered, a column taller than the menu overflowed upward too, and its top (Home to
+   Build, the Analyze search, Vehicle Dynamics, Powertrain) sat above the scroll area where it could not be reached */
 .top.compact.navopen .mainnav {
   position: absolute; top: calc(100% + 6px); right: max(12px, env(safe-area-inset-right)); left: auto; z-index: 60;
   width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - var(--hdr-h, 64px) - 18px); overflow-y: auto; overscroll-behavior: contain;
-  flex-basis: auto; padding: 8px 14px 10px; border-radius: 14px; background: var(--navy); border: 1px solid rgba(255, 255, 255, .14);
+  flex-basis: auto; justify-content: flex-start; padding: 8px 14px 10px; border-radius: 14px; background: var(--navy); border: 1px solid rgba(255, 255, 255, .14);
   box-shadow: 0 24px 60px rgba(0, 8, 30, .5); animation: mnav-in .18s var(--ease, ease-out); }
 .top.compact.navopen .mainnav .ddpanel.mega { max-height: none; overflow: visible; padding: 8px 0 4px; background-image: none; border: 0; }
 .top.compact.navopen .mainnav .ddcols { columns: 1; }
+/* the Analyze header in the folded menu: not sticky (it stuck over the groups as the menu scrolled), the search box
+   full width and the count on its own line under it */
+.top.compact.navopen .mainnav .ddhead { position: static; flex-direction: column; align-items: stretch; gap: 6px; margin-bottom: 10px; padding: 0; background: none; }
+.top.compact.navopen .mainnav .ddsearch { max-width: none; width: 100%; box-sizing: border-box; }
+.top.compact.navopen .mainnav .ddhead span { display: block; line-height: 1.4; }
 @supports (height: 100dvh) { .top.compact.navopen .mainnav { max-height: calc(100dvh - var(--hdr-h, 64px) - 18px); } }
 @media (max-width: 900px) {
   .navtoggle { margin-left: auto; }
   .top.navopen .mainnav {
     position: absolute; top: calc(100% + 6px); right: max(12px, env(safe-area-inset-right)); left: auto; z-index: 60;
     width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - var(--hdr-h, 64px) - 18px); overflow-y: auto; overscroll-behavior: contain;
-    flex-basis: auto; padding: 8px 14px 10px; border-radius: 14px; background: var(--navy); border: 1px solid rgba(255, 255, 255, .14);
+    flex-basis: auto; justify-content: flex-start; padding: 8px 14px 10px; border-radius: 14px; background: var(--navy); border: 1px solid rgba(255, 255, 255, .14);
     box-shadow: 0 24px 60px rgba(0, 8, 30, .5); animation: mnav-in .18s var(--ease, ease-out); }
   .top.navopen .mainnav .ddpanel.mega { max-height: none; overflow: visible; padding: 8px 0 4px; background-image: none; border: 0; }
   .top.navopen .mainnav .ddcols { columns: 1; }
+  .top.navopen .mainnav .ddhead { position: static; flex-direction: column; align-items: stretch; gap: 6px; margin-bottom: 10px; padding: 0; background: none; }
+  .top.navopen .mainnav .ddsearch { max-width: none; width: 100%; box-sizing: border-box; }
+  .top.navopen .mainnav .ddhead span { display: block; line-height: 1.4; }
 }
 @supports (height: 100dvh) { @media (max-width: 900px) { .top.navopen .mainnav { max-height: calc(100dvh - var(--hdr-h, 64px) - 18px); } } }
 @keyframes mnav-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }

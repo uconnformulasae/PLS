@@ -27,6 +27,7 @@ const STUDIO_LIST = [
   ["Aerodynamics", "cfd3d", "3-D flow replay", "Saved CFD runs of the car"],
   ["Aerodynamics", "aero_vectors", "Force vectors", "CFD load on every part"],
   ["Chassis", "chassisstudio", "Chassis", "Spaceframe, mass, stiffness"],
+  ["Whole car", "carstudio", "Full car", "Every part, by subsystem"],        // carstudio.js: last, it gathers the others
 ];
 
 // ------------------------------------------------------------------ take the studios off the subsystem pages
@@ -189,7 +190,7 @@ function threeD(cur, root, partsPane, ctlPane) {
         wingEls: typeof wdWingEls === "function" ? (w) => { try { return wdWingEls(w); } catch (e) { return []; } } : null,
         wingPlates: typeof wdPlates === "function" ? (w) => { try { return wdPlates(w); } catch (e) { return null; } } : null,
         plateOutline: typeof wdPlateOutline === "function" ? wdPlateOutline : null, plateBend: typeof wdPlateBend === "function" ? wdPlateBend : null,
-        state: st, save: keep, changed: drawParts });
+        state: st, save: keep, changed: drawParts, studios: available().map((x) => x.id) });
       if (!viewer) { failed = "no model"; box3.append(el("div", { class: "sx-3dmsg" }, "No 3-D model for this studio yet.")); }
       drawParts();
     }).catch((e) => { failed = e; box3.replaceChildren(el("div", { class: "sx-3dmsg err" }, "The 3-D model could not be built: " + (e.message || e) + ". The diagram is still here: press Diagram.")); drawParts(); });
@@ -197,6 +198,20 @@ function threeD(cur, root, partsPane, ctlPane) {
   function drawParts() {
     if (!viewer) { partsPane.replaceChildren(el("p", { class: "stu-note" }, failed ? `The 3-D model could not be built (${failed.message || failed}), so there is no parts list. The diagram still works.` : "Building the 3-D model and its parts list…")); return; }
     const hid = new Set(st.hidden), unl = new Set(st.unlabeled);
+    const row = (p) => el("li", { class: (hid.has(p.id) ? "off " : "") + (viewer.focused === p.id ? "on" : ""), style: `--c:${p.color}` },
+      el("button", { class: "sx-pname", title: "Pick it out", onclick: () => viewer.focus(p.id) }, el("i"), el("span", {}, p.label), el("small", {}, p.desc)),
+      el("button", { class: "sx-picon eye" + (hid.has(p.id) ? "" : " on"), title: hid.has(p.id) ? "Show this part" : "Hide this part", "aria-label": (hid.has(p.id) ? "Show " : "Hide ") + p.label, onclick: () => viewer.setPart(p.id, hid.has(p.id)) }),
+      el("button", { class: "sx-picon tag" + (unl.has(p.id) || !st.labels ? "" : " on"), title: unl.has(p.id) ? "Show its label" : "Remove its label", "aria-label": (unl.has(p.id) ? "Show the label of " : "Remove the label of ") + p.label, onclick: () => viewer.setLabel(p.id, unl.has(p.id)) }));
+    if (viewer.groups) {   // the Full car studio: its subsystems, each lighting up in the car; the one lit up lists its parts
+      const byId = new Map(viewer.parts.map((p) => [p.id, p])), cur = viewer.group;
+      partsPane.replaceChildren(
+        el("p", { class: "sx-lede small" }, "Pick a subsystem: it lights up in the car and the rest fades. Its parts are listed under it: click one to pick it out, the eye hides it."),
+        el("ul", { class: "sx-sublist" }, el("li", { class: cur ? "" : "on" }, el("button", { onclick: () => viewer.highlight(null) }, el("i", { style: "--c:#fff" }), el("span", {}, "Whole car"), el("small", {}, `${viewer.parts.length} parts`))),
+          viewer.groups.map((g) => el("li", { class: g.id === cur ? "on" : "", style: `--c:${g.color}` },
+            el("button", { onclick: () => viewer.highlight(g.id === cur ? null : g.id) }, el("i"), el("span", {}, g.label), el("small", {}, [g.model ? `${g.model} model` : "", g.cad ? `${g.cad} CAD` : ""].filter(Boolean).join(" · "))),
+            g.id === cur ? el("ul", { class: "sx-partlist" }, g.parts().map((id) => byId.get(id)).filter(Boolean).map(row)) : null))));
+      return;
+    }
     partsPane.replaceChildren(
       el("p", { class: "sx-lede small" }, "Every labeled part of the 3-D model. Click a name to pick it out, the eye to hide the part, the tag to remove its label."),
       el("div", { class: "sx-partbtns" },
