@@ -180,13 +180,30 @@ function threeD(cur, root, partsPane, ctlPane) {
   for (const [v, t] of [["3d", "3-D model"], ["2d", "Diagram"]]) seg.append(el("button", { "data-v": v, onclick: () => set(v) }, t));
   root.insertBefore(seg, body);
   let loading = false;
+  /* a studio setting that changes what the model is made of (the e-drive's layout): build it again */
+  const rebuild = (e) => {
+    if (!box3.isConnected) { document.removeEventListener("studio:rebuild3d", rebuild); return; }
+    if (e.detail !== cur.id) return;
+    if (viewer) { try { viewer.dispose(); } catch (err) { /* already gone */ } viewer = null; }
+    failed = null; loading = false; box3.replaceChildren();
+    if (SX.view === "3d") load(); else drawParts();
+  };
+  document.addEventListener("studio:rebuild3d", rebuild);
+  /* the studio's own settings first (its solved values), then the car's inputs */
+  const curOf = (k) => { const sv = typeof STUDIOS !== "undefined" && STUDIOS[cur.id] && STUDIOS[cur.id].vals; return sv && sv[k] != null ? sv[k] : window.cur(k); };
+  /* the lap the model replays: the studio's own lap when it has driven one with exactly its present settings, else the car's */
+  const Rof = () => {
+    const st = typeof STUDIOS !== "undefined" && STUDIOS[cur.id], L = st && st.lap && (st.lap[S.event] || st.lap.autocross);
+    try { if (L && L.r && L.r.laps && st.key && JSON.stringify(JSON.parse(L.key)[1]) === JSON.stringify(JSON.parse(st.key)[1])) return L.r; } catch (e) { /* the car's run */ }
+    return R();
+  };
   function load() {
     if (loading) return; loading = true;
     box3.replaceChildren(el("div", { class: "sx-3dmsg" }, "Building the 3-D model…"));
     s3load().then((M) => {
       if (!box3.isConnected) return;
       box3.replaceChildren();
-      viewer = M.mount(box3, { id: cur.id, car: S.car, geo: GEO(), cur: (k) => window.cur(k), R: R(), ev: S.event,
+      viewer = M.mount(box3, { id: cur.id, car: S.car, geo: GEO(), cur: curOf, R: Rof(), ev: S.event,
         wingEls: typeof wdWingEls === "function" ? (w) => { try { return wdWingEls(w); } catch (e) { return []; } } : null,
         wingPlates: typeof wdPlates === "function" ? (w) => { try { return wdPlates(w); } catch (e) { return null; } } : null,
         plateOutline: typeof wdPlateOutline === "function" ? wdPlateOutline : null, plateBend: typeof wdPlateBend === "function" ? wdPlateBend : null,

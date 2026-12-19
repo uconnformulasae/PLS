@@ -830,8 +830,73 @@ MODELS.diffstudio = (K) => {
   };
 };
 
+/* The e-drive with hub motors (ev:drivetrain.layout = rear_hub / awd_hub): a motor and a planetary reduction inside each
+   driven wheel, an inverter for each motor, HV from the accumulator to the inverters, phase cables out to the wheels.
+   No chain, sprockets or differential. */
+function edriveHub(K, car, lap, layout) {
+  const cs = car.cs, G = K.cur("ev:hub.ratio", 13), axles = layout === "awd_hub" ? ["front", "rear"] : ["rear"];
+  const pk = K.cur("ev:hub.motor.peak_torque", 21), pp = K.cur("ev:hub.motor.peak_power", 35000), Imax = K.cur("ev:hub.inverter.max_phase_current", 105);
+  const accX = -0.84, acc = box(0.38, 0.52, 0.34, glass(C.teal, 0.12)); acc.position.set(accX, 0, 0.27); K.context.add(acc);
+  const motors = new THREE.Group(), gears = new THREE.Group(), invs = new THREE.Group(), hv = new THREE.Group(), ph = new THREE.Group(), cool = new THREE.Group();
+  const rotors = [], rings = [], coils = [], hvCurves = [], phCurves = [], Pm = [];
+  const sd = LAYOUT.radiatorSide;
+  for (const a of axles) {
+    const ax = cs[a], R = ax.R, ht = ax.w.half_track, fr = a === "front";
+    for (const s of [1, -1]) {
+      const P = v3(ax.x, s * (ht - 0.135), R); Pm.push(P);
+      const m = new THREE.Group(); m.position.copy(P);
+      m.add(mesh(cylY(0.05, 0.1, 32, true), glass(0xc9d6ee, 0.28)));                                   // the can
+      const rot = new THREE.Group(); rot.add(mesh(cylY(0.03, 0.085, 24), mat(0x4b5563, { metalness: 0.6 })));
+      for (let i = 0; i < 8; i++) { const an = i / 8 * Math.PI * 2, mg = box(0.012, 0.08, 0.006, mat(i % 2 ? C.orange : C.teal, { emissive: i % 2 ? C.orange : C.teal, emissiveIntensity: 0.25 })); mg.position.set(Math.cos(an) * 0.031, 0, Math.sin(an) * 0.031); mg.rotation.y = -an; rot.add(mg); }
+      m.add(rot); rotors.push(rot);
+      for (let i = 0; i < 12; i++) { const an = i / 12 * Math.PI * 2, c = box(0.012, 0.085, 0.008, mat(0xb45309, { emissive: C.orange, emissiveIntensity: 0 })); c.position.set(Math.cos(an) * 0.043, 0, Math.sin(an) * 0.043); c.rotation.y = -an; m.add(c); coils.push(c); }
+      motors.add(m);
+      // the planetary in the hub: a fixed ring gear and a carrier that turns with the wheel
+      const Pg = v3(ax.x, s * (ht - 0.06), R), ring = mesh(cylY(0.062, 0.035, 36, true), mat(0x9ca3af, { metalness: 0.7, side: THREE.DoubleSide })); ring.position.copy(Pg); gears.add(ring);
+      const carr = new THREE.Group(); carr.position.copy(Pg);
+      for (let i = 0; i < 3; i++) { const an = i / 3 * Math.PI * 2, pl = mesh(gearGeo(0.02, 12, 0.026), mat(0xc4ccd6, { metalness: 0.7 })); pl.position.set(Math.cos(an) * 0.036, 0, Math.sin(an) * 0.036); carr.add(pl); }
+      carr.add(mesh(gearGeo(0.014, 10, 0.03), mat(C.orange, { metalness: 0.5 })));
+      gears.add(carr); rings.push(carr);
+      // its inverter, on the car's centerline side of the wheel
+      const Pi = v3(fr ? ax.x - 0.32 : ax.x + 0.34, s * 0.13, fr ? 0.3 : 0.42), iv = box(0.16, 0.12, 0.06, mat(0x1f2937, { metalness: 0.4 })); iv.position.copy(Pi); invs.add(iv);
+      const ch = curveOf([v3(accX + (fr ? 0.19 : -0.19), s * 0.07, 0.4), v3(0.5 * (accX + Pi.x), s * 0.1, 0.46), Pi.clone().add(v3(fr ? -0.08 : 0.08, 0, 0.01))]);
+      hvCurves.push(ch); hv.add(mesh(new THREE.TubeGeometry(ch, 32, 0.007, 8), mat(C.orange, { emissive: C.orange, emissiveIntensity: 0.25 })));
+      const cp = curveOf([Pi.clone().add(v3(0, s * 0.06, 0)), v3(0.5 * (Pi.x + P.x), s * (ht * 0.55), R + 0.1), P.clone().add(v3(0, -s * 0.05, 0.04))]);
+      phCurves.push(cp); ph.add(mesh(new THREE.TubeGeometry(cp, 24, 0.006, 8), mat(C.orange)));
+      cool.add(pipe([P.clone().add(v3(0.03, -s * 0.05, -0.03)), v3(ax.x + (fr ? -0.25 : 0.3), s * 0.3, 0.2), v3(-0.82, s * 0.42, 0.28)], 0.005, mat(C.teal, { emissive: C.teal, emissiveIntensity: 0.2 }), 32));
+    }
+  }
+  const pulses = [...hvCurves, ...phCurves].map((c) => { const f = flow(c, 8, 0.006, mat(C.yellow, { emissive: C.yellow, emissiveIntensity: 1 })); K.context.add(f); return f; });
+  const n = Pm.length, top = (P) => P.clone().add(v3(0, 0, 0.08));
+  K.add("motor", `Hub motors (${n})`, `One in each ${n === 4 ? "" : "rear "}wheel: ${fmt(pk)} N·m and ${fmt(pp / 1000)} kW peak each. The rotor's magnets turn ${fmt(G, 1)} times for each turn of the wheel; the stator coils glow with the phase current.`, motors, () => top(Pm[n - 2]), C.orange);
+  K.add("planetary", `Planetary reduction (${fmt(G, 1)}:1)`, "Inside the hub: the motor turns the sun gear, the ring gear is fixed to the upright and the planet carrier turns the wheel. It replaces the chain and the differential.", gears, () => v3(Pm[n - 1].x, Pm[n - 1].y - 0.075, cs.rear.R + 0.09), C.steel);
+  K.add("inverter", `Inverters (${n})`, `One for each motor, up to ${fmt(Imax)} A phase current, so every wheel's torque is set on its own: that is what allows torque vectoring.`, invs, () => invs.children[n - 2].position.clone().add(v3(0, 0, 0.05)), C.gray);
+  K.add("hv", "HV DC cables", "From the accumulator to every inverter. The dots run backwards when the motors regenerate.", hv, () => hvCurves[n - 2].getPointAt(0.5), C.orange);
+  K.add("phases", "Phase cables", "Three-phase AC out to each wheel; they flex with the suspension and the steering.", ph, () => phCurves[n - 1].getPointAt(0.5), C.orange);
+  K.add("cooling", "Motor coolant", "Water-glycol out to each motor and back (the routing to the radiator is a sketch).", cool, () => v3(cs.rear.x + 0.3, 0.3, 0.2), C.teal);
+  let am = 0, pf = 0;
+  return {
+    timeline: lap, view: layout === "awd_hub" ? [0.35, -1, 0.8] : [0.6, -1, 0.6], zoom: layout === "awd_hub" ? 1.2 : 1.0, focus: [motors, invs],
+    update(tau, dt) {
+      const at = (k, d) => { const x = lap ? lap.at(tau, k) : d; return x == null || isNaN(x) ? d : x; };
+      // a lap driven with these hub motors has their channels; any other lap (the car's own, with one motor) only gives the speed
+      const own = !lap || !!lap.ch.front_drive_share, vv = at("v", 12);
+      const rpm = own ? at("motor_rpm", 9000) : vv / cs.rear.R * G * 30 / Math.PI, T = own ? at("motor_torque", 12) : 0, Ip = own ? at("I_phase", 50) : 0, P = own ? at("P_dc_kW", 20) : 0, Tm = at("motor_temp_C", 40), fs = at("front_drive_share", null);
+      if (!own) { const w0 = rpm * 2 * Math.PI / 60 * SLOW; am += w0 * dt; rotors.forEach((r) => { r.rotation.y = -am; }); rings.forEach((r) => { r.rotation.y = -am / G; }); car.spin(-am / G);
+        return hudLine("Speed only", `${n} motors`, `${fmt(rpm)} rpm at ${fmt(vv * 3.6)} km/h`, "this lap was driven with one motor: put the layout into the car and run the simulation to replay the motors' torque"); }
+      const w = rpm * 2 * Math.PI / 60 * SLOW; am += w * dt;
+      rotors.forEach((r) => { r.rotation.y = -am; }); rings.forEach((r) => { r.rotation.y = -am / G; }); car.spin(-am / G);
+      const ci = clamp(Math.abs(Ip) / Imax, 0, 1); coils.forEach((c) => { c.material.emissiveIntensity = ci * 1.3; });
+      pf += Math.sign(P || 0) * clamp(Math.abs(P) / 80, 0.05, 1) * dt * 0.6; pulses.forEach((f) => f.userData.upd(pf));
+      return hudLine(P < -0.5 ? "Regenerating" : T > 0.2 ? "Driving" : "Coasting", `${n} motors`, `${fmt(rpm)} rpm`, `${fmt(T, 1)} N·m at the hardest-working motor`, n === 4 && fs != null && T > 0.2 ? `${fmt(100 * fs)} % front` : "", `${fmt(P, 1)} kW from the pack`, `motor ${fmt(Tm)} °C`);
+    },
+  };
+}
+
 MODELS.edrivestudio = (K) => {
   const car = carAround(K), lap = lapOf(K), Rax = car.cs.rear.R, X = car.cs.rear.x;
+  const layout = String(K.cur("ev:drivetrain.layout", "single"));
+  if (layout === "rear_hub" || layout === "awd_hub") return edriveHub(K, car, lap, layout);
   const Nf = K.cur("ev:drivetrain.front_sprocket", 12), Nr = K.cur("ev:drivetrain.rear_sprocket", 42), rf = sprocketR(Nf), rr = sprocketR(Nr), ys = -0.12;
   const Pm = v3(X + 0.27, 0, Rax + 0.02), Pd = v3(X, ys, Rax);
   const motor = new THREE.Group(); motor.position.copy(Pm);
