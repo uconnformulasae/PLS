@@ -236,7 +236,20 @@ export async function readParts(name, buf, { budget = 6000, hidden = true, onPro
 
 // ---------------------------------------------------------------------------------------------- storage
 let dbp = null;
-const db = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open("lapsim-parts", 1); r.onupgradeneeded = () => { r.result.createObjectStore("parts"); r.result.createObjectStore("cars"); r.result.createObjectStore("files"); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+/* This browser's store. Opened with no version, then raised one version to add any table that is not there: a store
+   left without its tables (an older page, a store wiped and re-opened by another tab) mends itself instead of failing. */
+const STORES = ["parts", "cars", "files"];
+const openDB = (version) => new Promise((res, rej) => {
+  const r = version ? indexedDB.open("lapsim-parts", version) : indexedDB.open("lapsim-parts");
+  r.onupgradeneeded = () => { for (const n of STORES) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+  r.onsuccess = () => { const d = r.result; d.onversionchange = () => { d.close(); dbp = null; }; res(d); };
+  r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("the parts store is open in another tab of this site: close it and reload"));
+});
+const db = () => dbp || (dbp = (async () => {
+  let d = await openDB();
+  if (STORES.some((n) => !d.objectStoreNames.contains(n))) { const v = d.version + 1; d.close(); d = await openDB(v); }
+  return d;
+})().catch((e) => { dbp = null; throw e; }));
 const tx = async (store, mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction(store, mode), q = fn(t.objectStore(store)); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
 const all = async (store) => { const d = await db(); return new Promise((res) => { const out = [], c = d.transaction(store).objectStore(store).openCursor(); c.onsuccess = () => { const k = c.result; if (k) { out.push(k.value); k.continue(); } else res(out); }; c.onerror = () => res(out); }); };
 
